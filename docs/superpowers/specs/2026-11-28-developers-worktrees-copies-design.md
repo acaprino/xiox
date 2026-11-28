@@ -115,6 +115,33 @@ Un tipo nuovo in `xiox-project` (nome indicativo `RepoIndex`) costruito una volt
 - **L'identità di ciascuno**, calcolata una volta: i commit radice (`xiox_git::root_commits`) e
   l'`origin` normalizzato (`xiox_git::normalize_remote`). Un repository che git non deve leggere
   (`git_may_read`) non entra.
+- **Nessuna cartella si esclude a priori** *(decisione del proprietario, 2026-11-28)*: neppure le
+  cartelle temporanee come `D:\claude-tmp`. Misura sul PC del proprietario: 1.980 repository entro 3
+  livelli, 1.917 dei quali sono repository di prova in `D:\claude-tmp`, 63 i progetti veri, 9 i
+  worktree collegati; una chiamata a git costa circa 52 ms. Perciò guardare un repository deve costare
+  poco:
+  - l'`origin` si legge da `.git\config` e la presenza di worktree collegati da `.git\worktrees`,
+    senza lanciare git;
+  - git serve solo per i commit radice: una chiamata per repository, più chiamate in parallelo;
+  - i commit radice di un repository non cambiano: si ricordano tra un Analyze e l'altro (chiave: la
+    cartella `.git` per percorso e identità del file system), e si chiede a git solo per i repository
+    nuovi o cambiati;
+  - l'analisi di ogni repository prende le identità dei vicini dall'indice, senza chiederle di nuovo a
+    git (oggi ogni repository di `D:\Projects` interroga git sui suoi 61 vicini: circa 7.500 chiamate).
+  Stima per il primo Analyze sul PC del proprietario: circa 13–15 s; per i successivi, pochi secondi.
+  *(Scelte di Claude, 2026-11-28, dopo la misura:)*
+  - i 1.917 repository di prova di `D:\claude-tmp` sono rotti (`.git` con solo `objects`, senza `HEAD`):
+    git stesso dice che non sono repository. Una cartella `.git` senza `HEAD` non entra nell'indice, e
+    nessuna chiamata a git si fa per lei;
+  - l'`origin` si chiede a git solo se `.git\config` contiene `[remote "origin"]`;
+  - la memoria delle identità fra un Analyze e l'altro è rimandata: con una chiamata per repository, 8
+    alla volta e un tetto di tempo dentro la costruzione dell'indice, si sta nei 60 s; prima di
+    ricordare i commit radice va verificato che un clone superficiale o un altro ramo non li cambino;
+  - worktree, `has_own_work` e cartelle col nome si cercano **solo attorno ai progetti di Analyze**
+    (il loro gruppo, la loro cartella padre); un gruppo senza nessun progetto di Analyze non si
+    espande. L'identità si calcola comunque per tutti i repository.
+  - Il piano 2 si divide: **2a** Analyze trova e mostra `Copies` (solo da guardare, senza caselle);
+    **2b** la pulizia.
 - **I gruppi:** repository legati da un commit radice in comune o dallo stesso `origin` (chiusura
   transitiva: se A è legato a B e B a C, stanno insieme).
 - **Le cartelle col nome:** per ogni progetto che è la radice principale di un repository, le
