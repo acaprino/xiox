@@ -584,10 +584,13 @@ impl DevState {
         }
     }
 
-    /// Looking at another list needs no analysis: an empty list says what to do.
+    /// Before an analysis, or over a report, there is no list to look at: the choice is ignored, not refused with an
+    /// error that would stay on screen over the analysis that follows.
     pub fn select_category(&mut self, c: DevCategory) -> Result<(), String> {
         self.editable()?;
-        self.set_section(c.into());
+        if self.analysis().is_ok() {
+            self.set_section(c.into());
+        }
         Ok(())
     }
 
