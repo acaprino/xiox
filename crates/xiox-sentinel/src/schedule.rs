@@ -7,8 +7,8 @@ use xiox_model::path_key;
 const MINUTE: i64 = 60 * 1000;
 pub const DISKS_EVERY: i64 = 5 * MINUTE;
 pub const DISCOVER_EVERY: i64 = 60 * MINUTE;
-/// At sign-in the session listing starts on a cold cache: not before this.
-pub const FIRST_DISCOVERY_AFTER: i64 = 5 * MINUTE;
+/// Not before this after a start or a sleep: at sign-in the disk is busy and the session listing's cache cold.
+pub const HEAVY_JOBS_AFTER: i64 = 5 * MINUTE;
 /// Between two checks of any projects.
 pub const CHECKS_APART: i64 = 5 * MINUTE;
 /// Between two checks of one project.
@@ -31,7 +31,10 @@ pub fn next(state: &State, started_ms: i64, now_ms: i64) -> Option<Job> {
     if due(state.disks_at, DISKS_EVERY, now_ms) {
         return Some(Job::Disks);
     }
-    if now_ms - started_ms >= FIRST_DISCOVERY_AFTER && due(state.discovered_at, DISCOVER_EVERY, now_ms) {
+    if !due(started_ms, HEAVY_JOBS_AFTER, now_ms) {
+        return None;
+    }
+    if due(state.discovered_at, DISCOVER_EVERY, now_ms) {
         return Some(Job::Discover);
     }
     if !due(state.checked_at, CHECKS_APART, now_ms) {
@@ -56,10 +59,10 @@ mod tests {
 
     fn state(disks_at: i64, discovered_at: i64, checked_at: i64, projects: &[(&str, Option<i64>)]) -> State {
         let mut state = State { disks_at, discovered_at, checked_at, ..Default::default() };
-        state.set_candidates(projects.iter().map(|(p, _)| PathBuf::from(p)).collect());
+        state.set_candidates(projects.iter().map(|(p, _)| PathBuf::from(p)).collect(), disks_at);
         for (path, at) in projects {
             if let Some(at) = at {
-                state.projects.insert(path_key(std::path::Path::new(path)), Watched { at: *at, baseline: None });
+                state.projects.insert(path_key(std::path::Path::new(path)), Watched { at: *at, ..Default::default() });
             }
         }
         state
@@ -93,6 +96,13 @@ mod tests {
         assert_eq!(next(&state(T, T, T - 5 * MINUTE, &[(r"D:\c", Some(T - 10 * MINUTE))]), 0, T), None);
         let with_new = [(r"D:\a", Some(T - 70 * MINUTE)), (r"D:\new", None)];
         assert_eq!(next(&state(T, T, 0, &with_new), 0, T), check(r"D:\new"));
+    }
+
+    #[test]
+    fn checks_wait_after_a_start_too() {
+        let waiting = state(T, T - MINUTE, 0, &[(r"D:\a", None)]);
+        assert_eq!(next(&waiting, T, T + 4 * MINUTE), None);
+        assert_eq!(next(&state(T + 5 * MINUTE, T, 0, &[(r"D:\a", None)]), T, T + 5 * MINUTE), check(r"D:\a"));
     }
 
     #[test]

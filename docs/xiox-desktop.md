@@ -50,7 +50,7 @@ password typed at the prompt, never touches the tray.
 
 **Watching for growth** (`Settings` → `Sentinel` → `Watch for growth`, off by default). While the icon
 is there, the tray program looks at the fixed disks every five minutes and notifies when one has less
-than 20 GB or a tenth of its size free, or 10 GB more occupied within a day. It also checks, one at a
+free than the smaller of 20 GB and a tenth of its size, or 10 GB more occupied within a day. It also checks, one at a
 time and at most once an hour each, the git repositories used in the last week (the folders of the
 agents' sessions, and Developers' extra folders when their search is on), and notifies when one grew
 by 2 GB or got more than three new worktrees. It never removes anything. `Pause watching` in the

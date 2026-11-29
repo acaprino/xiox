@@ -18,6 +18,9 @@ fn main() {
     let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
     match args.first().and_then(|a| a.to_str()) {
         Some("--discover") => {
+            // Waits for its parent to close the input: by then it is in the parent's job, and so is what it starts.
+            let _ = std::io::read_to_string(std::io::stdin());
+            win::go_background();
             if let Ok(text) = serde_json::to_string(&xiox_sentinel::jobs::discover()) {
                 println!("{text}");
             }
@@ -25,8 +28,11 @@ fn main() {
         }
         Some("--check") => {
             let input = std::io::read_to_string(std::io::stdin()).unwrap_or_default();
-            let saved: Option<xiox_observer::Baseline> = serde_json::from_str(&input).unwrap_or_default();
-            let outcome = args.get(1).and_then(|root| xiox_sentinel::jobs::check_project(std::path::Path::new(root), saved.as_ref()));
+            let saved: xiox_sentinel::state::Watched = serde_json::from_str(&input).unwrap_or_default();
+            win::go_background();
+            let outcome = args
+                .get(1)
+                .and_then(|root| xiox_sentinel::jobs::check_project(std::path::Path::new(root), saved.baseline.as_ref(), saved.trees));
             match outcome.and_then(|o| serde_json::to_string(&o).ok()) {
                 Some(text) => println!("{text}"),
                 None => std::process::exit(1),

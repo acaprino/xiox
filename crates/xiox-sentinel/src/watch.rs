@@ -18,6 +18,8 @@ use xiox_sentinel::state::State;
 
 /// How often the thread looks whether a job is due.
 const LOOK_EVERY: Duration = Duration::from_secs(10);
+/// This long between two looks means the PC slept.
+const RESUMED_AFTER_MS: i64 = 2 * 60 * 1000;
 /// A child that takes longer is ended.
 const CHILD_LIMIT: Duration = Duration::from_secs(10 * 60);
 
@@ -25,16 +27,25 @@ const CHILD_LIMIT: Duration = Duration::from_secs(10 * 60);
 pub fn start(dir: &Path, paused: Arc<AtomicBool>, tell: impl Fn(Vec<Alert>) + Send + 'static) {
     let path = dir.join(STATE_FILE);
     std::thread::spawn(move || {
-        let started = xiox_app::now_ms();
+        let mut started = xiox_app::now_ms();
+        let mut looked = started;
         let mut state = State::load(&path);
         loop {
             std::thread::sleep(LOOK_EVERY);
+            // A gap in the looks is a sleep: the heavy jobs wait again, as after a start.
+            let at = xiox_app::now_ms();
+            if at - looked > RESUMED_AFTER_MS {
+                started = at;
+            }
+            looked = at;
             if !load(&Store::beside_exe()).watches() || paused.load(Ordering::SeqCst) {
                 continue;
             }
             let now = xiox_app::now_ms();
             let Some(job) = next(&state, started, now) else { continue };
             let new = run(&mut state, job, now);
+            // A long job is no sleep.
+            looked = xiox_app::now_ms();
             state.push(new.iter().cloned());
             // A save that fails is tried again after the next job.
             let _ = state.save(&path);
@@ -60,7 +71,7 @@ fn run(state: &mut State, job: Job, now: i64) -> Vec<Alert> {
             state.discovered_at = now;
             let found = run_child(&[OsStr::new("--discover")], "", CHILD_LIMIT).and_then(|text| serde_json::from_str(&text).ok());
             if let Some(found) = found {
-                state.set_candidates(found);
+                state.set_candidates(found, now);
             }
             Vec::new()
         }
@@ -68,7 +79,7 @@ fn run(state: &mut State, job: Job, now: i64) -> Vec<Alert> {
             state.checked_at = now;
             let watched = state.projects.entry(path_key(&path)).or_default();
             watched.at = now;
-            let saved = serde_json::to_string(&watched.baseline).unwrap_or_else(|_| "null".to_string());
+            let saved = serde_json::to_string(watched).unwrap_or_default();
             // A check that fails or runs out of time leaves the saved baseline as it is.
             let outcome: Option<Outcome> = run_child(&[OsStr::new("--check"), path.as_os_str()], &saved, CHILD_LIMIT)
                 .and_then(|text| serde_json::from_str(&text).ok());
@@ -76,6 +87,7 @@ fn run(state: &mut State, job: Job, now: i64) -> Vec<Alert> {
                 Some(outcome) => {
                     let new = alerts(&outcome, now);
                     watched.baseline = Some(outcome.baseline);
+                    watched.trees = Some(outcome.trees);
                     new
                 }
                 None => Vec::new(),

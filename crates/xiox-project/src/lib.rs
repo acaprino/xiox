@@ -38,6 +38,12 @@ pub use history::{
     SessionEvidence, SourceReport,
 };
 pub use owned::key_within;
+
+/// Whether git may read the repository at `root`: nothing of it leaves the fixed disks, crosses a link or sits in a
+/// cloud folder. Ask before running git on a repository found without the person choosing it.
+pub fn may_read_repository(root: &std::path::Path) -> bool {
+    gitref::git_may_read(root, gitref::git_home().as_deref())
+}
 pub use relations::{RelationsInput, analyze_relations, keep_once};
 pub use repo_index::{GIT_AT_ONCE, RepoIdentity, RepoIndex, repositories_under};
 pub use provenance::{

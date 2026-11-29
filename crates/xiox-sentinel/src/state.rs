@@ -9,6 +9,9 @@ use xiox_app::tray::ALERTS_KEPT;
 use xiox_model::{Alert, path_key};
 use xiox_observer::Baseline;
 
+/// How long the baseline of a project no longer a candidate is kept.
+const KEPT_MS: i64 = 7 * 24 * 60 * 60 * 1000;
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct State {
@@ -31,6 +34,8 @@ pub struct Watched {
     /// When it was last checked, or tried.
     pub at: i64,
     pub baseline: Option<Baseline>,
+    /// The worktrees of the project when the baseline was taken.
+    pub trees: Option<u32>,
 }
 
 impl State {
@@ -52,10 +57,14 @@ impl State {
         self.alerts.drain(..extra);
     }
 
-    /// A project no longer a candidate (deleted, moved, not used lately) is forgotten.
-    pub fn set_candidates(&mut self, candidates: Vec<PathBuf>) {
+    /// The projects found by a discovery. An empty one changes nothing: it is what a failed session listing gives. A
+    /// project no longer a candidate (deleted, moved, not used lately) keeps its baseline for a week, then is forgotten.
+    pub fn set_candidates(&mut self, candidates: Vec<PathBuf>, now_ms: i64) {
+        if candidates.is_empty() {
+            return;
+        }
         let keys: HashSet<String> = candidates.iter().map(|c| path_key(c)).collect();
-        self.projects.retain(|key, _| keys.contains(key));
+        self.projects.retain(|key, watched| keys.contains(key) || now_ms.saturating_sub(watched.at) <= KEPT_MS);
         self.candidates = candidates;
     }
 }
@@ -82,8 +91,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(xiox_app::tray::STATE_FILE);
         let mut state = State { disks_at: 7, ..Default::default() };
-        state.set_candidates(vec![PathBuf::from(r"D:\p")]);
-        state.projects.insert(r"d:\p".into(), Watched { at: 3, baseline: Some(Baseline::from([("k".into(), Some(1))])) });
+        state.set_candidates(vec![PathBuf::from(r"D:\p")], 0);
+        state.projects.insert(r"d:\p".into(), Watched { at: 3, baseline: Some(Baseline::from([("k".into(), Some(1))])), trees: Some(1) });
         state.push([alert(1), alert(2)]);
         state.save(&path).unwrap();
         assert_eq!(State::load(&path), state);
@@ -98,11 +107,22 @@ mod tests {
     }
 
     #[test]
-    fn a_project_no_longer_a_candidate_is_forgotten() {
+    fn a_project_no_longer_a_candidate_is_forgotten_after_a_week() {
         let mut state = State::default();
         state.projects.insert(r"d:\gone".into(), Watched::default());
         state.projects.insert(r"d:\kept".into(), Watched::default());
-        state.set_candidates(vec![PathBuf::from(r"D:\Kept")]);
+        state.set_candidates(vec![PathBuf::from(r"D:\Kept")], KEPT_MS);
+        assert_eq!(state.projects.len(), 2, "not yet a week");
+        state.set_candidates(vec![PathBuf::from(r"D:\Kept")], KEPT_MS + 1);
         assert_eq!(state.projects.keys().collect::<Vec<_>>(), [r"d:\kept"]);
+    }
+
+    #[test]
+    fn an_empty_discovery_changes_nothing() {
+        let mut state = State::default();
+        state.set_candidates(vec![PathBuf::from(r"D:\p")], 0);
+        state.projects.insert(r"d:\p".into(), Watched::default());
+        state.set_candidates(Vec::new(), 2 * KEPT_MS);
+        assert_eq!((state.candidates.len(), state.projects.len()), (1, 1));
     }
 }

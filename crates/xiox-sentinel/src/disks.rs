@@ -7,6 +7,8 @@ use xiox_model::Alert;
 pub const GB: u64 = 1 << 30;
 /// Free space is low below the smaller of a tenth of the disk and this.
 pub const LOW_FREE_CAP: u64 = 20 * GB;
+/// Told again only once the free space is this much above the threshold, so that a disk at the edge is told once.
+const REARM: u64 = 2 * GB;
 /// Occupied space grown by this within a day is told.
 pub const GROWTH: u64 = 10 * GB;
 const DAY_MS: i64 = 24 * 60 * 60 * 1000;
@@ -37,11 +39,14 @@ pub fn check(state: &mut DiskState, sample: &DiskSample, low: u64, now_ms: i64) 
     let letter = sample.letter;
     let alert = |title: &str, text: String| Alert { at_ms: now_ms, title: title.to_string(), text };
     let mut alerts = Vec::new();
-    let is_low = sample.free < low;
-    if is_low && !state.low_told {
-        alerts.push(alert("Disk almost full", format!("Disk {letter}: only {} free.", size(sample.free))));
+    if sample.free < low {
+        if !state.low_told {
+            alerts.push(alert("Disk almost full", format!("Disk {letter}: only {} free.", size(sample.free))));
+        }
+        state.low_told = true;
+    } else if sample.free >= low.saturating_add(REARM) {
+        state.low_told = false;
     }
-    state.low_told = is_low;
     let used = sample.total.saturating_sub(sample.free);
     state.samples.retain(|&(at, _)| at <= now_ms && now_ms - at <= DAY_MS);
     if let Some(&(_, oldest)) = state.samples.first()
@@ -81,6 +86,8 @@ mod tests {
         let mut state = DiskState::default();
         assert_eq!(texts(&mut state, 19 * GB, 0), ["Disk D: only 19.0 GB free."]);
         assert!(texts(&mut state, 18 * GB, HOUR).is_empty());
+        assert!(texts(&mut state, 21 * GB, HOUR + 1).is_empty(), "just above the threshold");
+        assert!(texts(&mut state, 19 * GB, HOUR + 2).is_empty(), "back below: still the same notice");
         assert!(texts(&mut state, 25 * GB, 2 * HOUR).is_empty());
         assert_eq!(texts(&mut state, 15 * GB, 3 * HOUR).len(), 1);
     }

@@ -10,6 +10,8 @@ pub use xiox_model::{Alert, SentinelSettings};
 
 /// The tray program's state beside the programs: the tray program alone writes it.
 pub const STATE_FILE: &str = "sentinel.json";
+/// The largest state file the window reads.
+const STATE_MAX_BYTES: u64 = 16 * 1024 * 1024;
 /// How many notices are kept.
 pub const ALERTS_KEPT: usize = 50;
 
@@ -21,7 +23,12 @@ pub fn recent_alerts(dir: &Path) -> Vec<Alert> {
         #[serde(default)]
         alerts: Vec<Alert>,
     }
-    let Ok(text) = std::fs::read_to_string(dir.join(STATE_FILE)) else { return Vec::new() };
+    let path = dir.join(STATE_FILE);
+    // Fifty notices and the baselines are far below this: a larger file is not read.
+    if !std::fs::metadata(&path).is_ok_and(|m| m.len() <= STATE_MAX_BYTES) {
+        return Vec::new();
+    }
+    let Ok(text) = std::fs::read_to_string(path) else { return Vec::new() };
     let Ok(Only { alerts }) = serde_json::from_str(&text) else { return Vec::new() };
     let clip = |s: &str, max: usize| s.chars().take(max).collect::<String>();
     alerts.iter().rev().take(ALERTS_KEPT).map(|a| Alert { at_ms: a.at_ms, title: clip(&a.title, 100), text: clip(&a.text, 300) }).collect()
@@ -131,6 +138,9 @@ mod tests {
         assert!(recent_alerts(dir.path()).is_empty(), "no file");
         std::fs::write(dir.path().join(STATE_FILE), "{nonsense").unwrap();
         assert!(recent_alerts(dir.path()).is_empty());
+        let huge = format!(r#"{{"alerts":[],"pad":"{}"}}"#, "x".repeat(STATE_MAX_BYTES as usize));
+        std::fs::write(dir.path().join(STATE_FILE), huge.replace(r#""alerts":[]"#, r#""alerts":[{"atMs":1,"title":"t","text":"x"}]"#)).unwrap();
+        assert!(recent_alerts(dir.path()).is_empty(), "too large to read");
     }
 
     #[test]
