@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cleaner id="warp_terminal" os="windows">
+  <label>Warp Terminal</label>
+  <description>Cache and logs for Warp Terminal. Does not touch workflows, themes or settings.</description>
+  <running type="exe" os="windows" same_user="true">warp.exe</running>
+  <option id="cache">
+    <label>Warp cache</label>
+    <description>Deletes cached data in Warp's local folder.</description>
+    <action command="delete" search="walk.all" path="%LocalAppData%\warp\Warp\cache"/>
+  </option>
+  <option id="logs">
+    <label>Warp logs</label>
+    <description>Deletes Warp Terminal log files.</description>
+    <action command="delete" search="walk.all" path="%LocalAppData%\warp\Warp\data\logs"/>
+  </option>
+</cleaner>

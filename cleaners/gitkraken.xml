@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cleaner id="gitkraken" os="windows">
+  <label>GitKraken</label>
+  <description>Application cache and logs for GitKraken. Does not touch repositories, profiles or credentials.</description>
+  <running type="exe" os="windows" same_user="true">gitkraken.exe</running>
+  <option id="cache">
+    <label>GitKraken cache</label>
+    <description>Deletes Chromium cache, code cache and GPU cache.</description>
+    <action command="delete" search="walk.all" path="%AppData%\.gitkraken\Cache\Cache_Data"/>
+    <action command="delete" search="walk.all" path="%AppData%\.gitkraken\Code Cache"/>
+    <action command="delete" search="walk.all" path="%AppData%\.gitkraken\GPUCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\.gitkraken\DawnCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\.gitkraken\DawnGraphiteCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\.gitkraken\DawnWebGPUCache"/>
+  </option>
+  <option id="logs">
+    <label>GitKraken logs</label>
+    <description>Deletes GitKraken log files.</description>
+    <action command="delete" search="walk.all" path="%AppData%\.gitkraken\logs"/>
+  </option>
+</cleaner>

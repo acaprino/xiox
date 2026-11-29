@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cleaner id="logseq" os="windows">
+  <label>Logseq</label>
+  <description>Application cache and logs for Logseq. Does not touch graphs, Markdown notes, assets or settings.</description>
+  <running type="exe" os="windows" same_user="true">Logseq.exe</running>
+  <option id="cache">
+    <label>Logseq cache</label>
+    <description>Deletes Chromium cache, code cache and GPU cache.</description>
+    <action command="delete" search="walk.all" path="%AppData%\Logseq\Cache\Cache_Data"/>
+    <action command="delete" search="walk.all" path="%AppData%\Logseq\Code Cache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Logseq\GPUCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Logseq\DawnCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Logseq\DawnGraphiteCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Logseq\DawnWebGPUCache"/>
+  </option>
+  <option id="logs">
+    <label>Logseq logs</label>
+    <description>Deletes Logseq diagnostic log files.</description>
+    <action command="delete" search="walk.all" path="%AppData%\Logseq\logs"/>
+  </option>
+</cleaner>

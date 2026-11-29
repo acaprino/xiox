@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cleaner id="obsidian" os="windows">
+  <label>Obsidian</label>
+  <description>Application cache and crash reports for Obsidian. Does not touch vaults, notes, plugins or settings.</description>
+  <running type="exe" os="windows" same_user="true">Obsidian.exe</running>
+  <option id="cache">
+    <label>Obsidian cache</label>
+    <description>Deletes Chromium cache, code cache and GPU cache.</description>
+    <action command="delete" search="walk.all" path="%AppData%\obsidian\Cache\Cache_Data"/>
+    <action command="delete" search="walk.all" path="%AppData%\obsidian\Code Cache"/>
+    <action command="delete" search="walk.all" path="%AppData%\obsidian\GPUCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\obsidian\DawnCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\obsidian\DawnGraphiteCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\obsidian\DawnWebGPUCache"/>
+  </option>
+  <option id="crashes">
+    <label>Obsidian crash reports</label>
+    <description>Deletes Crashpad dump files.</description>
+    <action command="delete" search="walk.all" path="%AppData%\obsidian\Crashpad\reports"/>
+  </option>
+</cleaner>

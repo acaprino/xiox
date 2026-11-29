@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cleaner id="discord" os="windows">
+  <label>Discord</label>
+  <description>Cache and crash reports for Discord, Discord PTB and Discord Canary. Does not touch login state or settings.</description>
+  <running type="exe" os="windows" same_user="true">Discord.exe</running>
+  <running type="exe" os="windows" same_user="true">DiscordPTB.exe</running>
+  <running type="exe" os="windows" same_user="true">DiscordCanary.exe</running>
+  <var id="discord_dirs">
+    <value>%AppData%\discord</value>
+    <value>%AppData%\discordptb</value>
+    <value>%AppData%\discordcanary</value>
+  </var>
+  <option id="cache">
+    <label>Discord cache</label>
+    <description>Deletes media, code and GPU caches for Discord.</description>
+    <action command="delete" search="walk.all" path="$$discord_dirs$$\Cache\Cache_Data"/>
+    <action command="delete" search="walk.all" path="$$discord_dirs$$\Code Cache"/>
+    <action command="delete" search="walk.all" path="$$discord_dirs$$\GPUCache"/>
+    <action command="delete" search="walk.all" path="$$discord_dirs$$\DawnCache"/>
+    <action command="delete" search="walk.all" path="$$discord_dirs$$\DawnGraphiteCache"/>
+    <action command="delete" search="walk.all" path="$$discord_dirs$$\DawnWebGPUCache"/>
+  </option>
+  <option id="crashes">
+    <label>Discord crash reports</label>
+    <description>Deletes Crashpad dump files.</description>
+    <action command="delete" search="walk.all" path="$$discord_dirs$$\Crashpad\reports"/>
+  </option>
+</cleaner>

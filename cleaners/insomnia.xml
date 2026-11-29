@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cleaner id="insomnia" os="windows">
+  <label>Insomnia</label>
+  <description>Application cache and logs for Insomnia. Does not touch workspaces, requests or environments.</description>
+  <running type="exe" os="windows" same_user="true">Insomnia.exe</running>
+  <option id="cache">
+    <label>Insomnia cache</label>
+    <description>Deletes Chromium cache, code cache and GPU cache.</description>
+    <action command="delete" search="walk.all" path="%AppData%\Insomnia\Cache\Cache_Data"/>
+    <action command="delete" search="walk.all" path="%AppData%\Insomnia\Code Cache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Insomnia\GPUCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Insomnia\DawnCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Insomnia\DawnGraphiteCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Insomnia\DawnWebGPUCache"/>
+  </option>
+  <option id="logs">
+    <label>Insomnia logs</label>
+    <description>Deletes Insomnia log files.</description>
+    <action command="delete" search="walk.all" path="%AppData%\Insomnia\logs"/>
+  </option>
+</cleaner>

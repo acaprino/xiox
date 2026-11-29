@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cleaner id="linear" os="windows">
+  <label>Linear</label>
+  <description>Application cache and logs for Linear Desktop. Does not touch login state or settings.</description>
+  <running type="exe" os="windows" same_user="true">Linear.exe</running>
+  <option id="cache">
+    <label>Linear cache</label>
+    <description>Deletes Chromium cache, code cache and GPU cache.</description>
+    <action command="delete" search="walk.all" path="%AppData%\Linear\Cache\Cache_Data"/>
+    <action command="delete" search="walk.all" path="%AppData%\Linear\Code Cache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Linear\GPUCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Linear\DawnCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Linear\DawnGraphiteCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Linear\DawnWebGPUCache"/>
+  </option>
+  <option id="logs">
+    <label>Linear logs</label>
+    <description>Deletes Linear Desktop log files.</description>
+    <action command="delete" search="walk.all" path="%AppData%\Linear\logs"/>
+  </option>
+</cleaner>

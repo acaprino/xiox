@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cleaner id="jan_ai" os="windows">
+  <label>Jan AI</label>
+  <description>Application cache and logs for Jan AI. Does not touch downloaded models, threads or settings.</description>
+  <running type="exe" os="windows" same_user="true">Jan.exe</running>
+  <option id="cache">
+    <label>Jan AI cache</label>
+    <description>Deletes Chromium cache, code cache and GPU cache.</description>
+    <action command="delete" search="walk.all" path="%AppData%\Jan\Cache\Cache_Data"/>
+    <action command="delete" search="walk.all" path="%AppData%\Jan\Code Cache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Jan\GPUCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Jan\DawnCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Jan\DawnGraphiteCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Jan\DawnWebGPUCache"/>
+  </option>
+  <option id="logs">
+    <label>Jan AI logs</label>
+    <description>Deletes Jan AI log files.</description>
+    <action command="delete" search="walk.all" path="%AppData%\Jan\logs"/>
+  </option>
+</cleaner>

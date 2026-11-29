@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cleaner id="ea_app" os="windows">
+  <label>EA App</label>
+  <description>Cache and logs for EA App. Does not touch installed games, saves or login state.</description>
+  <running type="exe" os="windows" same_user="true">EADesktop.exe</running>
+  <option id="cache">
+    <label>EA App cache</label>
+    <description>Deletes local EA Desktop cache folders.</description>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Electronic Arts\EA Desktop\cache"/>
+    <action command="delete" search="walk.all" path="%LocalAppData%\EADesktop\cache"/>
+  </option>
+  <option id="logs">
+    <label>EA App logs</label>
+    <description>Deletes EA Desktop log files.</description>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Electronic Arts\EA Desktop\Logs"/>
+  </option>
+</cleaner>

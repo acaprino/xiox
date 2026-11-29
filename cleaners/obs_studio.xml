@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cleaner id="obs_studio" os="windows">
+  <label>OBS Studio</label>
+  <description>Logs, crash reports and browser-source cache for OBS Studio. Does not touch scenes, profiles or recordings.</description>
+  <running type="exe" os="windows" same_user="true">obs64.exe</running>
+  <option id="logs">
+    <label>OBS logs and crash reports</label>
+    <description>Deletes OBS Studio session logs and crash dumps.</description>
+    <action command="delete" search="walk.all" path="%AppData%\obs-studio\logs"/>
+    <action command="delete" search="walk.all" path="%AppData%\obs-studio\crashes"/>
+  </option>
+  <option id="browser_cache">
+    <label>OBS browser-source cache</label>
+    <description>Deletes the CEF cache used by browser sources and docks.</description>
+    <action command="delete" search="walk.all" path="%AppData%\obs-studio\plugin_config\obs-browser\Cache"/>
+  </option>
+</cleaner>

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cleaner id="slack" os="windows">
+  <label>Slack</label>
+  <description>Cache, service worker cache, logs and crash reports for Slack. Does not touch workspaces or login state.</description>
+  <running type="exe" os="windows" same_user="true">slack.exe</running>
+  <option id="cache">
+    <label>Slack cache</label>
+    <description>Deletes Chromium cache, code cache, GPU cache and service worker cache.</description>
+    <action command="delete" search="walk.all" path="%AppData%\Slack\Cache\Cache_Data"/>
+    <action command="delete" search="walk.all" path="%AppData%\Slack\Code Cache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Slack\GPUCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Slack\DawnCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Slack\DawnGraphiteCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Slack\DawnWebGPUCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Slack\Service Worker\CacheStorage"/>
+  </option>
+  <option id="logs">
+    <label>Slack logs and crash reports</label>
+    <description>Deletes Slack logs and Crashpad reports.</description>
+    <action command="delete" search="walk.all" path="%AppData%\Slack\logs"/>
+    <action command="delete" search="walk.all" path="%AppData%\Slack\Crashpad\reports"/>
+  </option>
+</cleaner>

@@ -6,7 +6,7 @@ use crate::model::{Cleaner, Env};
 
 /// Nome e testo di ogni cleaner inglobato. Il gruppo con cui compare
 /// nell'elenco lo dà [`group_of`] dal nome.
-const CLEANERS: [(&str, &str); 61] = [
+const CLEANERS: [(&str, &str); 112] = [
     ("ai_claude_code", include_str!("../../../cleaners/ai_claude_code.xml")),
     ("ai_codex", include_str!("../../../cleaners/ai_codex.xml")),
     ("ai_gemini_cli", include_str!("../../../cleaners/ai_gemini_cli.xml")),
@@ -19,35 +19,52 @@ const CLEANERS: [(&str, &str); 61] = [
     ("bbag_pip", include_str!("../../../cleaners/bbag_pip.xml")),
     ("bbag_shader", include_str!("../../../cleaners/bbag_shader.xml")),
     ("android", include_str!("../../../cleaners/android.xml")),
+    ("aws_cli", include_str!("../../../cleaners/aws_cli.xml")),
+    ("azure_cli", include_str!("../../../cleaners/azure_cli.xml")),
     ("bazel", include_str!("../../../cleaners/bazel.xml")),
+    ("bruno", include_str!("../../../cleaners/bruno.xml")),
     ("bun", include_str!("../../../cleaners/bun.xml")),
     ("bundler", include_str!("../../../cleaners/bundler.xml")),
     ("cabal", include_str!("../../../cleaners/cabal.xml")),
+    ("camoufox", include_str!("../../../cleaners/camoufox.xml")),
     ("ccache", include_str!("../../../cleaners/ccache.xml")),
+    ("claude_desktop", include_str!("../../../cleaners/claude_desktop.xml")),
     ("composer", include_str!("../../../cleaners/composer.xml")),
     ("conan", include_str!("../../../cleaners/conan.xml")),
     ("conda", include_str!("../../../cleaners/conda.xml")),
     ("cypress", include_str!("../../../cleaners/cypress.xml")),
     ("deno", include_str!("../../../cleaners/deno.xml")),
+    ("docker_desktop", include_str!("../../../cleaners/docker_desktop.xml")),
     ("dotnet_bundle", include_str!("../../../cleaners/dotnet_bundle.xml")),
     ("electron", include_str!("../../../cleaners/electron.xml")),
     ("firebase", include_str!("../../../cleaners/firebase.xml")),
+    ("gcloud", include_str!("../../../cleaners/gcloud.xml")),
+    ("github_desktop", include_str!("../../../cleaners/github_desktop.xml")),
+    ("gitkraken", include_str!("../../../cleaners/gitkraken.xml")),
     ("gradle", include_str!("../../../cleaners/gradle.xml")),
     ("hex", include_str!("../../../cleaners/hex.xml")),
     ("huggingface", include_str!("../../../cleaners/huggingface.xml")),
+    ("insomnia", include_str!("../../../cleaners/insomnia.xml")),
+    ("jan_ai", include_str!("../../../cleaners/jan_ai.xml")),
     ("julia", include_str!("../../../cleaners/julia.xml")),
     ("keras", include_str!("../../../cleaners/keras.xml")),
     ("kotlin_native", include_str!("../../../cleaners/kotlin_native.xml")),
     ("kubectl", include_str!("../../../cleaners/kubectl.xml")),
+    ("lm_studio", include_str!("../../../cleaners/lm_studio.xml")),
     ("maven", include_str!("../../../cleaners/maven.xml")),
     ("minikube", include_str!("../../../cleaners/minikube.xml")),
+    ("mise", include_str!("../../../cleaners/mise.xml")),
+    ("mongodb_compass", include_str!("../../../cleaners/mongodb_compass.xml")),
     ("nuget", include_str!("../../../cleaners/nuget.xml")),
+    ("nx_turbo", include_str!("../../../cleaners/nx_turbo.xml")),
     ("ollama", include_str!("../../../cleaners/ollama.xml")),
     ("pipenv", include_str!("../../../cleaners/pipenv.xml")),
     ("platformio", include_str!("../../../cleaners/platformio.xml")),
     ("playwright", include_str!("../../../cleaners/playwright.xml")),
     ("pnpm", include_str!("../../../cleaners/pnpm.xml")),
+    ("podman_desktop", include_str!("../../../cleaners/podman_desktop.xml")),
     ("poetry", include_str!("../../../cleaners/poetry.xml")),
+    ("postman", include_str!("../../../cleaners/postman.xml")),
     ("precommit", include_str!("../../../cleaners/precommit.xml")),
     ("pub", include_str!("../../../cleaners/pub.xml")),
     ("puppeteer", include_str!("../../../cleaners/puppeteer.xml")),
@@ -57,6 +74,7 @@ const CLEANERS: [(&str, &str); 61] = [
     ("rustup", include_str!("../../../cleaners/rustup.xml")),
     ("sbt", include_str!("../../../cleaners/sbt.xml")),
     ("scoop", include_str!("../../../cleaners/scoop.xml")),
+    ("sublime_text", include_str!("../../../cleaners/sublime_text.xml")),
     ("terraform", include_str!("../../../cleaners/terraform.xml")),
     ("uv", include_str!("../../../cleaners/uv.xml")),
     ("vagrant", include_str!("../../../cleaners/vagrant.xml")),
@@ -64,19 +82,81 @@ const CLEANERS: [(&str, &str); 61] = [
     ("virtualenv", include_str!("../../../cleaners/virtualenv.xml")),
     ("visualstudio", include_str!("../../../cleaners/visualstudio.xml")),
     ("vscode", include_str!("../../../cleaners/vscode.xml")),
+    ("warp_terminal", include_str!("../../../cleaners/warp_terminal.xml")),
     ("yarn", include_str!("../../../cleaners/yarn.xml")),
+    ("zed", include_str!("../../../cleaners/zed.xml")),
     ("zig", include_str!("../../../cleaners/zig.xml")),
     ("windows_extra", include_str!("../../../cleaners/windows_extra.xml")),
     ("safari", include_str!("../../../cleaners/safari.xml")),
+    ("arc_browser", include_str!("../../../cleaners/arc_browser.xml")),
+    ("zen_browser", include_str!("../../../cleaners/zen_browser.xml")),
+    ("adobe_cache", include_str!("../../../cleaners/adobe_cache.xml")),
+    ("battlenet", include_str!("../../../cleaners/battlenet.xml")),
+    ("bitwarden", include_str!("../../../cleaners/bitwarden.xml")),
+    ("blender", include_str!("../../../cleaners/blender.xml")),
+    ("davinci_resolve", include_str!("../../../cleaners/davinci_resolve.xml")),
+    ("discord", include_str!("../../../cleaners/discord.xml")),
+    ("dropbox", include_str!("../../../cleaners/dropbox.xml")),
+    ("ea_app", include_str!("../../../cleaners/ea_app.xml")),
+    ("epic_games", include_str!("../../../cleaners/epic_games.xml")),
+    ("figma", include_str!("../../../cleaners/figma.xml")),
+    ("gimp", include_str!("../../../cleaners/gimp.xml")),
+    ("google_drive", include_str!("../../../cleaners/google_drive.xml")),
+    ("linear", include_str!("../../../cleaners/linear.xml")),
+    ("logseq", include_str!("../../../cleaners/logseq.xml")),
+    ("minecraft", include_str!("../../../cleaners/minecraft.xml")),
+    ("notion", include_str!("../../../cleaners/notion.xml")),
+    ("obs_studio", include_str!("../../../cleaners/obs_studio.xml")),
+    ("obsidian", include_str!("../../../cleaners/obsidian.xml")),
+    ("onedrive", include_str!("../../../cleaners/onedrive.xml")),
+    ("signal", include_str!("../../../cleaners/signal.xml")),
+    ("slack", include_str!("../../../cleaners/slack.xml")),
+    ("spotify", include_str!("../../../cleaners/spotify.xml")),
+    ("steam", include_str!("../../../cleaners/steam.xml")),
+    ("teams", include_str!("../../../cleaners/teams.xml")),
+    ("telegram", include_str!("../../../cleaners/telegram.xml")),
+    ("thunderbird", include_str!("../../../cleaners/thunderbird.xml")),
+    ("ubisoft_connect", include_str!("../../../cleaners/ubisoft_connect.xml")),
+    ("vlc", include_str!("../../../cleaners/vlc.xml")),
+    ("zoom", include_str!("../../../cleaners/zoom.xml")),
 ];
 
-/// Gruppo di un cleaner inglobato, dal nome: le voci di Windows e i browser
-/// hanno un gruppo proprio, tutti gli altri sono “Development & AI” (il gruppo
-/// che `parse_cleaner` assegna).
+/// Gruppo di un cleaner inglobato, dal nome: le voci di Windows, i browser e
+/// le app comuni hanno un gruppo proprio, tutti gli altri sono “Development & AI”
+/// (il gruppo che `parse_cleaner` assegna).
 fn group_of(name: &str) -> Option<&'static str> {
     match name {
         "windows_extra" => Some("Windows"),
-        "safari" => Some("Browser"),
+        "safari" | "arc_browser" | "zen_browser" => Some("Browser"),
+        "adobe_cache"
+        | "battlenet"
+        | "bitwarden"
+        | "blender"
+        | "davinci_resolve"
+        | "discord"
+        | "dropbox"
+        | "ea_app"
+        | "epic_games"
+        | "figma"
+        | "gimp"
+        | "google_drive"
+        | "linear"
+        | "logseq"
+        | "minecraft"
+        | "notion"
+        | "obs_studio"
+        | "obsidian"
+        | "onedrive"
+        | "signal"
+        | "slack"
+        | "spotify"
+        | "steam"
+        | "teams"
+        | "telegram"
+        | "thunderbird"
+        | "ubisoft_connect"
+        | "vlc"
+        | "zoom" => Some("Apps"),
         _ => None,
     }
 }
@@ -116,6 +196,7 @@ mod tests {
             ("username".to_string(), "t".to_string()),
             ("appdata".to_string(), r"C:\Users\t\AppData\Roaming".to_string()),
             ("programdata".to_string(), r"C:\ProgramData".to_string()),
+            ("programfiles".to_string(), r"C:\Program Files".to_string()),
         ]));
         embedded(&env)
     }
@@ -139,14 +220,10 @@ mod tests {
     fn all_embedded_cleaners_parse() {
         let (cleaners, warnings) = load();
         assert_eq!(cleaners.len(), CLEANERS.len());
-        assert_eq!(cleaners.len(), 61);
+        assert_eq!(cleaners.len(), 112);
         assert!(warnings.is_empty(), "avvisi: {warnings:?}");
         for c in &cleaners {
-            let want = match c.id.as_str() {
-                "windows_extra" => "Windows",
-                "safari" => "Browser",
-                _ => "Development & AI",
-            };
+            let want = group_of(&c.id).unwrap_or("Development & AI");
             assert_eq!(c.group, want, "gruppo di {}", c.id);
         }
         assert!(cleaners.iter().any(|c| c.id == "windows_extra"));
@@ -220,7 +297,7 @@ mod tests {
     #[test]
     fn xml_structure_unchanged() {
         let expected: [(&str, usize, usize, &[&str]); 11] = [
-            ("ai_claude_code", 6, 13, &[]),
+            ("ai_claude_code", 7, 17, &[]),
             ("ai_codex", 7, 9, &[]),
             ("ai_gemini_cli", 4, 5, &[]),
             ("ai_opencode", 3, 3, &[]),

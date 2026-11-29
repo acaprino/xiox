@@ -93,6 +93,7 @@ pub fn all() -> Vec<NativeItem> {
     v.extend(crate::envpath::items());
     v.extend(crate::netcreds::items());
     v.extend(crate::winold::items());
+    v.extend(crate::hibernate::items());
     v.extend(crate::wipe::items());
     v
 }

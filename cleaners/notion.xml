@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cleaner id="notion" os="windows">
+  <label>Notion</label>
+  <description>Application cache, logs and crash reports for Notion. Does not touch login state or settings.</description>
+  <running type="exe" os="windows" same_user="true">Notion.exe</running>
+  <option id="cache">
+    <label>Notion cache</label>
+    <description>Deletes Chromium cache, code cache and GPU cache.</description>
+    <action command="delete" search="walk.all" path="%AppData%\Notion\Cache\Cache_Data"/>
+    <action command="delete" search="walk.all" path="%AppData%\Notion\Code Cache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Notion\GPUCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Notion\DawnCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Notion\DawnGraphiteCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Notion\DawnWebGPUCache"/>
+  </option>
+  <option id="logs">
+    <label>Notion logs and crash reports</label>
+    <description>Deletes Notion logs and Crashpad reports.</description>
+    <action command="delete" search="walk.all" path="%AppData%\Notion\logs"/>
+    <action command="delete" search="walk.all" path="%AppData%\Notion\Crashpad\reports"/>
+  </option>
+</cleaner>

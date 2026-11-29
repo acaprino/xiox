@@ -20,6 +20,11 @@
     <warning>Packages are re-downloaded on the next `choco install` or `choco upgrade`: network required.</warning>
     <action command="delete" search="walk.all" path="%TEMP%\chocolatey"/>
   </option>
+  <option id="chocolatey_logs">
+    <label>Chocolatey logs</label>
+    <description>Removes Chocolatey execution logs.</description>
+    <action command="delete" search="walk.all" path="%ProgramData%\chocolatey\logs"/>
+  </option>
   <option id="winget_cache">
     <label>Installers downloaded by WinGet</label>
     <description>Removes the installers WinGet downloads to the temporary folder.</description>
