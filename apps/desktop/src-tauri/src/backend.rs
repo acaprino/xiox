@@ -7,7 +7,7 @@
 use crate::error::CmdResult;
 use std::path::PathBuf;
 use std::sync::Arc;
-use xiox_app::tray::SentinelSettings;
+use xiox_app::tray::{AutoClean, SentinelSettings};
 use xiox_core::notify::SectionId;
 use xiox_core::view::{AboutView, AppInfo, CleanupIntent, DevIntent, RegistryIntent, SectionView, SentinelView};
 
@@ -30,6 +30,7 @@ pub trait Backend: Send + Sync + 'static {
     /// The tray program's switches.
     fn sentinel(&self) -> SentinelView;
     fn sentinel_set(&self, settings: SentinelSettings) -> CmdResult<SentinelView>;
+    fn autoclean_set(&self, chosen: AutoClean) -> CmdResult<SentinelView>;
     /// Only the debug-build fake window asks (`XIOX_UI_FAKE`); a release build never reads it.
     #[cfg_attr(not(debug_assertions), allow(dead_code))]
     fn is_fake(&self) -> bool;

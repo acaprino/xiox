@@ -8,12 +8,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
 use xiox_app::prefs::Store;
-use xiox_app::tray::{STATE_FILE, load};
+use xiox_app::tray::{STATE_FILE, WINDOW_EXE, load, load_autoclean};
+use xiox_core::autoclean::Report;
 use xiox_model::{Alert, path_key};
 use xiox_sentinel::check::{Outcome, alerts};
 use xiox_sentinel::disks::{DiskSample, check as check_disk, low_threshold};
 use xiox_sentinel::jobs::run_child;
-use xiox_sentinel::schedule::{Job, next};
+use xiox_sentinel::schedule::{Job, clean_due, first_clean, next};
+use xiox_sentinel::size;
 use xiox_sentinel::state::State;
 
 /// How often the thread looks whether a job is due.
@@ -26,6 +28,7 @@ const CHILD_LIMIT: Duration = Duration::from_secs(10 * 60);
 /// Starts the thread; `tell` gets the new notices.
 pub fn start(dir: &Path, paused: Arc<AtomicBool>, tell: impl Fn(Vec<Alert>) + Send + 'static) {
     let path = dir.join(STATE_FILE);
+    let window = dir.join(WINDOW_EXE);
     std::thread::spawn(move || {
         let mut started = xiox_app::now_ms();
         let mut looked = started;
@@ -38,12 +41,28 @@ pub fn start(dir: &Path, paused: Arc<AtomicBool>, tell: impl Fn(Vec<Alert>) + Se
                 started = at;
             }
             looked = at;
-            if !load(&Store::beside_exe()).watches() || paused.load(Ordering::SeqCst) {
+            let settings = load(&Store::beside_exe());
+            if !settings.in_tray || paused.load(Ordering::SeqCst) {
                 continue;
             }
             let now = xiox_app::now_ms();
-            let Some(job) = next(&state, started, now) else { continue };
-            let new = run(&mut state, job, now);
+            let auto = load_autoclean(&Store::beside_exe());
+            let every = i64::from(auto.every_days.max(1)) * 24 * 60 * 60 * 1000;
+            if !auto.enabled {
+                state.cleaned_at = 0;
+            } else if state.cleaned_at == 0 {
+                state.cleaned_at = first_clean(every, now);
+                let _ = state.save(&path);
+            }
+            // Never while a window is open: it may be analyzing or cleaning the same folders.
+            let clean = auto.enabled && clean_due(state.cleaned_at, every, started, now) && crate::win::running_pid(&window).is_none();
+            let new = if clean {
+                state.cleaned_at = now;
+                run_clean(now)
+            } else {
+                let Some(job) = settings.watch.then(|| next(&state, started, now)).flatten() else { continue };
+                run(&mut state, job, now)
+            };
             // A long job is no sleep.
             looked = xiox_app::now_ms();
             state.push(new.iter().cloned());
@@ -54,6 +73,25 @@ pub fn start(dir: &Path, paused: Arc<AtomicBool>, tell: impl Fn(Vec<Alert>) + Se
             }
         }
     });
+}
+
+/// The automatic cleaning, in a child of its own, and what it did.
+fn run_clean(now: i64) -> Vec<Alert> {
+    let report: Option<Report> = run_child(&[OsStr::new("--clean")], "", CHILD_LIMIT).and_then(|text| serde_json::from_str(&text).ok());
+    let Some(report) = report else {
+        return vec![Alert { at_ms: now, title: "Automatic cleaning".into(), text: "Automatic cleaning did not finish.".into() }];
+    };
+    if report.files == 0 && report.skipped.is_empty() && report.gone.is_empty() {
+        return Vec::new();
+    }
+    let mut text = format!("Cleaned automatically: {} freed ({} files).", size(report.freed), report.files);
+    if !report.skipped.is_empty() {
+        text.push_str(&format!(" Left for next time: {}.", report.skipped.join(", ")));
+    }
+    if !report.gone.is_empty() {
+        text.push_str(&format!(" {} chosen entries can no longer be cleaned automatically.", report.gone.len()));
+    }
+    vec![Alert { at_ms: now, title: "Automatic cleaning".into(), text }]
 }
 
 fn run(state: &mut State, job: Job, now: i64) -> Vec<Alert> {

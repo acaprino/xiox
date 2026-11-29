@@ -3,7 +3,7 @@
 //! no window of its own and no administrator rights; the window starts it, or Windows does at sign-in.
 //!
 //! `xiox-sentinel` runs; `xiox-sentinel --quit` asks the one of this folder to end (the uninstaller). `--discover` and
-//! `--check <project>` are the watcher's jobs, run as its children.
+//! `--check <project>` are the watcher's jobs, and `--clean` the automatic cleaning, run as its children.
 
 #[cfg(windows)]
 mod watch;
@@ -36,6 +36,16 @@ fn main() {
             match outcome.and_then(|o| serde_json::to_string(&o).ok()) {
                 Some(text) => println!("{text}"),
                 None => std::process::exit(1),
+            }
+            return;
+        }
+        Some("--clean") => {
+            let _ = std::io::read_to_string(std::io::stdin());
+            win::go_background();
+            let chosen = xiox_app::tray::load_autoclean(&Store::beside_exe());
+            let report = if chosen.enabled { xiox_core::autoclean::run(&chosen.entries) } else { Default::default() };
+            if let Ok(text) = serde_json::to_string(&report) {
+                println!("{text}");
             }
             return;
         }

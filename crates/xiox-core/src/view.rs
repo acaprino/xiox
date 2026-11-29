@@ -108,6 +108,25 @@ pub struct SentinelView {
     pub watch: bool,
     /// Newest first; text to show only (the tray program writes them without administrator rights).
     pub alerts: Vec<xiox_model::Alert>,
+    pub auto: AutoCleanView,
+}
+
+/// Automatic cleaning as Settings shows it.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AutoCleanView {
+    pub enabled: bool,
+    pub every_days: u32,
+    pub entries: Vec<AutoEntryView>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AutoEntryView {
+    pub key: String,
+    pub label: String,
+    pub group: String,
+    pub chosen: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]

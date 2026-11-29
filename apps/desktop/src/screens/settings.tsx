@@ -6,13 +6,48 @@ import { useGlass, useWindow } from '@acaprino/imago';
 import { useCommandPalette } from '@acaprino/sigrid/assemblies';
 import { SettingRow } from '@acaprino/sigrid/components';
 import { Panel } from '@acaprino/sigrid/layout';
-import { Button, Column, Icon, Section, Switch, Text, TextList } from '@acaprino/sigrid/primitives';
+import { Button, Checkbox, Column, Icon, RadioGroup, RadioGroupItem, Section, Switch, Text, TextList } from '@acaprino/sigrid/primitives';
 import { DescriptionList } from '@acaprino/sigrid/components';
 import { formatWhen } from '../format.ts';
-import type { AboutView, SentinelSettings, SentinelView } from '../types.ts';
+import type { AboutView, AutoClean, SentinelSettings, SentinelView } from '../types.ts';
+
+const EVERY = [{ days: 1, label: 'Every day' }, { days: 7, label: 'Every week' }, { days: 30, label: 'Every month' }];
+
+/** What the tray program cleans by itself: off, and nothing chosen, until the person says otherwise. */
+function Automatic({ sentinel, onChange }: { sentinel: SentinelView; onChange: (chosen: AutoClean) => void }) {
+  const { auto, inTray } = sentinel;
+  const chosen = auto.entries.filter((e) => e.chosen).map((e) => e.key);
+  const change = (changed: Partial<AutoClean>) => onChange({ enabled: auto.enabled, everyDays: auto.everyDays, entries: chosen, ...changed });
+  const groups = [...new Set(auto.entries.map((e) => e.group))];
+  return (
+    <Column gap="sm">
+      <SettingRow
+        label="Clean automatically"
+        description="Deletes, permanently, only files of your profile not changed for a day in what you tick below. Never the Recycle Bin, cookies, passwords, entries with a warning or community rules. Not while Xiox is open."
+        control={<Switch aria-label="Clean automatically" checked={inTray && auto.enabled} disabled={!inTray} onCheckedChange={(on) => change({ enabled: on })} />}
+      />
+      {inTray && auto.enabled ? (
+        <Column gap="sm">
+          <RadioGroup aria-label="How often" value={String(auto.everyDays)} onValueChange={(days) => change({ everyDays: Number(days) })}>
+            {EVERY.map((e) => <RadioGroupItem key={e.days} value={String(e.days)}>{e.label}</RadioGroupItem>)}
+          </RadioGroup>
+          <Text variant="muted">{chosen.length === 0 ? 'Nothing is ticked: nothing will be cleaned.' : `${chosen.length} ticked.`}</Text>
+          {groups.map((group) => (
+            <Column gap="sm" key={group}>
+              <Text variant="strong">{group}</Text>
+              {auto.entries.filter((e) => e.group === group).map((e) => (
+                <Checkbox key={e.key} label={e.label} checked={e.chosen} onCheckedChange={() => change({ entries: e.chosen ? chosen.filter((k) => k !== e.key) : [...chosen, e.key] })} />
+              ))}
+            </Column>
+          ))}
+        </Column>
+      ) : null}
+    </Column>
+  );
+}
 
 /** The icon by the clock: whether closing the window leaves it, whether it appears at sign-in and watches for growth. */
-function Sentinel({ sentinel, onChange }: { sentinel: SentinelView; onChange: (settings: SentinelSettings) => void }) {
+function Sentinel({ sentinel, onChange, onAutoClean }: { sentinel: SentinelView; onChange: (settings: SentinelSettings) => void; onAutoClean: (chosen: AutoClean) => void }) {
   const { inTray, startWithWindows, watch, alerts } = sentinel;
   // Every change starts from the current switches: a switch left out would go back to its default.
   const change = (changed: Partial<SentinelSettings>) => onChange({ inTray, startWithWindows, watch, ...changed });
@@ -33,6 +68,7 @@ function Sentinel({ sentinel, onChange }: { sentinel: SentinelView; onChange: (s
         description="Notifies you when a disk fills up or a project you use grows."
         control={<Switch aria-label="Watch for growth" checked={inTray && watch} disabled={!inTray} onCheckedChange={(on) => change({ watch: on })} />}
       />
+      <Automatic sentinel={sentinel} onChange={onAutoClean} />
       {alerts.length === 0 ? null : (
         <Column gap="sm">
           <Text variant="strong">Recent alerts</Text>
@@ -43,7 +79,7 @@ function Sentinel({ sentinel, onChange }: { sentinel: SentinelView; onChange: (s
   );
 }
 
-export function Settings({ about, sentinel, onSentinel }: { about: AboutView; sentinel: SentinelView | null; onSentinel: (settings: SentinelSettings) => void }) {
+export function Settings({ about, sentinel, onSentinel, onAutoClean }: { about: AboutView; sentinel: SentinelView | null; onSentinel: (settings: SentinelSettings) => void; onAutoClean: (chosen: AutoClean) => void }) {
   const [glass, setGlass] = useGlass();
   const own = useWindow().own;
   const palette = useCommandPalette();
@@ -65,7 +101,7 @@ export function Settings({ about, sentinel, onSentinel }: { about: AboutView; se
             />
           ) : null}
         </Section>
-        {sentinel?.available ? <Sentinel sentinel={sentinel} onChange={onSentinel} /> : null}
+        {sentinel?.available ? <Sentinel sentinel={sentinel} onChange={onSentinel} onAutoClean={onAutoClean} /> : null}
         <Section id="settings-about" title="About Xiox" icon={<Icon name="info" />}>
           <DescriptionList aria-label="About Xiox" items={[{ name: 'Version', value: about.version }, { name: 'Rules', value: about.winapp2 }]} />
           <Text as="p" variant="muted">{about.attribution}</Text>

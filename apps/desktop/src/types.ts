@@ -14,7 +14,9 @@ export interface AboutView { version: string; winapp2: string; attribution: stri
 /** The tray program's switches; `available` is false in a window that must not touch it (`--only-root`). */
 export interface SentinelSettings { inTray: boolean; startWithWindows: boolean; watch: boolean }
 export interface AlertView { atMs: number; title: string; text: string }
-export interface SentinelView extends SentinelSettings { available: boolean; alerts: AlertView[] }
+export interface AutoClean { enabled: boolean; everyDays: number; entries: string[] }
+export interface AutoEntryView { key: string; label: string; group: string; chosen: boolean }
+export interface SentinelView extends SentinelSettings { available: boolean; alerts: AlertView[]; auto: { enabled: boolean; everyDays: number; entries: AutoEntryView[] } }
 export interface JobView { label: string; fraction: number; detail: string | null }
 export interface StatusView { badge: string; text: string }
 export interface NavItem { id: string; name: string; note: string | null; bytes: number | null; active: boolean }

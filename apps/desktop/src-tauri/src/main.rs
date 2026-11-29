@@ -220,6 +220,7 @@ fn main() {
             commands::about,
             commands::sentinel,
             commands::sentinel_set,
+            commands::autoclean_set,
             commands::show,
             commands::cleanup,
             commands::registry,

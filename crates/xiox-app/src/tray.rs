@@ -1,12 +1,21 @@
 //! What the window and the sentinel (the tray program) share: the sentinel's settings in `pref.json` and the names of
 //! the objects they find each other by. One writer per file: the window writes the settings, the sentinel only reads.
 
-use crate::prefs::{SENTINEL, Store};
+use crate::prefs::{AUTOCLEAN, SENTINEL, Store};
 use serde::Deserialize;
 use std::path::Path;
 use xiox_model::path_key;
 
-pub use xiox_model::{Alert, SentinelSettings};
+pub use xiox_model::{Alert, AutoClean, SentinelSettings};
+
+/// Automatic cleaning as chosen; off with nothing chosen without a file that reads.
+pub fn load_autoclean(store: &Store) -> AutoClean {
+    store.read(AUTOCLEAN).unwrap_or_default()
+}
+
+pub fn save_autoclean(store: &Store, chosen: &AutoClean) -> Result<(), String> {
+    store.write(AUTOCLEAN, chosen)
+}
 
 /// The tray program's state beside the programs: the tray program alone writes it.
 pub const STATE_FILE: &str = "sentinel.json";
@@ -141,6 +150,16 @@ mod tests {
         let huge = format!(r#"{{"alerts":[],"pad":"{}"}}"#, "x".repeat(STATE_MAX_BYTES as usize));
         std::fs::write(dir.path().join(STATE_FILE), huge.replace(r#""alerts":[]"#, r#""alerts":[{"atMs":1,"title":"t","text":"x"}]"#)).unwrap();
         assert!(recent_alerts(dir.path()).is_empty(), "too large to read");
+    }
+
+    #[test]
+    fn automatic_cleaning_is_off_with_nothing_chosen_until_saved() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store(&dir);
+        assert_eq!(load_autoclean(&store), AutoClean { enabled: false, every_days: 7, entries: Vec::new() });
+        let chosen = AutoClean { enabled: true, every_days: 1, entries: vec!["cat:User temporary files".into()] };
+        save_autoclean(&store, &chosen).unwrap();
+        assert_eq!(load_autoclean(&store), chosen);
     }
 
     #[test]

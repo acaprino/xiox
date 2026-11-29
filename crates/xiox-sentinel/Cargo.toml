@@ -8,6 +8,7 @@ publish = false
 
 [dependencies]
 xiox-app = { path = "../xiox-app" }
+xiox-core = { path = "../xiox-core" }
 xiox-disktree = { path = "../xiox-disktree" }
 xiox-git = { path = "../xiox-git" }
 xiox-model = { path = "../xiox-model" }

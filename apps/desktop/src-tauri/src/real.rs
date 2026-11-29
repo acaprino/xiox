@@ -7,10 +7,14 @@ use crate::error::{CmdError, CmdResult};
 use crate::sentinel::Sentinel;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
-use xiox_app::tray::SentinelSettings;
+use xiox_app::tray::{AutoClean, SentinelSettings};
 use xiox_core::app::Core;
 use xiox_core::notify::SectionId;
 use xiox_core::view::{AboutView, AppInfo, CleanupIntent, DevIntent, RegistryIntent, SectionView, SentinelView};
+
+fn sentinel_error(message: String) -> CmdError {
+    if message == crate::sentinel::NOT_HERE { CmdError::refused(message) } else { CmdError::failed(message) }
+}
 
 pub struct RealBackend {
     core: Arc<Mutex<Core>>,
@@ -42,9 +46,11 @@ impl Backend for RealBackend {
     }
 
     fn sentinel_set(&self, settings: SentinelSettings) -> CmdResult<SentinelView> {
-        self.sentinel.set(settings).map_err(|message| {
-            if message == crate::sentinel::NOT_HERE { CmdError::refused(message) } else { CmdError::failed(message) }
-        })
+        self.sentinel.set(settings).map_err(sentinel_error)
+    }
+
+    fn autoclean_set(&self, chosen: AutoClean) -> CmdResult<SentinelView> {
+        self.sentinel.set_auto(chosen).map_err(sentinel_error)
     }
 
     fn show(&self, s: SectionId) -> SectionView {

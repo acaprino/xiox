@@ -18,6 +18,8 @@ pub struct State {
     pub disks_at: i64,
     pub discovered_at: i64,
     pub checked_at: i64,
+    /// The last automatic cleaning; `0` while it was never switched on.
+    pub cleaned_at: i64,
     /// By drive letter.
     pub disks: BTreeMap<String, DiskState>,
     /// The projects to watch, as the last discovery found them.

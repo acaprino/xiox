@@ -17,7 +17,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::Duration;
-use xiox_app::tray::SentinelSettings;
+use xiox_app::tray::{AutoClean, SentinelSettings};
 use xiox_core::notify::SectionId;
 use xiox_core::pump::ViewSink;
 use xiox_core::view::*;
@@ -261,6 +261,15 @@ impl FakeModel {
     }
 
     pub fn sentinel(&self) -> SentinelView {
+        self.sentinel.clone()
+    }
+
+    pub fn set_autoclean(&mut self, chosen: AutoClean) -> SentinelView {
+        self.sentinel.auto.enabled = chosen.enabled;
+        self.sentinel.auto.every_days = chosen.every_days;
+        for entry in &mut self.sentinel.auto.entries {
+            entry.chosen = chosen.entries.contains(&entry.key);
+        }
         self.sentinel.clone()
     }
 
@@ -573,6 +582,10 @@ impl Backend for FakeBackend {
 
     fn sentinel_set(&self, settings: SentinelSettings) -> CmdResult<SentinelView> {
         Ok(self.model().set_sentinel(settings))
+    }
+
+    fn autoclean_set(&self, chosen: AutoClean) -> CmdResult<SentinelView> {
+        Ok(self.model().set_autoclean(chosen))
     }
 
     fn show(&self, s: SectionId) -> SectionView {

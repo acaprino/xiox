@@ -7,7 +7,7 @@ import { api, errorText, onView } from './api.ts';
 import { actionIntent, toggleIntent } from './intents.ts';
 import { cycleSort, nextSort } from './rows.ts';
 import { acceptView, createGate, createInflight, createUi, currentFocus, foldedGroups, type UiState } from './state.ts';
-import type { AboutView, AnyIntent, AppInfo, RowView, SectionId, SectionView, SentinelSettings, SentinelView } from './types.ts';
+import type { AboutView, AutoClean, AnyIntent, AppInfo, RowView, SectionId, SectionView, SentinelSettings, SentinelView } from './types.ts';
 import { actionForKey } from './commands.ts';
 
 /** The views of the window: the sections, and Settings, which is the page's own. */
@@ -120,6 +120,16 @@ export class Controller {
   async setSentinel(settings: SentinelSettings): Promise<void> {
     try {
       this.sentinel = await api.setSentinel(settings);
+    } catch (failure) {
+      this.fail(errorText(failure));
+      return;
+    }
+    this.changed();
+  }
+
+  async setAutoClean(chosen: AutoClean): Promise<void> {
+    try {
+      this.sentinel = await api.setAutoClean(chosen);
     } catch (failure) {
       this.fail(errorText(failure));
       return;

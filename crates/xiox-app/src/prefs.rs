@@ -23,8 +23,10 @@ pub const DEVELOPERS: &str = "developers";
 pub const CLEANUP: &str = "cleanup";
 /// The tray program's switches (`xiox_model::SentinelSettings`, `tray`).
 pub const SENTINEL: &str = "sentinel";
+/// Automatic cleaning (`xiox_model::AutoClean`, `tray`).
+pub const AUTOCLEAN: &str = "autoclean";
 /// Every section this version writes.
-pub const SECTIONS: [&str; 3] = [DEVELOPERS, CLEANUP, SENTINEL];
+pub const SECTIONS: [&str; 4] = [DEVELOPERS, CLEANUP, SENTINEL, AUTOCLEAN];
 
 /// The writers of one process take turns: each one reads the file again and puts back the others' sections.
 static WRITING: Mutex<()> = Mutex::new(());

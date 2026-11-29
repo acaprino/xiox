@@ -113,7 +113,7 @@
 //
 // `go(s, state)` jumps to a named state (smoke only): resets the tick counter and `back`.
 
-import type { AboutView, AnyIntent, AppInfo, Check, DialogView, RowView, SectionId, SectionView, SentinelSettings, SentinelView } from './types.ts';
+import type { AutoClean, AboutView, AnyIntent, AppInfo, Check, DialogView, RowView, SectionId, SectionView, SentinelSettings, SentinelView } from './types.ts';
 
 export interface Fixture {
   app: AppInfo;
@@ -213,6 +213,12 @@ export class MockModel {
 
   sentinel(): SentinelView {
     return structuredClone(this.tray);
+  }
+
+  setAutoClean(chosen: AutoClean): SentinelView {
+    const entries = this.tray.auto.entries.map((e) => ({ ...e, chosen: chosen.entries.includes(e.key) }));
+    this.tray = { ...this.tray, auto: { enabled: chosen.enabled, everyDays: chosen.everyDays, entries } };
+    return this.sentinel();
   }
 
   setSentinel(settings: SentinelSettings): SentinelView {

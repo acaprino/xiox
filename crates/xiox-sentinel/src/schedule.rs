@@ -13,6 +13,20 @@ pub const HEAVY_JOBS_AFTER: i64 = 5 * MINUTE;
 pub const CHECKS_APART: i64 = 5 * MINUTE;
 /// Between two checks of one project.
 pub const PROJECT_EVERY: i64 = 60 * MINUTE;
+/// No automatic cleaning right after a start or a sleep.
+pub const CLEAN_AFTER_START: i64 = 10 * MINUTE;
+/// The first cleaning after it is switched on: time to look at the list again.
+pub const FIRST_CLEAN_IN: i64 = 60 * MINUTE;
+
+/// Automatic cleaning every `every_ms` is due; never cleaned (`0`) is not: see [`first_clean`].
+pub fn clean_due(cleaned_at: i64, every_ms: i64, started_ms: i64, now_ms: i64) -> bool {
+    cleaned_at != 0 && due(cleaned_at, every_ms, now_ms) && due(started_ms, CLEAN_AFTER_START, now_ms)
+}
+
+/// The "last cleaning" to remember when cleaning is first seen switched on, so that the first one comes in an hour.
+pub fn first_clean(every_ms: i64, now_ms: i64) -> i64 {
+    now_ms - every_ms + FIRST_CLEAN_IN
+}
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Job {
@@ -103,6 +117,17 @@ mod tests {
         let waiting = state(T, T - MINUTE, 0, &[(r"D:\a", None)]);
         assert_eq!(next(&waiting, T, T + 4 * MINUTE), None);
         assert_eq!(next(&state(T + 5 * MINUTE, T, 0, &[(r"D:\a", None)]), T, T + 5 * MINUTE), check(r"D:\a"));
+    }
+
+    #[test]
+    fn the_first_cleaning_comes_in_an_hour_and_then_every_interval() {
+        const WEEK: i64 = 7 * 24 * 60 * MINUTE;
+        assert!(!clean_due(0, WEEK, 0, T), "not known yet");
+        let seen = first_clean(WEEK, T);
+        assert!(!clean_due(seen, WEEK, 0, T + FIRST_CLEAN_IN - 1));
+        assert!(clean_due(seen, WEEK, 0, T + FIRST_CLEAN_IN));
+        assert!(!clean_due(T, WEEK, T + WEEK, T + WEEK + MINUTE), "right after a start");
+        assert!(clean_due(T, WEEK, T + WEEK, T + WEEK + CLEAN_AFTER_START));
     }
 
     #[test]

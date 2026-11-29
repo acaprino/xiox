@@ -3,7 +3,7 @@
 
 import fixture from '../fixtures/views.json' with { type: 'json' };
 import { MockModel, type Fixture } from './mockmodel.ts';
-import type { AnyIntent, SectionId, SectionView, SentinelSettings } from './types.ts';
+import type { AnyIntent, AutoClean, SectionId, SectionView, SentinelSettings } from './types.ts';
 
 const model = new MockModel(fixture as unknown as Fixture);
 const listeners = new Set<(view: SectionView) => void>();
@@ -48,6 +48,7 @@ export async function answer(command: string, args?: Args): Promise<unknown> {
     case 'about': return structuredClone((fixture as unknown as Fixture).about);
     case 'sentinel': return model.sentinel();
     case 'sentinel_set': return model.setSentinel((args as { settings: SentinelSettings }).settings);
+    case 'autoclean_set': return model.setAutoClean((args as { chosen: AutoClean }).chosen);
     case 'show': return model.show(section(args));
     case 'cleanup': return model.intent('cleanup', intent(args));
     case 'registry': return model.intent('registry', intent(args));

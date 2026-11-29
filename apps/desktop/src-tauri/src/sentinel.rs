@@ -4,8 +4,8 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use xiox_app::prefs::Store;
-use xiox_app::tray::{self, SENTINEL_EXE, SentinelSettings};
-use xiox_core::view::SentinelView;
+use xiox_app::tray::{self, AutoClean, SENTINEL_EXE, SentinelSettings};
+use xiox_core::view::{AutoCleanView, AutoEntryView, SentinelView};
 
 /// Why a run that may not deal with the sentinel refuses a change.
 pub const NOT_HERE: &str = "The tray is not changed by this window.";
@@ -14,6 +14,14 @@ pub const NOT_HERE: &str = "The tray is not changed by this window.";
 /// runs as another account (an administrator's, typed at the prompt), whose settings and tray are not this person's.
 pub fn enabled(fake: bool, only_root: bool, other_account: bool) -> bool {
     !fake && !only_root && !other_account
+}
+
+fn auto_view(chosen: &AutoClean) -> AutoCleanView {
+    let entries = xiox_core::autoclean::eligible()
+        .into_iter()
+        .map(|e| AutoEntryView { chosen: chosen.entries.contains(&e.key), key: e.key, label: e.label, group: e.group })
+        .collect();
+    AutoCleanView { enabled: chosen.enabled, every_days: chosen.every_days, entries }
 }
 
 /// Whether to start a sentinel now: none runs, and either the tray is on, or the switches just changed and one must
@@ -45,7 +53,21 @@ impl Sentinel {
             start_with_windows: settings.start_with_windows,
             watch: settings.watch,
             alerts,
+            auto: if self.dir.is_some() { auto_view(&tray::load_autoclean(&Store::beside_exe())) } else { AutoCleanView::default() },
         }
+    }
+
+    /// Keeps the automatic cleaning chosen; entries that may not be cleaned automatically are left out.
+    pub fn set_auto(&self, mut chosen: AutoClean) -> Result<SentinelView, String> {
+        if self.dir.is_none() {
+            return Err(NOT_HERE.to_string());
+        }
+        let eligible = xiox_core::autoclean::eligible();
+        chosen.entries.retain(|key| eligible.iter().any(|e| &e.key == key));
+        chosen.every_days = chosen.every_days.clamp(1, 30);
+        tray::save_autoclean(&Store::beside_exe(), &chosen)?;
+        self.start(true);
+        Ok(self.view())
     }
 
     /// Keeps the choice and starts the sentinel when it now has to run (it reads the choice itself, and ends or

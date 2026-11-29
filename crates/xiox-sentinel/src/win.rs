@@ -391,7 +391,7 @@ fn start(exe: &Path, dir: &Path) {
 }
 
 /// The process that runs `exe`, if one of this user's does (a raised one can be asked for its path too).
-fn running_pid(exe: &Path) -> Option<u32> {
+pub fn running_pid(exe: &Path) -> Option<u32> {
     let wanted = path_key(exe);
     let name = exe.file_name()?.to_string_lossy().to_lowercase();
     // SAFETY: the snapshot and every process handle are closed; `entry.dwSize` is set as the API asks.

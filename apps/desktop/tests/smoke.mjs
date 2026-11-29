@@ -345,6 +345,13 @@ try {
     await settle(page);
     expect((await calls(page)).some(([c, , a]) => c === 'sentinel_set' && a.settings.watch === true && a.settings.startWithWindows === true), 'Watch for growth sent no sentinel_set with the other switches');
     expect(await page.getByText(/Disk D: only/).count() >= 1, 'Settings does not list the recent alerts');
+    // Automatic cleaning: switched on, then an entry ticked; nothing is ticked by itself.
+    await tick(page.getByRole('switch', { name: 'Clean automatically' }));
+    await settle(page);
+    await clear(page);
+    await tick(page.getByRole('checkbox', { name: 'User temporary files' }));
+    await settle(page);
+    expect((await calls(page)).some(([c, , a]) => c === 'autoclean_set' && a.chosen.enabled === true && a.chosen.entries.join() === 'cat:User temporary files'), 'ticking an entry sent no autoclean_set with it alone');
     await tick(page.getByRole('switch', { name: 'Keep Xiox in the tray' }));
     await settle(page);
     expect(await startWithWindows.isDisabled() && await watch.isDisabled(), 'a switch stays enabled without the tray');

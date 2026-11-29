@@ -4,7 +4,7 @@
 
 import { invoke as tauriInvoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import type { AboutView, AnyIntent, AppInfo, CmdError, SectionId, SectionView, SentinelSettings, SentinelView } from './types.ts';
+import type { AboutView, AutoClean, AnyIntent, AppInfo, CmdError, SectionId, SectionView, SentinelSettings, SentinelView } from './types.ts';
 
 export const inTauri = typeof (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ !== 'undefined';
 
@@ -34,6 +34,7 @@ export const api = {
   about: () => invoke<AboutView>('about'),
   sentinel: () => invoke<SentinelView>('sentinel'),
   setSentinel: (settings: SentinelSettings) => invoke<SentinelView>('sentinel_set', { settings }),
+  setAutoClean: (chosen: AutoClean) => invoke<SentinelView>('autoclean_set', { chosen }),
   show: (s: SectionId) => invoke<SectionView>('show', { section: s }),
   /** Sends one intent to the section's own command; the answer is the section's new view. */
   intent: (s: SectionId, i: AnyIntent) => invoke<SectionView>(intentCommand[s], { intent: i }),

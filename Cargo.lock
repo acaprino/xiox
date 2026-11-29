@@ -4849,6 +4849,7 @@ dependencies = [
  "windows-sys 0.61.2",
  "winreg",
  "xiox-app",
+ "xiox-core",
  "xiox-disktree",
  "xiox-git",
  "xiox-model",

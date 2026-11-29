@@ -404,3 +404,11 @@ test('the mock keeps the sentinel switches it is given', () => {
   assert.deepEqual([changed.startWithWindows, changed.watch], [true, true]);
   assert.deepEqual(changed.alerts, first.alerts, 'the switches do not touch the alerts');
 });
+
+test('automatic cleaning starts off with nothing ticked, and ticks only what it is given', () => {
+  const model = fresh();
+  const first = model.sentinel().auto;
+  assert.deepEqual([first.enabled, first.entries.filter((e) => e.chosen).length], [false, 0]);
+  const changed = model.setAutoClean({ enabled: true, everyDays: 1, entries: ['cat:User temporary files'] }).auto;
+  assert.deepEqual([changed.enabled, changed.everyDays, changed.entries.filter((e) => e.chosen).map((e) => e.key)], [true, 1, ['cat:User temporary files']]);
+});

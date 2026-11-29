@@ -18,7 +18,7 @@ use std::sync::Arc;
 use tauri::State;
 use tauri_plugin_dialog::DialogExt;
 use xiox_core::notify::SectionId;
-use xiox_app::tray::SentinelSettings;
+use xiox_app::tray::{AutoClean, SentinelSettings};
 use xiox_core::view::*;
 
 /// Where the debug window on fixtures "adds" a folder: no dialog opens, no real folder is named.
@@ -121,6 +121,12 @@ pub async fn sentinel(state: State<'_, BackendState>) -> CmdResult<SentinelView>
 pub async fn sentinel_set(state: State<'_, BackendState>, settings: SentinelSettings) -> CmdResult<SentinelView> {
     let b = backend(&state);
     blocking(move || b.sentinel_set(settings)).await
+}
+
+#[tauri::command]
+pub async fn autoclean_set(state: State<'_, BackendState>, chosen: AutoClean) -> CmdResult<SentinelView> {
+    let b = backend(&state);
+    blocking(move || b.autoclean_set(chosen)).await
 }
 
 #[tauri::command]
@@ -267,6 +273,9 @@ mod tests {
             unimplemented!()
         }
         fn sentinel_set(&self, _: SentinelSettings) -> CmdResult<SentinelView> {
+            unimplemented!()
+        }
+        fn autoclean_set(&self, _: AutoClean) -> CmdResult<SentinelView> {
             unimplemented!()
         }
         fn is_fake(&self) -> bool {

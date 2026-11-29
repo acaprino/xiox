@@ -617,6 +617,23 @@ impl Default for SentinelSettings {
     }
 }
 
+/// Automatic cleaning by the tray program (`pref.json`, section `autoclean`): off, and with nothing chosen, until the
+/// person says otherwise.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AutoClean {
+    pub enabled: bool,
+    pub every_days: u32,
+    /// The chosen entries' keys (`xiox_core::autoclean`).
+    pub entries: Vec<String>,
+}
+
+impl Default for AutoClean {
+    fn default() -> Self {
+        Self { enabled: false, every_days: 7, entries: Vec::new() }
+    }
+}
+
 /// One notice of the tray program: shown by it and, as plain text, by the window.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

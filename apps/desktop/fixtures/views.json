@@ -27,7 +27,25 @@
         "title": "Project grew",
         "text": "shop: 3.1 GB more since the last notice."
       }
-    ]
+    ],
+    "auto": {
+      "enabled": false,
+      "everyDays": 7,
+      "entries": [
+        {
+          "key": "cat:User temporary files",
+          "label": "User temporary files",
+          "group": "System",
+          "chosen": false
+        },
+        {
+          "key": "rule:pip:cache",
+          "label": "pip · Cache",
+          "group": "Development & AI",
+          "chosen": false
+        }
+      ]
+    }
   },
   "views": {
     "cleanup": {
