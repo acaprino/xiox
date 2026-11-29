@@ -39,6 +39,14 @@ status row always says which one you got: `administrator` or `standard user`.
 **One window at a time.** Starting the app a second time does not open another window: it
 brings the first one to the front (and restores it if it was minimized) and exits.
 
+**The tray.** Closing the window closes it and leaves an icon by the clock, held by a small second
+program, `xiox-sentinel.exe`, which has no window and no administrator rights. A click on the icon
+brings the open window forward, or starts Xiox again (Windows asks for the administrator, as at any
+start); its menu has `Open Xiox` and `Quit`. `Settings` → `Sentinel` has `Keep Xiox in the tray`
+(on by default; off, closing the window leaves nothing running) and `Start with Windows` (off by
+default: the icon appears at sign-in, with no prompt). The portable copy and an installed one each
+have their own; a window started with `--only-root` never touches the tray.
+
 **The window remembers where it was.** Its size, position and whether it was maximized are
 saved when you close it and restored at the next start. If the saved place no longer fits your
 screens (a monitor was unplugged), the window opens in the centre instead. The smallest size is
@@ -591,8 +599,8 @@ and the text of a confirmation.
 
 ## Settings
 
-Settings is a view, the fourth tab: open it with the `Settings` tab or the command `Go to Settings`. Its sidebar lists its two
-sections, `Appearance` and `About`, and a click scrolls to one. `Appearance` says where the theme is (the switch of the title bar and
+Settings is a view, the fourth tab: open it with the `Settings` tab or the command `Go to Settings`. Its sidebar lists its three
+sections, `Appearance`, `Sentinel` and `About`, and a click scrolls to one (`Sentinel` is [the tray](#starting-it)). `Appearance` says where the theme is (the switch of the title bar and
 the palette: there is no switch of its own here) and, in the window and not in a browser, has the switch `Glass window`: it changes
 at once and the window keeps the choice for the next start (the same choice is the command `Glass` of the palette).
 `About Xiox`: the version (`Version 0.1.0`), the state of the

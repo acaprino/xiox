@@ -169,7 +169,7 @@ if defined CI (echo [ERROR] Inno Setup 6 ^(ISCC.exe^) not found: the release nee
 echo     installer skipped: Inno Setup 6 not found ^(winget install JRSoftware.InnoSetup^)
 exit /b 0
 :installer_build
-"%ISCC%" /Q "/DApp=%APP%" "/DVersion=%VERSION%" "/DExe=%APP_EXE%" "/DSource=%RELEASE%" "/O%RELEASE%\installer" "%ROOT%.github\scripts\installer.iss"
+"%ISCC%" /Q "/DApp=%APP%" "/DVersion=%VERSION%" "/DExe=%APP_EXE%" "/DSentinel=xiox-sentinel.exe" "/DSource=%RELEASE%" "/O%RELEASE%\installer" "%ROOT%.github\scripts\installer.iss"
 if errorlevel 1 (echo [ERROR] the installer was not built. & goto :sub_fail)
 for %%F in ("%RELEASE%\installer\*") do echo     installer\%%~nxF  %%~zF bytes
 exit /b 0
@@ -226,14 +226,15 @@ call "%ROOT%node_modules\.bin\tauri.cmd" build --no-bundle --features custom-pro
 set "RC=%ERRORLEVEL%"
 popd
 if not "%RC%"=="0" goto :sub_fail
-echo     xiox.exe ^(xiox-cli, release^)
-cargo build --release --locked -p xiox-cli || goto :sub_fail
+echo     xiox.exe and xiox-sentinel.exe ^(release^)
+cargo build --release --locked -p xiox-cli -p xiox-sentinel || goto :sub_fail
 exit /b 0
 
 :assemble
 mkdir "%RELEASE%" || goto :sub_fail
 copy /y "target\release\xiox-ui.exe" "%RELEASE%\" >nul || goto :sub_fail
 copy /y "target\release\xiox.exe" "%RELEASE%\" >nul || goto :sub_fail
+copy /y "target\release\xiox-sentinel.exe" "%RELEASE%\" >nul || goto :sub_fail
 rem mukade.exe beside the programs: the first place xiox-mukade looks for it.
 copy /y "vendor\mukade\mukade.exe" "%RELEASE%\" >nul || goto :sub_fail
 copy /y "vendor\mukade\LICENSE" "%RELEASE%\LICENSE-mukade.txt" >nul || goto :sub_fail

@@ -255,15 +255,44 @@ jobs:
       # target is restored from the cache: a build that fails would leave the previous commit's program there, to be uploaded
       # under this commit's name.
       - name: Remove the previous build's files
-        run: Remove-Item target/debug/xiox-ui.exe -Force -ErrorAction SilentlyContinue
+        run: Remove-Item target/debug/xiox-ui.exe, target/debug/xiox-sentinel.exe -Force -ErrorAction SilentlyContinue
 
       - name: Build the desktop window
         run: npm run desktop:build
+
+      - name: Build the tray program
+        run: cargo build --locked -p xiox-sentinel
 
       - name: Keep the desktop window to look at
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: xiox-ui
-          path: target/debug/xiox-ui.exe
+          path: |
+            target/debug/xiox-ui.exe
+            target/debug/xiox-sentinel.exe
+          if-no-files-found: error
+          retention-days: 30
+
+      # The installer is compiled only by a release: compiled here too, so that a mistake in it shows before then.
+      - name: Check the installer script
+        run: |
+          New-Item -ItemType Directory -Force installer-check\files | Out-Null
+          Copy-Item target/debug/xiox-ui.exe, target/debug/xiox-sentinel.exe installer-check\files
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q /DApp=Xiox /DVersion=0.0.0 /DExe=xiox-ui.exe /DSentinel=xiox-sentinel.exe "/DSource=$PWD\installer-check\files" "/O$PWD\installer-check" .github\scripts\installer.iss
+          if ($LASTEXITCODE) { exit 1 }
+
+      # The same build asking for the administrator, as a release does: what the tray does about it can only be tried so.
+      - name: Build the window that asks for the administrator
+        env:
+          XIOX_UI_ADMIN: '1'
+        run: npm run desktop:build
+
+      - name: Keep the window that asks for the administrator
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: xiox-ui-admin
+          path: |
+            target/debug/xiox-ui.exe
+            target/debug/xiox-sentinel.exe
           if-no-files-found: error
           retention-days: 30
