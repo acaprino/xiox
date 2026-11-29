@@ -11,6 +11,27 @@ use xiox_model::{is_system_dir, normalize_path, path_key};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+/// At most this many git processes at a time while the index is built.
+pub const GIT_AT_ONCE: usize = 8;
+
+/// The identity of `root`, unless `deadline` has passed: its root commits, and its `origin` when `.git\config` names one
+/// (no git call otherwise).
+fn identity_before(root: &Path, deadline: Instant) -> Option<RepoIdentity> {
+    if Instant::now() >= deadline {
+        return None;
+    }
+    let origin = names_origin(root).then(|| xiox_git::origin_url(root)).flatten().map(|o| xiox_git::normalize_remote(&o));
+    Some(RepoIdentity { root_commits: xiox_git::root_commits(root), origin, root: root.to_path_buf() })
+}
+
+/// `.git\config` has a `[remote "origin"]` section (case and spaces aside).
+fn names_origin(root: &Path) -> bool {
+    fs::read_to_string(root.join(".git").join("config")).is_ok_and(|config| {
+        config.lines().any(|line| line.split_whitespace().collect::<String>().eq_ignore_ascii_case("[remote\"origin\"]"))
+    })
+}
 
 /// What a repository is, for telling copies apart: its root (first) commits and its `origin`, normalized.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -30,9 +51,15 @@ pub struct RepoIndex {
 }
 
 impl RepoIndex {
-    /// The identities of `roots` that are repositories git may read (doubles dropped by `path_key`), asked of git in
-    /// parallel, and their groups.
+    /// [`RepoIndex::build_within`] with no deadline.
     pub fn build(roots: &[PathBuf]) -> RepoIndex {
+        Self::build_within(roots, Instant::now() + Duration::from_secs(365 * 24 * 60 * 60)).0
+    }
+
+    /// The identities of `roots` that are repositories git may read (doubles dropped by `path_key`), asked of git
+    /// [`GIT_AT_ONCE`] at a time, and their groups. A repository not reached before `deadline` is left out; the `bool`
+    /// is `true` when none was.
+    pub fn build_within(roots: &[PathBuf], deadline: Instant) -> (RepoIndex, bool) {
         let home = git_home();
         let mut seen = HashSet::new();
         let mut dirs: Vec<PathBuf> = roots
@@ -40,20 +67,28 @@ impl RepoIndex {
             .map(|r| normalize_path(r))
             .filter(|r| seen.insert(path_key(r)))
             // A main working tree only: a linked worktree (or a submodule) has a `.git` file, and is reached through its
-            // repository, never taken for a copy of it.
-            .filter(|r| r.join(".git").is_dir() && git_may_read(r, home.as_deref()))
+            // repository, never taken for a copy of it. A `.git` folder without `HEAD` is no repository (git says so
+            // itself): it costs no git call.
+            .filter(|r| r.join(".git").is_dir() && r.join(".git").join("HEAD").is_file())
+            .filter(|r| git_may_read(r, home.as_deref()))
             .collect();
         dirs.sort_by_key(|d| path_key(d));
-        let repos: Vec<RepoIdentity> = dirs
-            .into_par_iter()
-            .map(|root| RepoIdentity {
-                root_commits: xiox_git::root_commits(&root),
-                origin: xiox_git::origin_url(&root).map(|o| xiox_git::normalize_remote(&o)),
-                root,
-            })
-            .collect();
+        let ask = |dirs: &[PathBuf]| -> Vec<Option<RepoIdentity>> { dirs.par_iter().map(|root| identity_before(root, deadline)).collect() };
+        // A pool of its own: at most GIT_AT_ONCE git processes, whatever the machine.
+        let found = match rayon::ThreadPoolBuilder::new().num_threads(GIT_AT_ONCE).build() {
+            Ok(pool) => pool.install(|| ask(&dirs)),
+            Err(_) => dirs.iter().map(|root| identity_before(root, deadline)).collect(),
+        };
+        let complete = found.iter().all(Option::is_some);
+        let repos: Vec<RepoIdentity> = found.into_iter().flatten().collect();
         let ids: Vec<(Vec<String>, Option<String>)> = repos.iter().map(|r| (r.root_commits.clone(), r.origin.clone())).collect();
-        RepoIndex { groups: groups(&ids), repos }
+        (RepoIndex { groups: groups(&ids), repos }, complete)
+    }
+
+    /// The identity of the repository at `root` (any spelling), if it is in the index.
+    pub fn identity(&self, root: &Path) -> Option<&RepoIdentity> {
+        let key = path_key(root);
+        self.repos.iter().find(|r| path_key(&r.root) == key)
     }
 
     /// The group that holds the repository at `root` (any spelling); `None` when it is the only one of its kind.

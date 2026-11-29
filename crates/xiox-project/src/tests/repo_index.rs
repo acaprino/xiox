@@ -111,3 +111,32 @@ fn repositories_under_stops_at_a_repository_and_at_the_depth() {
     assert_eq!(repositories_under(&[(base.clone(), 3)]), vec![a.clone()]);
     assert_eq!(repositories_under(&[(a.clone(), 3)]), vec![a], "a root that is a repository is listed itself");
 }
+
+#[test]
+fn a_git_folder_without_head_is_not_a_repository() {
+    let (_t, base) = tmp();
+    let broken = base.join("broken");
+    fs::create_dir_all(broken.join(".git").join("objects")).unwrap();
+    let proj = repo(&base.join("proj"));
+    let index = RepoIndex::build(&[broken, proj.clone()]);
+    assert_eq!(index.repos.iter().map(|r| r.root.clone()).collect::<Vec<_>>(), vec![proj]);
+}
+
+#[test]
+fn origin_is_read_only_when_the_config_names_one() {
+    let (_t, base) = tmp();
+    let a = repo(&base.join("a"));
+    let b = clone(&a, &base.join("b"));
+    let index = RepoIndex::build(&[a.clone(), b.clone()]);
+    assert_eq!(index.identity(&a).unwrap().origin, None, "no [remote \"origin\"] in a's config");
+    assert!(index.identity(&b).unwrap().origin.is_some(), "a clone's config names its origin");
+}
+
+#[test]
+fn the_deadline_leaves_a_partial_index() {
+    let (_t, base) = tmp();
+    let a = repo(&base.join("a"));
+    let (index, complete) = RepoIndex::build_within(&[a], std::time::Instant::now());
+    assert!(!complete);
+    assert!(index.repos.is_empty());
+}
