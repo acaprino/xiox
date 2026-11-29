@@ -174,7 +174,8 @@ fn main() {
         }
     };
     // The tray program: started so that closing the window leaves its icon.
-    let sentinel = sentinel::Sentinel::new(sentinel::enabled(fake, only_root.is_some()));
+    let other_account = !fake && xiox_core::sys::profile_mismatch().is_some();
+    let sentinel = sentinel::Sentinel::new(sentinel::enabled(fake, only_root.is_some(), other_account));
     let on_close = sentinel.clone();
     tauri::Builder::default()
         .plugin(plugin())

@@ -45,7 +45,8 @@ brings the open window forward, or starts Xiox again (Windows asks for the admin
 start); its menu has `Open Xiox` and `Quit`. `Settings` → `Sentinel` has `Keep Xiox in the tray`
 (on by default; off, closing the window leaves nothing running) and `Start with Windows` (off by
 default: the icon appears at sign-in, with no prompt). The portable copy and an installed one each
-have their own; a window started with `--only-root` never touches the tray.
+have their own; a window started with `--only-root`, or with another account's administrator
+password typed at the prompt, never touches the tray.
 
 **The window remembers where it was.** Its size, position and whether it was maximized are
 saved when you close it and restored at the next start. If the saved place no longer fits your

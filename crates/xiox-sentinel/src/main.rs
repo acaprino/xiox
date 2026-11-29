@@ -20,7 +20,7 @@ fn main() {
         win::quit_running(&names);
         return;
     }
-    if !xiox_sentinel::may_run(win::elevation()) {
+    if !xiox_sentinel::may_run(win::raised(), win::uac_on()) {
         return;
     }
     let Some(_instance) = win::single_instance(&names.mutex) else {

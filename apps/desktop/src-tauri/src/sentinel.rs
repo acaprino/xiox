@@ -10,9 +10,16 @@ use xiox_core::view::SentinelView;
 /// Why a run that may not deal with the sentinel refuses a change.
 pub const NOT_HERE: &str = "The tray is not changed by this window.";
 
-/// Only the window on the real profile deals with the sentinel: not the fixtures, not `--only-root`.
-pub fn enabled(fake: bool, only_root: bool) -> bool {
-    !fake && !only_root
+/// Only the window on the real profile deals with the sentinel: not the fixtures, not `--only-root`, and not one that
+/// runs as another account (an administrator's, typed at the prompt), whose settings and tray are not this person's.
+pub fn enabled(fake: bool, only_root: bool, other_account: bool) -> bool {
+    !fake && !only_root && !other_account
+}
+
+/// Whether to start a sentinel now: none runs, and either the tray is on, or the switches just changed and one must
+/// still take back its start at sign-in (it does so and ends at once).
+fn starts(in_tray: bool, running: bool, changed: bool) -> bool {
+    !running && (in_tray || changed)
 }
 
 /// The window's side of the sentinel; without a folder it does nothing.
@@ -39,19 +46,21 @@ impl Sentinel {
             return Err(NOT_HERE.to_string());
         }
         tray::save(&Store::beside_exe(), settings)?;
-        self.ensure_running();
+        self.start(true);
         Ok(self.view())
     }
 
     /// Starts the sentinel if the tray is on, its program is beside this one and none of this folder runs.
     pub fn ensure_running(&self) {
+        self.start(false);
+    }
+
+    fn start(&self, changed: bool) {
         let Some(dir) = &self.dir else { return };
         let exe = dir.join(SENTINEL_EXE);
-        if !tray::load(&Store::beside_exe()).in_tray || !exe.is_file() || running(&tray::names(dir).mutex) {
-            return;
+        if exe.is_file() && starts(tray::load(&Store::beside_exe()).in_tray, running(&tray::names(dir).mutex), changed) {
+            start_unraised(&exe);
         }
-        // Explorer starts it with the person's own rights: a child of this raised window would inherit them.
-        let _ = std::process::Command::new("explorer.exe").arg(exe).spawn();
     }
 
     /// Calls `raise_window` each time the sentinel asks for the window.
@@ -70,6 +79,30 @@ impl Sentinel {
         });
     }
 }
+
+/// `explorer.exe` of the Windows folder, by its full path: a bare name is looked for beside this program first, in a
+/// folder its user can write, and would run raised.
+#[cfg(windows)]
+fn explorer() -> Option<PathBuf> {
+    use windows_sys::Win32::System::SystemInformation::GetSystemWindowsDirectoryW;
+    let mut buffer = [0u16; 260];
+    // SAFETY: the buffer is given with its length.
+    let len = unsafe { GetSystemWindowsDirectoryW(buffer.as_mut_ptr(), buffer.len() as u32) } as usize;
+    (len > 0 && len < buffer.len()).then(|| PathBuf::from(String::from_utf16_lossy(&buffer[..len])).join("explorer.exe"))
+}
+
+/// Explorer starts it with the person's own rights: a child of this raised window would inherit them.
+#[cfg(windows)]
+fn start_unraised(exe: &Path) {
+    use std::os::windows::process::CommandExt;
+    if let Some(explorer) = explorer() {
+        // Always quoted: Explorer splits an unquoted path at a comma.
+        let _ = std::process::Command::new(explorer).raw_arg(format!("\"{}\"", exe.display())).spawn();
+    }
+}
+
+#[cfg(not(windows))]
+fn start_unraised(_exe: &Path) {}
 
 #[cfg(windows)]
 fn wide(s: &str) -> Vec<u16> {
@@ -126,11 +159,28 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_the_real_window_deals_with_the_sentinel() {
-        assert!(enabled(false, false));
-        assert!(!enabled(true, false));
-        assert!(!enabled(false, true));
-        assert!(!enabled(true, true));
+    fn only_the_real_window_of_this_person_deals_with_the_sentinel() {
+        assert!(enabled(false, false, false));
+        assert!(!enabled(true, false, false));
+        assert!(!enabled(false, true, false));
+        assert!(!enabled(false, false, true));
+    }
+
+    #[test]
+    fn a_change_starts_a_sentinel_to_take_back_its_start_at_sign_in() {
+        assert!(starts(true, false, false));
+        assert!(starts(false, false, true), "the tray switched off with no sentinel running");
+        assert!(!starts(false, false, false));
+        assert!(!starts(true, true, true));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn explorer_is_named_by_its_full_path_in_the_windows_folder() {
+        let explorer = explorer().unwrap();
+        assert!(explorer.is_absolute() && explorer.is_file(), "{}", explorer.display());
+        assert_eq!(explorer.file_name().unwrap(), "explorer.exe");
+        assert_ne!(explorer.parent(), std::env::current_exe().unwrap().parent());
     }
 
     #[test]

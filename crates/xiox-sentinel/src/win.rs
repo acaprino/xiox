@@ -9,7 +9,7 @@ use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HWND, INVALID_HANDLE_VALUE, LPARAM, LRESULT, POINT, WAIT_OBJECT_0, WPARAM};
-use windows_sys::Win32::Security::{GetTokenInformation, TOKEN_QUERY, TokenElevationType, TokenElevationTypeFull, TokenElevationTypeLimited};
+use windows_sys::Win32::Security::{GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation};
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Threading::{
@@ -24,11 +24,11 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WM_CONTEXTMENU, WM_DESTROY, WM_ENDSESSION, WM_LBUTTONUP, WM_NULL, WM_QUERYENDSESSION, WM_RBUTTONUP, WM_TIMER, WNDCLASSW, WS_OVERLAPPED,
 };
 use winreg::RegKey;
-use winreg::enums::{HKEY_CURRENT_USER, KEY_READ, KEY_SET_VALUE};
+use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_SET_VALUE};
 use xiox_app::prefs::Store;
 use xiox_app::tray::{Names, SENTINEL_EXE, SentinelSettings, WINDOW_EXE, load};
 use xiox_model::path_key;
-use xiox_sentinel::{Elevation, RunKey, run_key_change};
+use xiox_sentinel::{RunKey, run_key_change};
 
 /// The tray icon's message to the hidden window.
 const WM_TRAY: u32 = WM_APP + 1;
@@ -61,24 +61,28 @@ fn wide(s: impl AsRef<OsStr>) -> Vec<u16> {
     s.as_ref().encode_wide().chain(Some(0)).collect()
 }
 
-/// The kind of token this process runs with; `Default` when it cannot be read.
-pub fn elevation() -> Elevation {
-    // SAFETY: the pseudo handle of this process; `kind` and `size` are valid for writes of the sizes given.
+/// This process runs raised; `true` also when the token cannot be read, so that it then ends.
+pub fn raised() -> bool {
+    // SAFETY: the pseudo handle of this process; `elevation` and `size` are valid for writes of the sizes given.
     unsafe {
         let mut token: HANDLE = null_mut();
         if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) == 0 {
-            return Elevation::Default;
+            return true;
         }
-        let mut kind = 0i32;
+        let mut elevation = TOKEN_ELEVATION { TokenIsElevated: 0 };
         let mut size = 0u32;
-        let ok = GetTokenInformation(token, TokenElevationType, (&mut kind as *mut i32).cast(), size_of::<i32>() as u32, &mut size);
+        let ok = GetTokenInformation(token, TokenElevation, (&mut elevation as *mut TOKEN_ELEVATION).cast(), size_of::<TOKEN_ELEVATION>() as u32, &mut size);
         CloseHandle(token);
-        match kind {
-            k if ok != 0 && k == TokenElevationTypeFull => Elevation::Full,
-            k if ok != 0 && k == TokenElevationTypeLimited => Elevation::Limited,
-            _ => Elevation::Default,
-        }
+        ok == 0 || elevation.TokenIsElevated != 0
     }
+}
+
+/// UAC is on; `true` also when the value cannot be read.
+pub fn uac_on() -> bool {
+    RegKey::predef(HKEY_LOCAL_MACHINE)
+        .open_subkey_with_flags(r"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System", KEY_READ)
+        .and_then(|key| key.get_value::<u32, _>("EnableLUA"))
+        .map_or(true, |value| value != 0)
 }
 
 /// Held while the sentinel runs.

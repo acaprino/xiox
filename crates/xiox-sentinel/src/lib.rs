@@ -4,20 +4,10 @@
 use std::path::Path;
 use xiox_model::SentinelSettings;
 
-/// The token the process runs with.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Elevation {
-    /// No split token: a standard user, or UAC switched off.
-    Default,
-    /// Raised through UAC.
-    Full,
-    /// The filtered half of an administrator's split token.
-    Limited,
-}
-
-/// The sentinel never runs raised: it starts programs and lives in a folder its user can write.
-pub fn may_run(elevation: Elevation) -> bool {
-    elevation != Elevation::Full
+/// The sentinel never runs raised: it starts programs and lives in a folder its user can write. With UAC switched off
+/// there is no unraised program to be (nor a prompt to skip), so it runs.
+pub fn may_run(raised: bool, uac_on: bool) -> bool {
+    !(raised && uac_on)
 }
 
 /// The `Run` entry for `exe`, when the settings ask to start at sign-in.
@@ -56,10 +46,11 @@ mod tests {
     }
 
     #[test]
-    fn a_full_token_may_not_run() {
-        assert!(!may_run(Elevation::Full));
-        assert!(may_run(Elevation::Default));
-        assert!(may_run(Elevation::Limited));
+    fn a_raised_sentinel_may_not_run_while_uac_is_on() {
+        assert!(!may_run(true, true), "raised through UAC, or the built-in Administrator");
+        assert!(may_run(false, true));
+        assert!(may_run(false, false));
+        assert!(may_run(true, false), "UAC off: everything runs so");
     }
 
     #[test]

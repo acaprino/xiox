@@ -787,7 +787,6 @@ mod tests {
         assert_eq!(v.report.unwrap().saved, Some(SavedView { text: "Report saved.".into(), ok: true }));
     }
 
-    /// The fake is a stand-in: nothing in this file may name the engine.
     #[test]
     fn the_fixture_sentinel_changes_only_the_fake() {
         let mut m = model();
@@ -797,6 +796,7 @@ mod tests {
         assert_eq!(m.sentinel(), changed);
     }
 
+    /// The fake is a stand-in: nothing in this file may name the engine.
     #[test]
     fn fake_never_reaches_the_engine() {
         let source = include_str!("fake.rs");
