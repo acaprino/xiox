@@ -17,6 +17,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::Duration;
+use xiox_app::tray::SentinelSettings;
 use xiox_core::notify::SectionId;
 use xiox_core::pump::ViewSink;
 use xiox_core::view::*;
@@ -36,6 +37,7 @@ const SECTIONS: [SectionId; 3] = [SectionId::Cleanup, SectionId::Registry, Secti
 pub struct Fixture {
     pub app: AppInfo,
     pub about: AboutView,
+    pub sentinel: SentinelView,
     pub views: BTreeMap<SectionId, BTreeMap<String, SectionView>>,
 }
 
@@ -212,6 +214,7 @@ fn recount(rows: &mut [RowView]) {
 pub struct FakeModel {
     app: AppInfo,
     about: AboutView,
+    sentinel: SentinelView,
     /// A working copy: toggles and acks change it, the fixture stays as loaded.
     work: BTreeMap<SectionId, BTreeMap<String, SectionView>>,
     state: BTreeMap<SectionId, String>,
@@ -234,6 +237,7 @@ impl FakeModel {
         Ok(FakeModel {
             app: f.app,
             about: f.about,
+            sentinel: f.sentinel,
             work: f.views,
             state,
             revs: SECTIONS.iter().map(|s| (*s, 0)).collect(),
@@ -254,6 +258,17 @@ impl FakeModel {
 
     pub fn about(&self) -> AboutView {
         self.about.clone()
+    }
+
+    pub fn sentinel(&self) -> SentinelView {
+        self.sentinel
+    }
+
+    /// The fake keeps the choice in memory: no file, no process.
+    pub fn set_sentinel(&mut self, settings: SentinelSettings) -> SentinelView {
+        self.sentinel.in_tray = settings.in_tray;
+        self.sentinel.start_with_windows = settings.start_with_windows;
+        self.sentinel
     }
 
     /// Opens a section: its current view.
@@ -551,6 +566,14 @@ impl Backend for FakeBackend {
         self.model().about()
     }
 
+    fn sentinel(&self) -> SentinelView {
+        self.model().sentinel()
+    }
+
+    fn sentinel_set(&self, settings: SentinelSettings) -> CmdResult<SentinelView> {
+        Ok(self.model().set_sentinel(settings))
+    }
+
     fn show(&self, s: SectionId) -> SectionView {
         self.model().show(s)
     }
@@ -765,6 +788,15 @@ mod tests {
     }
 
     /// The fake is a stand-in: nothing in this file may name the engine.
+    #[test]
+    fn the_fixture_sentinel_changes_only_the_fake() {
+        let mut m = model();
+        assert_eq!(m.sentinel(), SentinelView { available: true, in_tray: true, start_with_windows: false });
+        let changed = m.set_sentinel(SentinelSettings { in_tray: false, start_with_windows: true });
+        assert_eq!((changed.in_tray, changed.start_with_windows, changed.available), (false, true, true));
+        assert_eq!(m.sentinel(), changed);
+    }
+
     #[test]
     fn fake_never_reaches_the_engine() {
         let source = include_str!("fake.rs");

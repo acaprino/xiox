@@ -15,6 +15,7 @@ mod fake;
 mod files;
 mod focus;
 mod real;
+mod sentinel;
 
 use backend::{Backend, BackendState};
 use imago_shell::single_instance::{launch, Launch};
@@ -86,7 +87,7 @@ fn fake_backend(_sink: Arc<dyn ViewSink>) -> Option<Arc<dyn Backend>> {
 
 /// The engine: leftovers of an interrupted wipe go first (never on a fake tree), then the core, its
 /// rules thread and the view pump.
-fn real_backend(sink: Arc<dyn ViewSink>, only_root: Option<PathBuf>) -> Arc<dyn Backend> {
+fn real_backend(sink: Arc<dyn ViewSink>, only_root: Option<PathBuf>, sentinel: sentinel::Sentinel) -> Arc<dyn Backend> {
     if only_root.is_none() {
         xiox_core::wipe::remove_leftovers_in_background();
     }
@@ -104,7 +105,7 @@ fn real_backend(sink: Arc<dyn ViewSink>, only_root: Option<PathBuf>) -> Arc<dyn 
     );
     let core = Arc::new(Mutex::new(core));
     spawn_pump(core.clone(), rx, sink);
-    Arc::new(real::RealBackend::new(core))
+    Arc::new(real::RealBackend::new(core, sentinel))
 }
 
 /// The files the shell keeps in its folder (imago-shell 1.4): the window's place, its theme and its glass.
@@ -172,10 +173,17 @@ fn main() {
             None
         }
     };
+    // The tray program: started so that closing the window leaves its icon.
+    let sentinel = sentinel::Sentinel::new(sentinel::enabled(fake, only_root.is_some()));
+    let on_close = sentinel.clone();
     tauri::Builder::default()
         .plugin(plugin())
         .plugin(tauri_plugin_dialog::init())
-        .on_window_event(|window, event| {
+        .on_window_event(move |window, event| {
+            // Closing the window leaves the icon in the notification area, also after `Quit` was chosen there.
+            if let WindowEvent::CloseRequested { .. } = event {
+                on_close.ensure_running();
+            }
             // A folder dropped on the window is offered to Developers (`dropped`).
             if let WindowEvent::DragDrop(drag) = event
                 && let Some(window) = window.app_handle().get_webview_window(window.label())
@@ -187,9 +195,12 @@ fn main() {
             let sink: Arc<dyn ViewSink> = Arc::new(EventSink(app.handle().clone()));
             let backend = match fake_backend(sink.clone()) {
                 Some(fake) => fake,
-                None => real_backend(sink, only_root.clone()),
+                None => real_backend(sink, only_root.clone(), sentinel.clone()),
             };
             app.manage(BackendState(backend));
+            sentinel.ensure_running();
+            let raised_by_the_tray = app.handle().clone();
+            sentinel.listen(move || show_main(&raised_by_the_tray));
             if let Some(instance) = raised {
                 let handle = app.handle().clone();
                 instance.on_raise(move || show_main(&handle));
@@ -210,6 +221,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             commands::app_info,
             commands::about,
+            commands::sentinel,
+            commands::sentinel_set,
             commands::show,
             commands::cleanup,
             commands::registry,

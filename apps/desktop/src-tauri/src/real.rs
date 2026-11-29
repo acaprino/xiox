@@ -4,19 +4,22 @@
 
 use crate::backend::Backend;
 use crate::error::{CmdError, CmdResult};
+use crate::sentinel::Sentinel;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
+use xiox_app::tray::SentinelSettings;
 use xiox_core::app::Core;
 use xiox_core::notify::SectionId;
-use xiox_core::view::{AboutView, AppInfo, CleanupIntent, DevIntent, RegistryIntent, SectionView};
+use xiox_core::view::{AboutView, AppInfo, CleanupIntent, DevIntent, RegistryIntent, SectionView, SentinelView};
 
 pub struct RealBackend {
     core: Arc<Mutex<Core>>,
+    sentinel: Sentinel,
 }
 
 impl RealBackend {
-    pub fn new(core: Arc<Mutex<Core>>) -> Self {
-        RealBackend { core }
+    pub fn new(core: Arc<Mutex<Core>>, sentinel: Sentinel) -> Self {
+        RealBackend { core, sentinel }
     }
 
     /// A worker that panicked while it held the lock must not take the window down with it.
@@ -32,6 +35,16 @@ impl Backend for RealBackend {
 
     fn about(&self) -> AboutView {
         self.core().about()
+    }
+
+    fn sentinel(&self) -> SentinelView {
+        self.sentinel.view()
+    }
+
+    fn sentinel_set(&self, settings: SentinelSettings) -> CmdResult<SentinelView> {
+        self.sentinel.set(settings).map_err(|message| {
+            if message == crate::sentinel::NOT_HERE { CmdError::refused(message) } else { CmdError::failed(message) }
+        })
     }
 
     fn show(&self, s: SectionId) -> SectionView {
@@ -95,7 +108,7 @@ mod tests {
             RegistryState::new(),
             dev,
         );
-        RealBackend::new(Arc::new(Mutex::new(core)))
+        RealBackend::new(Arc::new(Mutex::new(core)), crate::sentinel::Sentinel::new(false))
     }
 
     /// The state's reason reaches the page as a refusal, and nothing started.

@@ -11,6 +11,11 @@
     "winapp2": "Winapp2: version 260915",
     "attribution": "The cleaning rules for applications come from Winapp2 (https://github.com/MoscaDotTo/Winapp2), licence CC-BY-SA-4.0, downloaded at every start."
   },
+  "sentinel": {
+    "available": true,
+    "inTray": true,
+    "startWithWindows": false
+  },
   "views": {
     "cleanup": {
       "idle": {

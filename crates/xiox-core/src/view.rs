@@ -97,6 +97,16 @@ pub struct AboutView {
     pub attribution: String,
 }
 
+/// The tray program's switches, as Settings shows them.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SentinelView {
+    /// `false` in a window that must not deal with the tray program (`--only-root`): no switches are shown.
+    pub available: bool,
+    pub in_tray: bool,
+    pub start_with_windows: bool,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct JobView {

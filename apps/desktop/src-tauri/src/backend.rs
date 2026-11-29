@@ -7,8 +7,9 @@
 use crate::error::CmdResult;
 use std::path::PathBuf;
 use std::sync::Arc;
+use xiox_app::tray::SentinelSettings;
 use xiox_core::notify::SectionId;
-use xiox_core::view::{AboutView, AppInfo, CleanupIntent, DevIntent, RegistryIntent, SectionView};
+use xiox_core::view::{AboutView, AppInfo, CleanupIntent, DevIntent, RegistryIntent, SectionView, SentinelView};
 
 pub trait Backend: Send + Sync + 'static {
     fn app_info(&self) -> AppInfo;
@@ -26,6 +27,9 @@ pub trait Backend: Send + Sync + 'static {
     /// What the save dialog and the write came to, put on the report, but ONLY if the report on
     /// screen is still `serialized` (the text that was written). Compared and applied under one lock.
     fn set_saved_if(&self, s: SectionId, serialized: &str, text: String, ok: bool) -> SectionView;
+    /// The tray program's switches.
+    fn sentinel(&self) -> SentinelView;
+    fn sentinel_set(&self, settings: SentinelSettings) -> CmdResult<SentinelView>;
     /// Only the debug-build fake window asks (`XIOX_UI_FAKE`); a release build never reads it.
     #[cfg_attr(not(debug_assertions), allow(dead_code))]
     fn is_fake(&self) -> bool;
