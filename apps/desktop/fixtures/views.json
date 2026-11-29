@@ -30608,6 +30608,15 @@
             "enabled": true
           },
           {
+            "kind": "number",
+            "id": "copyShare",
+            "label": "Copies without git: same files, at least (%)",
+            "value": 80,
+            "min": 30,
+            "max": 100,
+            "enabled": true
+          },
+          {
             "kind": "choice",
             "id": "removeMode",
             "label": "Deletion",
@@ -30772,6 +30781,15 @@
             "enabled": false
           },
           {
+            "kind": "number",
+            "id": "copyShare",
+            "label": "Copies without git: same files, at least (%)",
+            "value": 80,
+            "min": 30,
+            "max": 100,
+            "enabled": false
+          },
+          {
             "kind": "choice",
             "id": "removeMode",
             "label": "Deletion",
@@ -30929,6 +30947,15 @@
             "value": 30,
             "min": 1,
             "max": 365,
+            "enabled": true
+          },
+          {
+            "kind": "number",
+            "id": "copyShare",
+            "label": "Copies without git: same files, at least (%)",
+            "value": 80,
+            "min": 30,
+            "max": 100,
             "enabled": true
           },
           {
@@ -31475,6 +31502,15 @@
             "enabled": true
           },
           {
+            "kind": "number",
+            "id": "copyShare",
+            "label": "Copies without git: same files, at least (%)",
+            "value": 80,
+            "min": 30,
+            "max": 100,
+            "enabled": true
+          },
+          {
             "kind": "choice",
             "id": "removeMode",
             "label": "Deletion",
@@ -31823,6 +31859,15 @@
             "enabled": true
           },
           {
+            "kind": "number",
+            "id": "copyShare",
+            "label": "Copies without git: same files, at least (%)",
+            "value": 80,
+            "min": 30,
+            "max": 100,
+            "enabled": true
+          },
+          {
             "kind": "choice",
             "id": "removeMode",
             "label": "Deletion",
@@ -32157,6 +32202,15 @@
             "value": 30,
             "min": 1,
             "max": 365,
+            "enabled": true
+          },
+          {
+            "kind": "number",
+            "id": "copyShare",
+            "label": "Copies without git: same files, at least (%)",
+            "value": 80,
+            "min": 30,
+            "max": 100,
             "enabled": true
           },
           {
@@ -32663,6 +32717,15 @@
             "value": 30,
             "min": 1,
             "max": 365,
+            "enabled": true
+          },
+          {
+            "kind": "number",
+            "id": "copyShare",
+            "label": "Copies without git: same files, at least (%)",
+            "value": 80,
+            "min": 30,
+            "max": 100,
             "enabled": true
           },
           {
@@ -33252,6 +33315,15 @@
             "value": 30,
             "min": 1,
             "max": 365,
+            "enabled": true
+          },
+          {
+            "kind": "number",
+            "id": "copyShare",
+            "label": "Copies without git: same files, at least (%)",
+            "value": 80,
+            "min": 30,
+            "max": 100,
             "enabled": true
           },
           {
@@ -33849,6 +33921,15 @@
             "enabled": false
           },
           {
+            "kind": "number",
+            "id": "copyShare",
+            "label": "Copies without git: same files, at least (%)",
+            "value": 80,
+            "min": 30,
+            "max": 100,
+            "enabled": false
+          },
+          {
             "kind": "choice",
             "id": "removeMode",
             "label": "Deletion",
@@ -34010,6 +34091,15 @@
             "value": 30,
             "min": 1,
             "max": 365,
+            "enabled": false
+          },
+          {
+            "kind": "number",
+            "id": "copyShare",
+            "label": "Copies without git: same files, at least (%)",
+            "value": 80,
+            "min": 30,
+            "max": 100,
             "enabled": false
           },
           {
@@ -34199,6 +34289,15 @@
             "value": 30,
             "min": 1,
             "max": 365,
+            "enabled": false
+          },
+          {
+            "kind": "number",
+            "id": "copyShare",
+            "label": "Copies without git: same files, at least (%)",
+            "value": 80,
+            "min": 30,
+            "max": 100,
             "enabled": false
           },
           {

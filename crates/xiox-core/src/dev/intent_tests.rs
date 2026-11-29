@@ -923,7 +923,7 @@ fn dev_view_without_a_scan_and_while_scanning() {
     assert_eq!(e.text, "Press “Analyze”: the projects come from the Claude Code, Codex, OpenCode and Pi sessions.");
     assert!(action(&v, "analyze").enabled && !action(&v, "clean").enabled);
     assert_eq!(action(&v, "clean").label, clean_button(Section::Projects, 0));
-    assert_eq!(v.options.len(), 6, "layout, days, deletion, the Recycle Bin note, scan roots, folders: no error text");
+    assert_eq!(v.options.len(), 7, "layout, days, share of the copies, deletion, the Recycle Bin note, scan roots, folders: no error text");
 
     // A failure to start leaves the reason on screen.
     st.error = Some("The job was interrupted by an internal error.".into());
