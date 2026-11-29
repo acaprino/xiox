@@ -607,18 +607,34 @@ pub struct SentinelSettings {
     pub in_tray: bool,
     /// The tray icon appears at sign-in.
     pub start_with_windows: bool,
+    /// The tray program watches the disks and the projects in use, and tells when they grow.
+    pub watch: bool,
 }
 
 impl Default for SentinelSettings {
     fn default() -> Self {
-        Self { in_tray: true, start_with_windows: false }
+        Self { in_tray: true, start_with_windows: false, watch: false }
     }
+}
+
+/// One notice of the tray program: shown by it and, as plain text, by the window.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Alert {
+    pub at_ms: i64,
+    pub title: String,
+    pub text: String,
 }
 
 impl SentinelSettings {
     /// Whether the sentinel is registered to start at sign-in: never without the tray.
     pub fn starts_with_windows(self) -> bool {
         self.in_tray && self.start_with_windows
+    }
+
+    /// Whether the watcher works: never without the tray.
+    pub fn watches(self) -> bool {
+        self.in_tray && self.watch
     }
 }
 

@@ -2,10 +2,30 @@
 //! the objects they find each other by. One writer per file: the window writes the settings, the sentinel only reads.
 
 use crate::prefs::{SENTINEL, Store};
+use serde::Deserialize;
 use std::path::Path;
 use xiox_model::path_key;
 
-pub use xiox_model::SentinelSettings;
+pub use xiox_model::{Alert, SentinelSettings};
+
+/// The tray program's state beside the programs: the tray program alone writes it.
+pub const STATE_FILE: &str = "sentinel.json";
+/// How many notices are kept.
+pub const ALERTS_KEPT: usize = 50;
+
+/// The notices in the state file of the programs in `dir`, newest first. The file is written by a program without
+/// administrator rights: it is text to show, cut to size, never anything to act on. None without a readable file.
+pub fn recent_alerts(dir: &Path) -> Vec<Alert> {
+    #[derive(Deserialize)]
+    struct Only {
+        #[serde(default)]
+        alerts: Vec<Alert>,
+    }
+    let Ok(text) = std::fs::read_to_string(dir.join(STATE_FILE)) else { return Vec::new() };
+    let Ok(Only { alerts }) = serde_json::from_str(&text) else { return Vec::new() };
+    let clip = |s: &str, max: usize| s.chars().take(max).collect::<String>();
+    alerts.iter().rev().take(ALERTS_KEPT).map(|a| Alert { at_ms: a.at_ms, title: clip(&a.title, 100), text: clip(&a.text, 300) }).collect()
+}
 
 /// The tray program, beside the window's.
 pub const SENTINEL_EXE: &str = "xiox-sentinel.exe";
@@ -58,13 +78,13 @@ mod tests {
     #[test]
     fn defaults_keep_the_tray_and_do_not_start_with_windows() {
         let dir = tempfile::tempdir().unwrap();
-        assert_eq!(load(&store(&dir)), SentinelSettings { in_tray: true, start_with_windows: false });
+        assert_eq!(load(&store(&dir)), SentinelSettings { in_tray: true, start_with_windows: false, watch: false });
     }
 
     #[test]
     fn start_with_windows_needs_the_tray() {
-        assert!(!SentinelSettings { in_tray: false, start_with_windows: true }.starts_with_windows());
-        assert!(SentinelSettings { in_tray: true, start_with_windows: true }.starts_with_windows());
+        assert!(!SentinelSettings { in_tray: false, start_with_windows: true, watch: false }.starts_with_windows());
+        assert!(SentinelSettings { in_tray: true, start_with_windows: true, watch: false }.starts_with_windows());
         assert!(!SentinelSettings::default().starts_with_windows());
     }
 
@@ -80,10 +100,37 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = store(&dir);
         store.write(CLEANUP, &serde_json::json!({ "kept": 1 })).unwrap();
-        let chosen = SentinelSettings { in_tray: false, start_with_windows: true };
+        let chosen = SentinelSettings { in_tray: false, start_with_windows: true, watch: true };
         save(&store, chosen).unwrap();
         assert_eq!(load(&store), chosen);
         assert_eq!(store.read::<serde_json::Value>(CLEANUP), Some(serde_json::json!({ "kept": 1 })));
+    }
+
+    #[test]
+    fn watching_is_off_by_default_and_needs_the_tray() {
+        assert!(!SentinelSettings::default().watch);
+        assert!(!SentinelSettings { in_tray: false, start_with_windows: false, watch: true }.watches());
+        assert!(SentinelSettings { watch: true, ..Default::default() }.watches());
+    }
+
+    #[test]
+    fn recent_alerts_are_capped_and_newest_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let alerts: Vec<serde_json::Value> =
+            (0..60).map(|n| serde_json::json!({ "atMs": n, "title": "t".repeat(200), "text": "x".repeat(400) })).collect();
+        std::fs::write(dir.path().join(STATE_FILE), serde_json::json!({ "alerts": alerts, "other": 1 }).to_string()).unwrap();
+        let read = recent_alerts(dir.path());
+        assert_eq!(read.len(), ALERTS_KEPT);
+        assert_eq!((read[0].at_ms, read[49].at_ms), (59, 10));
+        assert_eq!((read[0].title.len(), read[0].text.len()), (100, 300));
+    }
+
+    #[test]
+    fn a_broken_state_file_has_no_alerts() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(recent_alerts(dir.path()).is_empty(), "no file");
+        std::fs::write(dir.path().join(STATE_FILE), "{nonsense").unwrap();
+        assert!(recent_alerts(dir.path()).is_empty());
     }
 
     #[test]

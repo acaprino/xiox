@@ -42,7 +42,7 @@ mod tests {
     use super::*;
 
     fn settings(in_tray: bool, start_with_windows: bool) -> SentinelSettings {
-        SentinelSettings { in_tray, start_with_windows }
+        SentinelSettings { in_tray, start_with_windows, watch: false }
     }
 
     #[test]

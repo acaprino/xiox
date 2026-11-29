@@ -791,7 +791,7 @@ mod tests {
     fn the_fixture_sentinel_changes_only_the_fake() {
         let mut m = model();
         assert_eq!(m.sentinel(), SentinelView { available: true, in_tray: true, start_with_windows: false });
-        let changed = m.set_sentinel(SentinelSettings { in_tray: false, start_with_windows: true });
+        let changed = m.set_sentinel(SentinelSettings { in_tray: false, start_with_windows: true, watch: false });
         assert_eq!((changed.in_tray, changed.start_with_windows, changed.available), (false, true, true));
         assert_eq!(m.sentinel(), changed);
     }
