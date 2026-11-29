@@ -20,7 +20,7 @@ export const BY_SIZE: Order = { kind: 'size', value: (r) => r.bytes, desc: true 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
 /** The level by risk: a list ordered by level, from the top, starts with what needs care. */
-const LEVEL_RANK: Record<LevelView, number> = { recommended: 0, optional: 1, caution: 2 };
+const LEVEL_RANK: Record<LevelView, number> = { recommended: 0, optional: 1, caution: 2, danger: 3 };
 
 /** A count the engine writes with grouping commas (18,204) or a plain decimal (3.5). */
 const NUMBER = /^-?(\d{1,3}(,\d{3})+|\d+)(\.\d+)?$/;

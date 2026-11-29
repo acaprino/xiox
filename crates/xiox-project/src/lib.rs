@@ -39,7 +39,7 @@ pub use history::{
 };
 pub use owned::key_within;
 pub use relations::{RelationsInput, analyze_relations, keep_once};
-pub use repo_index::{RepoIdentity, RepoIndex, repositories_under};
+pub use repo_index::{GIT_AT_ONCE, RepoIdentity, RepoIndex, repositories_under};
 pub use provenance::{
     Candidate, Completeness, Coverage, Env as PathEnv, EvidenceRef, Extraction, Flags, FolderEvidence, Ledger, OpKind,
     PatchAction, RawOp, Resolved, SessionKey, Shell, ShellCommand, Source, Strength, effective_cwd, extract,

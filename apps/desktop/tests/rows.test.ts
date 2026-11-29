@@ -128,6 +128,7 @@ test('a cell with grouped digits is a number, a dash is nothing, a date is its t
 test('by level, what needs care first', () => {
   const rows = [row('r', 0, { level: 'recommended' }), row('c', 0, { level: 'caution' }), row('n', 0), row('o', 0, { level: 'optional' })];
   assert.deepEqual(ids(sortRows(rows, by('level', true))), ['c', 'o', 'r', 'n']);
+  assert.deepEqual(ids(sortRows([...rows, row('d', 0, { level: 'danger' })], by('level', true))), ['d', 'c', 'o', 'r', 'n'], 'danger needs the most care');
 });
 
 test('the structure holds in any order: categories in engine order, headers with their rows, children under the parent', () => {

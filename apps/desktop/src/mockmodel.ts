@@ -160,7 +160,7 @@ function runRule(s: SectionId, intent: AnyIntent): { from: string; button: strin
 }
 
 /** A row that a group box or «select all» may change: an item or a child, enabled, with a check, and not a `caution` one. */
-const eligible = (r: RowView): boolean => (r.kind === 'item' || r.kind === 'child') && r.enabled && r.check !== 'none' && r.level !== 'caution';
+const eligible = (r: RowView): boolean => (r.kind === 'item' || r.kind === 'child') && r.enabled && r.check !== 'none' && r.level !== 'caution' && r.level !== 'danger';
 
 /** A row with a box over other rows: a category (`group`) or a sub-heading (`header`). */
 const isBox = (r: RowView): boolean => r.kind === 'group' || r.kind === 'header';
