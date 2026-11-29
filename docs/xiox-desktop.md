@@ -48,6 +48,15 @@ default: the icon appears at sign-in, with no prompt). The portable copy and an 
 have their own; a window started with `--only-root`, or with another account's administrator
 password typed at the prompt, never touches the tray.
 
+**Watching for growth** (`Settings` → `Sentinel` → `Watch for growth`, off by default). While the icon
+is there, the tray program looks at the fixed disks every five minutes and notifies when one has less
+than 20 GB or a tenth of its size free, or 10 GB more occupied within a day. It also checks, one at a
+time and at most once an hour each, the git repositories used in the last week (the folders of the
+agents' sessions, and Developers' extra folders when their search is on), and notifies when one grew
+by 2 GB or got more than three new worktrees. It never removes anything. `Pause watching` in the
+icon's menu stops it until the next start. What it remembers, with the last 50 notices (`Recent
+alerts` in the same place), is `sentinel.json` beside the program.
+
 **The window remembers where it was.** Its size, position and whether it was maximized are
 saved when you close it and restored at the next start. If the saved place no longer fits your
 screens (a monitor was unplugged), the window opens in the centre instead. The smallest size is
