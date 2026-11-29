@@ -341,7 +341,8 @@ impl DevState {
     fn copies_time(&self) -> String {
         self.relations.as_ref().map_or_else(String::new, |r| {
             let s = (r.elapsed_ms + 500) / 1000;
-            format!(" · copies searched in {s} s")
+            let short = if r.looked < r.projects { format!(" ({} of {} projects)", r.looked, r.projects) } else { String::new() };
+            format!(" · copies searched in {s} s{short}")
         })
     }
 
@@ -508,7 +509,10 @@ impl DevState {
             }),
             View::Scanned if no_rows => {
                 let failed = self.scan.as_ref().is_some_and(|s| analysis_failed(s));
-                Some(EmptyView { title: self.section.name().into(), text: empty_text(self.section, failed).into() })
+                // «None found» is said only of a search that looked everywhere.
+                let cut_short = self.section == Section::Copies && self.relations.as_ref().is_some_and(|r| !r.complete);
+                let text = if cut_short { COPIES_CUT_SHORT } else { empty_text(self.section, failed) };
+                Some(EmptyView { title: self.section.name().into(), text: text.into() })
             }
             _ => None,
         }

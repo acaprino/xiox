@@ -959,6 +959,9 @@ pub fn shortfall_text(short: &[(char, u64, u64)]) -> String {
     parts.join(" ")
 }
 
+/// The empty `Copies` of a search that did not look everywhere.
+pub const COPIES_CUT_SHORT: &str = "The search stopped before looking everywhere (see Warnings), so copies may be missing: press “Analyze” again.";
+
 /// Why nothing in Copies can be ticked or cleaned yet.
 pub const COPIES_LOOK_ONLY: &str = "Copies can be looked at for now; cleaning them comes in a later version.";
 

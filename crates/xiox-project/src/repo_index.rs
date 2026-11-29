@@ -6,11 +6,12 @@
 
 use crate::gitref::{git_home, git_may_read};
 use crate::search::{is_git_repo, is_link};
-use rayon::prelude::*;
 use xiox_model::{is_system_dir, normalize_path, path_key};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 /// At most this many git processes at a time while the index is built.
@@ -57,12 +58,12 @@ impl RepoIndex {
     }
 
     /// The identities of `roots` that are repositories git may read (doubles dropped by `path_key`), asked of git
-    /// [`GIT_AT_ONCE`] at a time, and their groups. A repository not reached before `deadline` is left out; the `bool`
-    /// is `true` when none was.
+    /// [`GIT_AT_ONCE`] at a time **in the order given** (put first what must not be missed), and their groups. A
+    /// repository not reached before `deadline` is left out; the `bool` is `true` when none was.
     pub fn build_within(roots: &[PathBuf], deadline: Instant) -> (RepoIndex, bool) {
         let home = git_home();
         let mut seen = HashSet::new();
-        let mut dirs: Vec<PathBuf> = roots
+        let dirs: Vec<PathBuf> = roots
             .iter()
             .map(|r| normalize_path(r))
             .filter(|r| seen.insert(path_key(r)))
@@ -72,15 +73,22 @@ impl RepoIndex {
             .filter(|r| r.join(".git").is_dir() && r.join(".git").join("HEAD").is_file())
             .filter(|r| git_may_read(r, home.as_deref()))
             .collect();
-        dirs.sort_by_key(|d| path_key(d));
-        let ask = |dirs: &[PathBuf]| -> Vec<Option<RepoIdentity>> { dirs.par_iter().map(|root| identity_before(root, deadline)).collect() };
-        // A pool of its own: at most GIT_AT_ONCE git processes, whatever the machine.
-        let found = match rayon::ThreadPoolBuilder::new().num_threads(GIT_AT_ONCE).build() {
-            Ok(pool) => pool.install(|| ask(&dirs)),
-            Err(_) => dirs.iter().map(|root| identity_before(root, deadline)).collect(),
-        };
-        let complete = found.iter().all(Option::is_some);
-        let repos: Vec<RepoIdentity> = found.into_iter().flatten().collect();
+        // Threads of its own, taking the next folder in turn: at most GIT_AT_ONCE git processes, whatever the machine.
+        let next = AtomicUsize::new(0);
+        let found: Mutex<Vec<RepoIdentity>> = Mutex::default();
+        std::thread::scope(|s| {
+            for _ in 0..GIT_AT_ONCE.min(dirs.len()) {
+                s.spawn(|| {
+                    while let Some(root) = dirs.get(next.fetch_add(1, Ordering::Relaxed)) {
+                        let Some(identity) = identity_before(root, deadline) else { break };
+                        found.lock().unwrap_or_else(|e| e.into_inner()).push(identity);
+                    }
+                });
+            }
+        });
+        let mut repos = found.into_inner().unwrap_or_else(|e| e.into_inner());
+        repos.sort_by_key(|r| path_key(&r.root));
+        let complete = repos.len() == dirs.len();
         let ids: Vec<(Vec<String>, Option<String>)> = repos.iter().map(|r| (r.root_commits.clone(), r.origin.clone())).collect();
         (RepoIndex { groups: groups(&ids), repos }, complete)
     }

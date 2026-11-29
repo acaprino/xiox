@@ -399,9 +399,9 @@ hours or named folder without git. **For now they can only be looked at**: there
 clean button there; cleaning them comes in a later version (the command line, `xiox clean --include`,
 already can).
 
-The search asks git about every repository it finds (those the disk index saw when Xiox runs as
+The repositories of your projects and those beside them are read first. The search asks git about every repository it finds (those the disk index saw when Xiox runs as
 administrator, otherwise those within three folders of the drives and of your home), at most eight at a
-time and for at most 60 seconds; if it stops there, a warning says some copies may be missing. A `.git`
+time for at most 45 seconds, then looks at your projects for at most 90 more; if either runs out, a warning says what was left and `Copies` does not claim there is nothing. A `.git`
 folder git would refuse costs nothing. With `--only-root` it looks only inside that folder.
 
 **Warnings.** What the analysis could not read or finish (unreadable folders, a session store it

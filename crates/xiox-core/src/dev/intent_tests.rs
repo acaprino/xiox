@@ -1467,3 +1467,14 @@ fn the_status_says_how_long_the_search_for_copies_took() {
     st.select_category(DevCategory::Projects).unwrap();
     assert!(st.view(false).status.text.ends_with(" · copies searched in 12 s"), "{}", st.view(false).status.text);
 }
+
+#[test]
+fn an_empty_copies_of_a_cut_search_does_not_say_none_were_found() {
+    let mut st = with_copies();
+    st.relations = Some(std::sync::Arc::new(Relations { complete: false, projects: 135, looked: 0, ..Default::default() }));
+    let v = st.view(false);
+    assert_eq!(v.empty.as_ref().unwrap().text, COPIES_CUT_SHORT);
+    assert!(v.status.text.ends_with("(0 of 135 projects)"), "{}", v.status.text);
+    st.relations = Some(std::sync::Arc::new(Relations { complete: true, ..Default::default() }));
+    assert_eq!(st.view(false).empty.as_ref().unwrap().text, empty_text(Section::Copies, false));
+}

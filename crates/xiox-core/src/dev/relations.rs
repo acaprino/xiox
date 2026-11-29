@@ -1,8 +1,8 @@
 //! After Analyze: the copies and the folders named after its projects, anywhere on the PC (look only, plan 2a).
 //!
 //! Every repository the scan saw (or, without the disk index, the bounded walk finds) gets its identity once, at most
-//! [`xiox_project::GIT_AT_ONCE`] git processes at a time and within [`SEARCH_LIMIT`]; only the repositories of
-//! Analyze's projects are expanded into copies and named folders. Nothing here can stop Analyze: an error or a panic
+//! [`xiox_project::GIT_AT_ONCE`] git processes at a time, those of the projects first, within [`IDENTITIES_LIMIT`]; then the
+//! projects, within [`PROJECTS_LIMIT`]. Only the repositories of Analyze's projects are expanded into copies and named folders. Nothing here can stop Analyze: an error or a panic
 //! becomes a warning.
 
 use xiox_app::DevScan;
@@ -15,10 +15,12 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
 
-/// How long the whole search may take: the identities, then the projects one by one (a project started is finished).
-pub const SEARCH_LIMIT: Duration = Duration::from_secs(60);
-/// The warning when [`SEARCH_LIMIT`] was reached.
-pub const STOPPED: &str = "Worktrees and copies: the search stopped after 60 s; some copies may be missing.";
+/// How long reading the repositories may take: those of the projects and beside them come first.
+pub const IDENTITIES_LIMIT: Duration = Duration::from_secs(45);
+/// How long looking at the projects may take, after that (a project started is finished).
+pub const PROJECTS_LIMIT: Duration = Duration::from_secs(90);
+/// The warning when [`IDENTITIES_LIMIT`] was reached.
+pub const STOPPED: &str = "Worktrees and copies: reading the repositories stopped after 45 s; copies far from your projects may be missing.";
 /// The warning when the search itself failed.
 pub const FAILED: &str = "Worktrees and copies could not be looked for: internal error.";
 
@@ -27,19 +29,22 @@ pub const FAILED: &str = "Worktrees and copies could not be looked for: internal
 pub struct Relations {
     pub scans: Vec<ProjectScan>,
     pub warnings: Vec<String>,
-    /// Every repository got its identity and every project was looked at before [`SEARCH_LIMIT`].
+    /// Every repository got its identity and every project was looked at in time.
     pub complete: bool,
     pub elapsed_ms: u64,
+    /// The repositories of Analyze's projects, and how many of them were looked at.
+    pub projects: usize,
+    pub looked: usize,
 }
 
 /// The copies and named folders of the projects of `scan`. Never panics: a failure is a warning.
 pub fn find_relations(scan: &DevScan, settings: &Settings, step: &dyn Fn(&str, f32)) -> Relations {
-    find_relations_within(scan, settings, step, SEARCH_LIMIT)
+    find_relations_within(scan, settings, step, IDENTITIES_LIMIT, PROJECTS_LIMIT)
 }
 
-fn find_relations_within(scan: &DevScan, settings: &Settings, step: &dyn Fn(&str, f32), limit: Duration) -> Relations {
+fn find_relations_within(scan: &DevScan, settings: &Settings, step: &dyn Fn(&str, f32), identities: Duration, projects: Duration) -> Relations {
     let started = Instant::now();
-    let mut found = catch_unwind(AssertUnwindSafe(|| find(scan, settings, step, started + limit)))
+    let mut found = catch_unwind(AssertUnwindSafe(|| find(scan, settings, step, identities, projects)))
         .unwrap_or_else(|_| Relations { warnings: vec![FAILED.to_string()], ..Relations::default() });
     found.elapsed_ms = started.elapsed().as_millis() as u64;
     found
@@ -51,7 +56,7 @@ fn repository_of(root: &Path) -> Option<PathBuf> {
     root.ancestors().find(|a| a.join(".git").is_dir()).map(normalize_path)
 }
 
-fn find(scan: &DevScan, settings: &Settings, step: &dyn Fn(&str, f32), deadline: Instant) -> Relations {
+fn find(scan: &DevScan, settings: &Settings, step: &dyn Fn(&str, f32), identities: Duration, projects: Duration) -> Relations {
     let only = settings.only_root.as_deref().map(path_key);
     let inside_only = |p: &Path| only.as_deref().is_none_or(|o| key_within(&path_key(p), o));
 
@@ -68,23 +73,25 @@ fn find(scan: &DevScan, settings: &Settings, step: &dyn Fn(&str, f32), deadline:
         let at = activity.entry(key).or_insert(i64::MIN);
         *at = (*at).max(last_activity(report));
     }
-    tops.sort_by_key(|t| path_key(t));
+    // The most recently used first: what runs out of time is what matters least.
+    tops.sort_by_key(|t| (std::cmp::Reverse(activity.get(&path_key(t)).copied()), path_key(t)));
 
-    // 2. The repositories to look at: the disk index's, the projects', or the bounded walk's.
-    let mut roots: Vec<PathBuf> = scan.repo_roots.clone();
-    roots.extend(tops.iter().cloned());
+    // 2. The repositories to look at, those that matter first: the projects', those beside them (where each search
+    // looks), then every other one the disk index knows or, without it, the bounded walk finds. The disk index of the
+    // whole PC holds far more repositories than the time can read.
+    let mut roots: Vec<PathBuf> = tops.clone();
+    let beside: Vec<(PathBuf, usize)> = tops.iter().filter_map(|t| t.parent()).map(|p| (p.to_path_buf(), 1)).collect();
+    roots.extend(repositories_under(&beside));
+    roots.extend(scan.repo_roots.iter().cloned());
     if scan.repo_roots.is_empty() {
         step("Looking for repositories…", 0.9);
         roots.extend(repositories_under(&walk_roots(settings, &tops)));
     }
-    // The folders beside each project are where its search looks: their identities must be in the index.
-    let beside: Vec<(PathBuf, usize)> = tops.iter().filter_map(|t| t.parent()).map(|p| (p.to_path_buf(), 1)).collect();
-    roots.extend(repositories_under(&beside));
     roots.retain(|r| inside_only(r));
 
     // 3. Their identities, within the limit.
     step("Looking for worktrees and copies…", 0.92);
-    let (index, mut complete) = RepoIndex::build_within(&roots, deadline);
+    let (index, index_complete) = RepoIndex::build_within(&roots, Instant::now() + identities);
 
     // 4. In each group that holds a project of Analyze, the most recent of those projects is the reference.
     let top_keys: HashSet<String> = tops.iter().map(|t| path_key(t)).collect();
@@ -98,7 +105,9 @@ fn find(scan: &DevScan, settings: &Settings, step: &dyn Fn(&str, f32), deadline:
         references.insert(path_key(&index.repos[index.reference(&ours, &at)].root));
     }
 
-    // 5. The relations of each project's repository, a few at a time.
+    // 5. The relations of each project's repository, a few at a time, with a time of their own: reading the
+    // identities never leaves the projects with none.
+    let deadline = Instant::now() + projects;
     let input = RelationsInput {
         sessions: &scan.sessions,
         sessions_failed: scan.sessions_failed,
@@ -126,7 +135,9 @@ fn find(scan: &DevScan, settings: &Settings, step: &dyn Fn(&str, f32), deadline:
                 while Instant::now() < deadline {
                     let at = next.fetch_add(1, Ordering::Relaxed);
                     let Some(top) = tops.get(at) else { break };
-                    let result = analyze_relations(top, &known_of(top), input).map_err(|e| e.to_string());
+                    // One project that fails does not take the others with it.
+                    let result = catch_unwind(AssertUnwindSafe(|| analyze_relations(top, &known_of(top), input)))
+                        .map_or_else(|_| Err("internal error".to_string()), |found| found.map_err(|e| e.to_string()));
                     if tx.send((at, result)).is_err() {
                         break;
                     }
@@ -141,11 +152,14 @@ fn find(scan: &DevScan, settings: &Settings, step: &dyn Fn(&str, f32), deadline:
         }
     });
     results.sort_by_key(|(at, _)| *at);
-    complete &= results.len() == tops.len();
+    let looked = results.len();
 
     let mut warnings = Vec::new();
-    if !complete {
+    if !index_complete {
         warnings.push(STOPPED.to_string());
+    }
+    if looked < tops.len() {
+        warnings.push(format!("Worktrees and copies: {} of {} projects were not looked at in time.", tops.len() - looked, tops.len()));
     }
     let mut scans: Vec<ProjectScan> = Vec::new();
     for (at, result) in results {
@@ -162,7 +176,8 @@ fn find(scan: &DevScan, settings: &Settings, step: &dyn Fn(&str, f32), deadline:
         s.items.retain(|i| i.path.as_ref().is_none_or(|p| inside_only(p)));
         s.items.retain(|i| i.category != xiox_project::Category::Named || !i.path.as_ref().is_some_and(|p| p.join(".git").exists()));
     }
-    Relations { scans, warnings, complete, elapsed_ms: 0 }
+    let complete = index_complete && looked == tops.len();
+    Relations { scans, warnings, complete, elapsed_ms: 0, projects: tops.len(), looked }
 }
 
 fn last_activity(report: &ProjectReport) -> i64 {
@@ -389,9 +404,26 @@ mod tests {
         let proj = repo(&base.join("Projects").join("proj"));
         let scan = DevScan { projects: vec![project(&proj, 1)], ..DevScan::default() };
 
-        let rel = find_relations_within(&scan, &settings_walking_nothing(), &|_, _| {}, Duration::ZERO);
+        let rel = find_relations_within(&scan, &settings_walking_nothing(), &|_, _| {}, Duration::ZERO, Duration::ZERO);
         assert!(!rel.complete && rel.scans.is_empty());
-        assert_eq!(rel.warnings, [STOPPED]);
+        assert_eq!((rel.projects, rel.looked), (1, 0));
+        assert_eq!(rel.warnings, [STOPPED, "Worktrees and copies: 1 of 1 projects were not looked at in time."]);
+    }
+
+    #[test]
+    fn repositories_not_read_in_time_never_leave_the_projects_unlooked() {
+        let t = tempfile::tempdir().unwrap();
+        let base = canon(t.path());
+        let proj = repo(&base.join("Projects").join("proj"));
+        let old = base.join("Projects").join("proj-work-0.3.5");
+        fs::create_dir_all(&old).unwrap();
+        let scan = DevScan { projects: vec![project(&proj, 1)], ..DevScan::default() };
+
+        // No time at all for the identities, as when the disk index holds more repositories than can be read.
+        let rel = find_relations_within(&scan, &settings_walking_nothing(), &|_, _| {}, Duration::ZERO, PROJECTS_LIMIT);
+        assert_eq!(items(&rel, Category::Named), vec![canon(&old)], "{:?}", rel.warnings);
+        assert_eq!((rel.projects, rel.looked), (1, 1));
+        assert!(!rel.complete);
     }
 
     #[test]
