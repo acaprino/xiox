@@ -1537,8 +1537,8 @@ dependencies = [
 
 [[package]]
 name = "imago-shell"
-version = "1.4.1"
-source = "git+https://github.com/acaprino/imago?tag=v1.4.1#4d3b8ad71852b8f9a0f4afcca11e24ee3f76aa71"
+version = "1.5.0"
+source = "git+https://github.com/acaprino/imago?tag=v1.5.0#7057722dd07147748df9232282204680d142f3a1"
 dependencies = [
  "serde",
  "serde_json",
@@ -3059,6 +3059,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b4eceb519ec34d8290aaf6e46f435102f2bfa63f22b05a144fb16ab266d3b198"
 dependencies = [
  "stable_deref_trait",
+]
+
+[[package]]
+name = "sha1"
+version = "0.10.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a978451301f4db1d02937a4ab3ccce137717b81826e79b7d49ffe3244a13c3b8"
+dependencies = [
+ "cfg-if",
+ "cpufeatures",
+ "digest",
 ]
 
 [[package]]
@@ -4733,8 +4744,10 @@ dependencies = [
  "winreg",
  "xiox-app",
  "xiox-cleaner",
+ "xiox-disktree",
  "xiox-model",
  "xiox-mukade",
+ "xiox-project",
  "xiox-rules",
  "xiox-sessions",
 ]
@@ -4799,8 +4812,10 @@ dependencies = [
 name = "xiox-project"
 version = "0.5.3"
 dependencies = [
+ "rayon",
  "serde",
  "serde_json",
+ "sha1",
  "tempfile",
  "toml 0.8.2",
  "windows-sys 0.61.2",
@@ -4837,6 +4852,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "xiox-sentinel"
+version = "0.5.3"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tempfile",
+ "windows-sys 0.61.2",
+ "winreg",
+ "xiox-app",
+ "xiox-core",
+ "xiox-disktree",
+ "xiox-git",
+ "xiox-model",
+ "xiox-observer",
+ "xiox-project",
+]
+
+[[package]]
 name = "xiox-sessions"
 version = "0.5.3"
 dependencies = [
@@ -4858,6 +4891,7 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-dialog",
  "tempfile",
+ "windows-sys 0.61.2",
  "xiox-app",
  "xiox-core",
 ]

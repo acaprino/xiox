@@ -20,7 +20,7 @@ export interface UiState {
   /** The column and direction each section's list is ordered by; none: the default, by size from the largest. */
   sort: Partial<Record<SectionId, SortKey>>;
   /** What the inspector shows: the details of the focused row, the section's options, or nothing (closed until asked for). */
-  inspector: 'details' | 'options' | null;
+  inspector: 'details' | 'options' | 'warnings' | null;
   /** Settings, the fourth view, is open over the section (the section keeps its view and its title in the window's title bar). */
   settings: boolean;
 }

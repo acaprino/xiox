@@ -21,8 +21,12 @@ pub const FILE: &str = "pref.json";
 pub const DEVELOPERS: &str = "developers";
 /// The choices of Cleanup (ticked items, only old Temp files).
 pub const CLEANUP: &str = "cleanup";
+/// The tray program's switches (`xiox_model::SentinelSettings`, `tray`).
+pub const SENTINEL: &str = "sentinel";
+/// Automatic cleaning (`xiox_model::AutoClean`, `tray`).
+pub const AUTOCLEAN: &str = "autoclean";
 /// Every section this version writes.
-pub const SECTIONS: [&str; 2] = [DEVELOPERS, CLEANUP];
+pub const SECTIONS: [&str; 4] = [DEVELOPERS, CLEANUP, SENTINEL, AUTOCLEAN];
 
 /// The writers of one process take turns: each one reads the file again and puts back the others' sections.
 static WRITING: Mutex<()> = Mutex::new(());

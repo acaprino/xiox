@@ -1,4 +1,4 @@
-//! The ten commands of the contract (`apps/desktop/src/api.ts`): what the page can ask, and nothing
+//! The commands of the contract (`apps/desktop/src/api.ts`): what the page can ask, and nothing
 //! else. Each one moves its work off the window's thread (`spawn_blocking`) and answers with a
 //! `SectionView` (or a `CmdError`).
 //!
@@ -18,6 +18,7 @@ use std::sync::Arc;
 use tauri::State;
 use tauri_plugin_dialog::DialogExt;
 use xiox_core::notify::SectionId;
+use xiox_app::tray::{AutoClean, SentinelSettings};
 use xiox_core::view::*;
 
 /// Where the debug window on fixtures "adds" a folder: no dialog opens, no real folder is named.
@@ -108,6 +109,24 @@ pub async fn app_info(state: State<'_, BackendState>) -> CmdResult<AppInfo> {
 pub async fn about(state: State<'_, BackendState>) -> CmdResult<AboutView> {
     let b = backend(&state);
     blocking(move || Ok(b.about())).await
+}
+
+#[tauri::command]
+pub async fn sentinel(state: State<'_, BackendState>) -> CmdResult<SentinelView> {
+    let b = backend(&state);
+    blocking(move || Ok(b.sentinel())).await
+}
+
+#[tauri::command]
+pub async fn sentinel_set(state: State<'_, BackendState>, settings: SentinelSettings) -> CmdResult<SentinelView> {
+    let b = backend(&state);
+    blocking(move || b.sentinel_set(settings)).await
+}
+
+#[tauri::command]
+pub async fn autoclean_set(state: State<'_, BackendState>, chosen: AutoClean) -> CmdResult<SentinelView> {
+    let b = backend(&state);
+    blocking(move || b.autoclean_set(chosen)).await
 }
 
 #[tauri::command]
@@ -249,6 +268,15 @@ mod tests {
                 self.saved.lock().unwrap().push((text, ok));
             }
             blank()
+        }
+        fn sentinel(&self) -> SentinelView {
+            unimplemented!()
+        }
+        fn sentinel_set(&self, _: SentinelSettings) -> CmdResult<SentinelView> {
+            unimplemented!()
+        }
+        fn autoclean_set(&self, _: AutoClean) -> CmdResult<SentinelView> {
+            unimplemented!()
         }
         fn is_fake(&self) -> bool {
             false

@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::view::*;
+use xiox_model::LEAST_COPY_SHARE;
 
 const CHOSEN: &str = "to the Recycle Bin";
 const PERMANENT: &str = "permanently";
@@ -26,10 +27,11 @@ impl DevState {
             title: self.section.name().to_string(),
             subtitle: self.subtitle(),
             columns: columns(self.section),
-            bulk: self.view == View::Scanned && !busy,
+            bulk: self.view == View::Scanned && !busy && self.section != Section::Copies,
             empty: self.empty_view(rows.is_empty()),
             rows,
             notices: self.notices_view(),
+            warnings: self.warnings_view(),
             actions: self.actions_view(selected),
             search: None,
             dialog: self.dialog_view(),
@@ -65,16 +67,25 @@ impl DevState {
             (View::Empty, _, _) if busy => ("Analyzing".to_string(), String::new()),
             (View::Empty, _, _) => ("Ready".to_string(), "No analysis yet".to_string()),
             (View::Cleaned, _, _) if busy => (if self.cancelling() { "Cancelling" } else { "Cleaning" }.to_string(), String::new()),
+            (View::Scanned, Some(scan), _) if self.section == Section::Copies => {
+                let found: Vec<&xiox_project::Item> = self.copies().flat_map(|s| s.items.iter()).filter(|i| self.copy_item(i)).collect();
+                let size = found.iter().filter_map(|i| i.bytes).sum();
+                (
+                    "Analysis done".to_string(),
+                    format!("{} · {}{}", plural(found.len(), "copy", "copies"), sys::fmt_size(size), self.copies_time()),
+                )
+            }
             (View::Scanned, Some(scan), _) => {
                 let how = if scan.backend == "mft" { "sizes from the disk MFT" } else { "folders measured one by one" };
                 (
                     "Analysis done".to_string(),
                     format!(
-                        "{} to free · {} of {} selected · {} · {how}",
+                        "{} to free · {} of {} selected · {} · {how}{}",
                         sys::fmt_size(bytes),
                         sys::fmt_count(selected as u64),
                         sys::fmt_count(total as u64),
-                        fmt_elapsed(scan.elapsed_ms)
+                        fmt_elapsed(scan.elapsed_ms),
+                        self.copies_time()
                     ),
                 )
             }
@@ -88,7 +99,7 @@ impl DevState {
     }
 
     fn nav_view(&self) -> Vec<NavItem> {
-        [(Section::Projects, "projects"), (Section::Worktrees, "worktrees"), (Section::Sessions, "sessions")]
+        [(Section::Projects, "projects"), (Section::Worktrees, "worktrees"), (Section::Copies, "copies"), (Section::Sessions, "sessions")]
             .into_iter()
             .map(|(s, id)| {
                 let picked = self
@@ -99,6 +110,7 @@ impl DevState {
                     Section::Projects => scan.projects.iter().map(|r| r.reclaimable_bytes).sum(),
                     Section::Worktrees => scan.worktrees.iter().map(|r| r.reclaimable_bytes).sum(),
                     Section::Sessions => scan.archived.iter().map(|a| a.bytes).sum(),
+                    Section::Copies => self.copies().flat_map(|s| s.items.iter()).filter(|i| self.copy_item(i)).filter_map(|i| i.bytes).sum(),
                 });
                 NavItem {
                     id: id.into(),
@@ -115,12 +127,34 @@ impl DevState {
         let enabled = !self.busy();
         let s = &self.settings;
         let mut v = vec![
+            OptionView::Choice {
+                id: "layout".into(),
+                label: "Layout".into(),
+                value: match s.layout {
+                    ProjectLayout::Tree => "tree",
+                    ProjectLayout::Flat => "flat",
+                }
+                .into(),
+                choices: vec![
+                    ChoiceItem { id: "tree".into(), label: "Tree".into() },
+                    ChoiceItem { id: "flat".into(), label: "Flat".into() },
+                ],
+                enabled,
+            },
             OptionView::Number {
                 id: "inactiveDays".into(),
                 label: "Days of inactivity".into(),
                 value: s.inactive_days,
                 min: 1,
                 max: 365,
+                enabled,
+            },
+            OptionView::Number {
+                id: "copyShare".into(),
+                label: "Copies without git: same files, at least (%)".into(),
+                value: self.copy_share(),
+                min: LEAST_COPY_SHARE,
+                max: 100,
                 enabled,
             },
             OptionView::Choice {
@@ -169,6 +203,7 @@ impl DevState {
             Section::Projects => "Each folder has its own box: “Recommended” is suggested for inactive projects, the others are up to you.",
             Section::Worktrees => "Worktrees are removed with git and always permanently; those with unsaved changes stay.",
             Section::Sessions => "",
+            Section::Copies => "Other copies of your repositories: clones, and folders without git that hold the same files. Look only: they are not cleaned from here yet.",
         }
         .into()
     }
@@ -180,28 +215,46 @@ impl DevState {
             Section::Projects => self.project_rows(scan),
             Section::Worktrees => self.worktree_rows(scan),
             Section::Sessions => self.session_rows(scan),
+            Section::Copies => self.copy_rows(),
         };
         box_headers(&mut rows, self.busy());
         rows
     }
 
     /// The projects under the folders they sit in (a tree: [`folder_tree`]), each folder a heading with the box of the
-    /// projects inside it; a project with no folder above it (a drive's root) comes first, under none.
+    /// projects inside it; a project with no folder above it (a drive's root) comes first, under none. A project inside
+    /// another one ([`nearest_parents`]) sits under that one, not under a heading of its own. Flat: every project is a
+    /// row of the list, in the scan's order, with its own size.
     fn project_rows(&self, scan: &DevScan) -> Vec<RowView> {
-        let (loose, tree) = folder_tree(&scan.projects);
+        if self.settings.layout == ProjectLayout::Flat {
+            let none: Vec<Vec<usize>> = vec![Vec::new(); scan.projects.len()];
+            let mut rows = Vec::new();
+            for (i, r) in scan.projects.iter().enumerate() {
+                self.push_project(&mut rows, scan, &none, i, None, r.name.clone());
+            }
+            return rows;
+        }
+        let parents = nearest_parents(&scan.projects);
+        let mut inside = vec![Vec::new(); scan.projects.len()];
+        for (i, up) in parents.iter().enumerate() {
+            if let Some(up) = *up {
+                inside[up].push(i);
+            }
+        }
+        let (loose, tree) = folder_tree(&scan.projects, &parents);
         let mut rows = Vec::new();
         for i in loose {
-            self.push_project(&mut rows, &scan.projects[i], None);
+            self.push_project(&mut rows, scan, &inside, i, None, scan.projects[i].name.clone());
         }
         for folder in &tree {
-            self.push_folder(&mut rows, scan, folder, None);
+            self.push_folder(&mut rows, scan, &inside, folder, None);
         }
         rows
     }
 
     /// A folder's heading (named after the part of its path below the folder above it: the tree says the rest), then the
     /// folders and the projects inside it.
-    fn push_folder(&self, rows: &mut Vec<RowView>, scan: &DevScan, folder: &Folder, above: Option<(&Folder, &str)>) {
+    fn push_folder(&self, rows: &mut Vec<RowView>, scan: &DevScan, inside: &[Vec<usize>], folder: &Folder, above: Option<(&Folder, &str)>) {
         let id = format!("{FOLDER_ROW}{}", folder.path.display());
         let name = match above {
             Some((up, _)) => folder.path.components().skip(up.path.components().count()).collect::<PathBuf>().display().to_string(),
@@ -209,15 +262,18 @@ impl DevState {
         };
         rows.push(RowView { parent: above.map(|(_, up)| up.to_string()), name, ..blank_row(id.clone(), RowKind::Header) });
         for inner in &folder.folders {
-            self.push_folder(rows, scan, inner, Some((folder, &id)));
+            self.push_folder(rows, scan, inside, inner, Some((folder, &id)));
         }
         for &i in &folder.projects {
-            self.push_project(rows, &scan.projects[i], Some(&id));
+            self.push_project(rows, scan, inside, i, Some(&id), scan.projects[i].name.clone());
         }
     }
 
-    /// A project's row, then its folders to clean under it.
-    fn push_project(&self, rows: &mut Vec<RowView>, r: &ProjectReport, folder: Option<&str>) {
+    /// A project's row, its folders to clean under it, then the projects inside it (`inside[i]`), each named after its
+    /// path below this one. Its size is what it and the projects inside it free; its box is about its own folders.
+    fn push_project(&self, rows: &mut Vec<RowView>, scan: &DevScan, inside: &[Vec<usize>], i: usize, parent: Option<&str>, name: String) {
+        let r = &scan.projects[i];
+        let total = freed_with_inside(&scan.projects, inside, i);
         let mode = self.mode_text();
         let free = status_allows(r);
         let locked = (!free).then(|| locked_why(r));
@@ -237,21 +293,27 @@ impl DevState {
             ("last use".to_string(), date.clone()),
             ("size".to_string(), sys::fmt_size(r.reclaimable_bytes)),
         ];
+        if !inside[i].is_empty() {
+            detail.push(("with sub-projects".into(), sys::fmt_size(total)));
+        }
         if let Some(why) = locked.clone().or_else(|| (!r.reason.is_empty()).then(|| r.reason.clone())) {
             detail.push(("why".into(), why));
         }
         let id = format!("p:{}", r.id);
+        let flat = self.settings.layout == ProjectLayout::Flat;
         rows.push(RowView {
             check,
             enabled: free,
-            name: r.name.clone(),
-            sub: (!r.reason.is_empty()).then(|| r.reason.clone()),
+            name,
+            // Flat: the full path says where the project is (inside which other one), also on a row that cannot be ticked;
+            // the reason, and why it cannot be ticked, stay in the details.
+            sub: if flat { Some(r.root.display().to_string()) } else { (!r.reason.is_empty()).then(|| r.reason.clone()) },
             cells: vec![date],
-            bytes: Some(r.reclaimable_bytes),
+            bytes: Some(total),
             muted: !free,
-            why: locked.clone(),
+            why: if flat { None } else { locked.clone() },
             detail,
-            parent: folder.map(str::to_string),
+            parent: parent.map(str::to_string),
             ..blank_row(id.clone(), RowKind::Item)
         });
         for a in &r.artifacts {
@@ -279,6 +341,86 @@ impl DevState {
                 ..blank_row(format!("a:{}", a.id), RowKind::Child)
             });
         }
+        for &k in &inside[i] {
+            self.push_project(rows, scan, inside, k, Some(&id), path_below(&scan.projects[k].root, &r.root));
+        }
+    }
+
+    /// How long the search for copies added to the analysis (` · copies searched in 12 s`), once it has run.
+    fn copies_time(&self) -> String {
+        self.relations.as_ref().map_or_else(String::new, |r| {
+            let s = (r.elapsed_ms + 500) / 1000;
+            let short = if r.looked < r.projects { format!(" ({} of {} projects)", r.looked, r.projects) } else { String::new() };
+            format!(" · copies searched in {s} s{short}")
+        })
+    }
+
+    /// The scans of the search for copies after the last analysis.
+    fn copies(&self) -> impl Iterator<Item = &xiox_project::ProjectScan> {
+        self.relations.iter().flat_map(|r| r.scans.iter())
+    }
+
+    /// What `Copies` lists of a scan: the repositories that are the same, and the folders without git with at least the
+    /// chosen share of files in the project's history (worktrees are their own category; a name alone is nothing).
+    fn copy_item(&self, item: &xiox_project::Item) -> bool {
+        match item.why {
+            xiox_project::Why::SameContent { sampled, found } => found * 100 >= self.copy_share() * sampled,
+            _ => item.category == xiox_project::Category::Copies,
+        }
+    }
+
+    /// The share asked for, whatever the settings file holds.
+    fn copy_share(&self) -> u32 {
+        self.settings.copy_share.clamp(LEAST_COPY_SHARE, 100)
+    }
+
+    /// The copies under their project, largest first; no boxes (look only).
+    fn copy_rows(&self) -> Vec<RowView> {
+        let mut rows = Vec::new();
+        let mut scans: Vec<&xiox_project::ProjectScan> = self.copies().filter(|s| s.items.iter().any(|i| self.copy_item(i))).collect();
+        scans.sort_by_key(|s| path_key(&s.project.root));
+        for scan in scans {
+            let head = format!("{COPIES_ROW}{}", scan.project.root.display());
+            rows.push(RowView {
+                name: scan.project.name.clone(),
+                sub: scan.project.origin.clone(),
+                ..blank_row(head.clone(), RowKind::Header)
+            });
+            for item in scan.items.iter().filter(|i| self.copy_item(i)) {
+                let Some(path) = &item.path else { continue };
+                let state = copy_state(&item.why);
+                let size = item.bytes.map_or_else(|| "—".to_string(), sys::fmt_size);
+                let blocked = item.blocked.first().map(|b| b.reason().to_string());
+                let mut detail = vec![
+                    ("item".to_string(), folder_name(path)),
+                    ("folder".to_string(), path.display().to_string()),
+                    ("project".to_string(), scan.project.root.display().to_string()),
+                    ("state".to_string(), state.clone()),
+                    ("size".to_string(), size.clone()),
+                    ("level".to_string(), copy_level_word(item).to_string()),
+                ];
+                if let xiox_project::Why::SameContent { sampled, found } = item.why {
+                    detail.push(("compared".into(), format!("{found} of {sampled} files are in the project's history")));
+                }
+                if let Some(why) = &blocked {
+                    detail.push(("why".into(), why.clone()));
+                }
+                rows.push(RowView {
+                    name: folder_name(path),
+                    sub: Some(path.display().to_string()),
+                    cells: vec![state],
+                    level: Some(project_level_view(item.level)),
+                    bytes: item.bytes,
+                    muted: blocked.is_some(),
+                    enabled: blocked.is_none(),
+                    why: blocked,
+                    detail,
+                    parent: Some(head.clone()),
+                    ..blank_row(format!("c:{}", item.key), RowKind::Item)
+                });
+            }
+        }
+        rows
     }
 
     /// The worktrees under their main repository; those made by hand last, under their own heading, with no box.
@@ -393,10 +535,23 @@ impl DevState {
             }),
             View::Scanned if no_rows => {
                 let failed = self.scan.as_ref().is_some_and(|s| analysis_failed(s));
-                Some(EmptyView { title: self.section.name().into(), text: empty_text(self.section, failed).into() })
+                // «None found» is said only of a search that looked everywhere.
+                let cut_short = self.section == Section::Copies && self.relations.as_ref().is_some_and(|r| !r.complete);
+                let text = if cut_short { COPIES_CUT_SHORT } else { empty_text(self.section, failed) };
+                Some(EmptyView { title: self.section.name().into(), text: text.into() })
             }
             _ => None,
         }
+    }
+
+    /// The warnings of the analysis on screen and of the search for copies, for the sidebar. The failure of the
+    /// analysis itself is not here: it stays over the list.
+    fn warnings_view(&self) -> Vec<String> {
+        let Some(scan) = self.scan.as_ref().filter(|_| self.view == View::Scanned) else { return Vec::new() };
+        let mut warnings = scan.warnings.clone();
+        warnings.extend(self.relations.iter().flat_map(|r| r.warnings.iter().cloned()));
+        warnings.retain(|w| w.as_str() != ANALYSIS_FAILED);
+        warnings
     }
 
     fn notices_view(&self) -> Vec<NoticeView> {
@@ -408,20 +563,9 @@ impl DevState {
                 if let Some(n) = &self.notice {
                     v.push(warn(n.clone(), Vec::new()));
                 }
-                let ordered = ordered_warnings(&scan.warnings);
-                for w in ordered.iter().take(2) {
-                    let text = if w.as_str() == ANALYSIS_FAILED {
-                        format!("{w} The projects and worktrees were not analyzed: press “Analyze” to try again.")
-                    } else {
-                        w.to_string()
-                    };
-                    v.push(warn(text, Vec::new()));
-                }
-                // Past two, the rest hide behind the second one.
-                if ordered.len() > 2 {
-                    if let Some(last) = v.last_mut() {
-                        last.more = ordered[2..].iter().map(|w| w.to_string()).collect();
-                    }
+                // Over the list: what answers an action, and an analysis that failed. The rest is in the sidebar.
+                if analysis_failed(scan) {
+                    v.push(warn(format!("{ANALYSIS_FAILED} The projects and worktrees were not analyzed: press “Analyze” to try again."), Vec::new()));
                 }
             }
             (View::Cleaned, _, Some(c)) if !self.busy() => {
@@ -461,13 +605,16 @@ impl DevState {
                 primary: false,
             });
         }
-        v.push(ActionView {
-            id: "clean".into(),
-            label: clean_button(self.section, selected),
-            key: Some("Enter".into()),
-            enabled: self.can_clean(),
-            primary: true,
-        });
+        // Copies are looked at only: no clean button there.
+        if self.section != Section::Copies {
+            v.push(ActionView {
+                id: "clean".into(),
+                label: clean_button(self.section, selected),
+                key: Some("Enter".into()),
+                enabled: self.can_clean(),
+                primary: true,
+            });
+        }
         v
     }
 
@@ -544,7 +691,8 @@ impl DevState {
     }
 
     fn footer(&self, selected: usize, bytes: u64) -> Option<String> {
-        self.scan.as_ref().filter(|_| self.view == View::Scanned).map(|_| {
+        // Nothing can be ticked in Copies: no «Selected» line there.
+        self.scan.as_ref().filter(|_| self.view == View::Scanned && self.section != Section::Copies).map(|_| {
             format!("Selected in {}: {} · {}", self.section.name(), sys::fmt_size(bytes), selection_text(self.section, selected))
         })
     }
@@ -565,6 +713,12 @@ fn columns(s: Section) -> Vec<ColumnView> {
             col("State", ColumnKind::Cell),
             col("Size", ColumnKind::Size),
         ],
+        Section::Copies => vec![
+            col("Copy", ColumnKind::Name),
+            col("State", ColumnKind::Cell),
+            col("Level", ColumnKind::Level),
+            col("Size", ColumnKind::Size),
+        ],
         Section::Sessions => vec![
             col("Title", ColumnKind::Name),
             col("Harness", ColumnKind::Cell),
@@ -582,6 +736,38 @@ fn level_view(l: Level) -> LevelView {
         Level::Caution => LevelView::Caution,
     }
 }
+
+fn project_level_view(l: xiox_project::Level) -> LevelView {
+    match l {
+        xiox_project::Level::Recommended => LevelView::Recommended,
+        xiox_project::Level::Optional => LevelView::Optional,
+        xiox_project::Level::Caution => LevelView::Caution,
+        xiox_project::Level::Danger => LevelView::Danger,
+    }
+}
+
+/// The `State` column of a copy.
+fn copy_state(why: &xiox_project::Why) -> String {
+    match why {
+        xiox_project::Why::SameContent { sampled, found } => format!("{}% the same files", found * 100 / (*sampled).max(1)),
+        xiox_project::Why::SameRepository { has_own_work: Some(false), .. } => "no own work".into(),
+        xiox_project::Why::SameRepository { has_own_work: Some(true), .. } => "has own work".into(),
+        xiox_project::Why::SameRepository { has_own_work: None, .. } => "not checked".into(),
+        _ => String::new(),
+    }
+}
+
+fn copy_level_word(item: &xiox_project::Item) -> &'static str {
+    match item.level {
+        xiox_project::Level::Recommended => "Recommended",
+        xiox_project::Level::Optional => "Optional",
+        xiox_project::Level::Caution => "Caution",
+        xiox_project::Level::Danger => "Danger",
+    }
+}
+
+/// The id of the sub-heading of a project in `Copies`: `h:copies:<project root>`.
+pub(super) const COPIES_ROW: &str = "h:copies:";
 
 /// The id of the sub-heading of a project in the archived sessions: `h:project:<folder>` (`none`: no project).
 pub(super) const PROJECT_ROW: &str = "h:project:";
@@ -625,11 +811,35 @@ impl Folder {
     }
 }
 
+/// For each project, the project its folder is inside, the nearest one: an ancestor of its root that is another project's
+/// root (compared with `path_key`, never as a prefix of the text: `app-old` is not inside `app`). A drive's root is never
+/// one: a project there does not hold the whole drive.
+fn nearest_parents(projects: &[ProjectReport]) -> Vec<Option<usize>> {
+    let roots: HashMap<String, usize> =
+        projects.iter().enumerate().filter(|(_, r)| r.root.parent().is_some()).map(|(i, r)| (path_key(&r.root), i)).collect();
+    projects.iter().map(|r| r.root.ancestors().skip(1).find_map(|a| roots.get(&path_key(a)).copied())).collect()
+}
+
+/// What a project and every project inside it free (each counted once: a project has one parent).
+fn freed_with_inside(projects: &[ProjectReport], inside: &[Vec<usize>], i: usize) -> u64 {
+    projects[i].reclaimable_bytes + inside[i].iter().map(|&k| freed_with_inside(projects, inside, k)).sum::<u64>()
+}
+
+/// `root` as the path below `up`, an ancestor of it in any spelling (`admin-ui`, `tools\ext`); the whole path if it is not.
+fn path_below(root: &Path, up: &Path) -> String {
+    let key = path_key(up);
+    root.ancestors()
+        .find(|a| path_key(a) == key)
+        .and_then(|a| root.strip_prefix(a).ok())
+        .map_or_else(|| root.display().to_string(), |below| below.display().to_string())
+}
+
 /// The projects as a tree of the folders they sit in, the folders in the order of their first project: the projects with
-/// no folder above them, and the top folders, compacted ([`Folder::compact`]).
-fn folder_tree(projects: &[ProjectReport]) -> (Vec<usize>, Vec<Folder>) {
+/// no folder above them, and the top folders, compacted ([`Folder::compact`]). A project inside another one (`parents`)
+/// is not in it: it sits under that project.
+fn folder_tree(projects: &[ProjectReport], parents: &[Option<usize>]) -> (Vec<usize>, Vec<Folder>) {
     let mut top = Folder::default();
-    for (i, r) in projects.iter().enumerate() {
+    for (i, r) in projects.iter().enumerate().filter(|(i, _)| parents[*i].is_none()) {
         let mut at = &mut top;
         let mut path = PathBuf::new();
         for part in r.root.parent().into_iter().flat_map(Path::components) {

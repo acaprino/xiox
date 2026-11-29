@@ -687,6 +687,9 @@ fn settings_walking(roots: Vec<PathBuf>) -> Settings {
         inactive_days: 14,
         remove_mode: RemoveMode::Recycle,
         all_drives: false,
+        layout: ProjectLayout::Tree,
+        copy_share: xiox_model::DEFAULT_COPY_SHARE,
+        only_root: None,
     }
 }
 
@@ -948,6 +951,27 @@ fn the_old_settings_file_is_read_until_pref_json_has_its_section() {
     assert_eq!(load_settings_from(&store, &legacy).inactive_days, 7, "the old file no longer matters");
 }
 
+/// Files written before the layout existed have no such field: they read, and the layout is the tree.
+#[test]
+fn settings_without_a_layout_read_as_the_tree_and_a_layout_round_trips() {
+    let tmp = tempfile::tempdir().unwrap();
+    let store = prefs::Store::at(tmp.path().join("pref.json"));
+    let legacy = tmp.path().join("settings.json");
+    let mut old = serde_json::to_value(settings_walking(vec![])).unwrap();
+    old["inactiveDays"] = 45.into();
+    old.as_object_mut().unwrap().remove("layout").expect("Settings writes its layout");
+    std::fs::write(&legacy, old.to_string()).unwrap();
+    let back = load_settings_from(&store, &legacy);
+    assert_eq!((back.inactive_days, back.layout), (45, ProjectLayout::Tree), "the old settings.json");
+    store.write(prefs::DEVELOPERS, &old).unwrap();
+    let back = load_settings_from(&store, &legacy);
+    assert_eq!((back.inactive_days, back.layout), (45, ProjectLayout::Tree), "a pref.json section without the field");
+    let mut flat = settings_walking(vec![]);
+    flat.layout = ProjectLayout::Flat;
+    store.write(prefs::DEVELOPERS, &flat).unwrap();
+    assert_eq!(load_settings_from(&store, &legacy).layout, ProjectLayout::Flat);
+}
+
 /// A Developers section written before a field existed keeps its other values: the missing field takes its default,
 /// and the old settings.json is not read.
 #[test]
@@ -966,6 +990,7 @@ fn a_developers_section_without_a_new_field_keeps_the_others() {
     assert_eq!(back.inactive_days, 12, "the saved value, not the old file's");
     assert_eq!(back.roots, vec![PathBuf::from(r"D:\Work")]);
     assert_eq!(back.all_drives, default_settings().all_drives, "the missing field takes its default");
+    assert_eq!(back.copy_share, 80);
     store.write(prefs::DEVELOPERS, &serde_json::json!({ "inactiveDays": "not a number" })).unwrap();
     assert_eq!(load_settings_from(&store, &legacy).inactive_days, default_settings().inactive_days, "unreadable: the defaults, never the old file");
 }
@@ -1092,4 +1117,25 @@ fn a_panicking_listing_becomes_a_warning_and_no_sessions() {
 
     let fine = guarded_listing(Agent::Pi, Loaded::default);
     assert!(fine.items.is_empty() && fine.warnings.is_empty());
+}
+
+/// The repositories of the disk index: the folders that hold a `.git` folder, each once, in path order.
+#[test]
+fn repo_roots_come_from_the_git_folders_of_the_index() {
+    struct Gits(Vec<PathBuf>);
+    impl DirIndex for Gits {
+        fn backend_name(&self) -> &'static str {
+            "fake"
+        }
+        fn size_of(&self, _dir: &Path) -> Option<SizeInfo> {
+            None
+        }
+        fn find_dirs_named(&self, names: &[&str], _roots: &[PathBuf]) -> Vec<IndexedDir> {
+            assert_eq!(names, [".git"]);
+            self.0.iter().map(|p| IndexedDir { path: p.clone(), size: SizeInfo::default() }).collect()
+        }
+    }
+    let index = Gits(vec![PathBuf::from(r"D:\b\.git"), PathBuf::from(r"D:\a\x\.git"), PathBuf::from(r"d:\B\.git")]);
+    let roots = repo_roots_from(&index, &[PathBuf::from(r"D:\")]);
+    assert_eq!(roots, vec![PathBuf::from(r"D:\a\x"), PathBuf::from(r"D:\b")]);
 }

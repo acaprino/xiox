@@ -17,6 +17,11 @@ pub const APP_DIR: &str = "Xiox";
 
 pub const DEFAULT_INACTIVE_DAYS: u32 = 14;
 
+/// The share (per cent) of a folder's files that makes it a copy of a project: the default, and the least that can be
+/// asked for.
+pub const DEFAULT_COPY_SHARE: u32 = 80;
+pub const LEAST_COPY_SHARE: u32 = 30;
+
 // ───────────────────────────── errors / helpers ─────────────────────────────
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -599,6 +604,62 @@ impl CleanReport {
 
 // ───────────────────────────── app-level (UI) types ─────────────────────────
 
+/// The tray program's switches (`pref.json`, section `sentinel`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SentinelSettings {
+    /// Closing the window leaves the tray icon.
+    pub in_tray: bool,
+    /// The tray icon appears at sign-in.
+    pub start_with_windows: bool,
+    /// The tray program watches the disks and the projects in use, and tells when they grow.
+    pub watch: bool,
+}
+
+impl Default for SentinelSettings {
+    fn default() -> Self {
+        Self { in_tray: true, start_with_windows: false, watch: false }
+    }
+}
+
+/// Automatic cleaning by the tray program (`pref.json`, section `autoclean`): off, and with nothing chosen, until the
+/// person says otherwise.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AutoClean {
+    pub enabled: bool,
+    pub every_days: u32,
+    /// The chosen entries' keys (`xiox_core::autoclean`).
+    pub entries: Vec<String>,
+}
+
+impl Default for AutoClean {
+    fn default() -> Self {
+        Self { enabled: false, every_days: 7, entries: Vec::new() }
+    }
+}
+
+/// One notice of the tray program: shown by it and, as plain text, by the window.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Alert {
+    pub at_ms: i64,
+    pub title: String,
+    pub text: String,
+}
+
+impl SentinelSettings {
+    /// Whether the sentinel is registered to start at sign-in: never without the tray.
+    pub fn starts_with_windows(self) -> bool {
+        self.in_tray && self.start_with_windows
+    }
+
+    /// Whether the watcher works: never without the tray.
+    pub fn watches(self) -> bool {
+        self.in_tray && self.watch
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
@@ -614,6 +675,28 @@ pub struct Settings {
     /// Look for projects on every fixed drive (MFT for NTFS, walker for the others), not only
     /// in the folders above. Default on; `--only-root` turns it off.
     pub all_drives: bool,
+    /// How the desktop lists the projects. A file written before it existed reads as the tree.
+    #[serde(default)]
+    pub layout: ProjectLayout,
+    /// From this share (per cent) of files in a project's history a folder without git is listed as a copy of it.
+    #[serde(default = "default_copy_share")]
+    pub copy_share: u32,
+    /// `--only-root <folder>`: Developers looks only inside this folder. Never written to the settings file.
+    #[serde(skip)]
+    pub only_root: Option<PathBuf>,
+}
+
+fn default_copy_share() -> u32 {
+    DEFAULT_COPY_SHARE
+}
+
+/// How the desktop lists the projects: in the folders they sit in, or as one list with their full paths.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ProjectLayout {
+    #[default]
+    Tree,
+    Flat,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

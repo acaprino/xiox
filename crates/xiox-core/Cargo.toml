@@ -9,6 +9,8 @@ xiox-cleaner = { path = "../xiox-cleaner" }
 xiox-model = { path = "../xiox-model" }
 xiox-rules = { path = "../xiox-rules" }
 xiox-app = { path = "../xiox-app" }
+xiox-disktree = { path = "../xiox-disktree" }
+xiox-project = { path = "../xiox-project" }
 xiox-mukade = { path = "../xiox-mukade" }
 xiox-sessions = { path = "../xiox-sessions" }
 serde = { version = "1", features = ["derive"] }

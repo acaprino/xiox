@@ -31,7 +31,7 @@ fn run(
     let user = UserDirs::default();
     let env = Env { search_roots: None, history: input(listings, Some(calls), &user), ..env() };
     let mut history = History::start(&project, &opts, &env).unwrap().with_budget(budget);
-    history.read(&project, &mut items, &mut |dirs| crate::search::verify_dirs(&project, &opts, &env, dirs));
+    history.read(&project, &mut items, &mut |dirs| crate::search::verify_dirs(&project, &opts, &env, dirs, None));
     history.attach(&mut items);
     Run { report: history.into_report(), items }
 }
@@ -120,6 +120,7 @@ fn same_id_in_two_stores_is_two_sessions() {
         &Options::default(),
         &Env { search_roots: None, ..env() },
         &[copy.clone()],
+        None,
     );
 
     let run = run(&project, &listings, &calls, BUDGET, found);

@@ -4,8 +4,9 @@
 //! Same rules as the rest of the crate: every call goes through `git()` (timeout, no console
 //! window, literal pathspecs) and a failure is an empty / `None` answer, never a panic.
 
-use crate::{git, git_magic, main_worktree, unquote_c};
+use crate::{TIMEOUT, git, git_magic, in_repo, main_worktree, run_cmd_with, unquote_c};
 use xiox_model::normalize_path;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 /// One entry of `git worktree list --porcelain`.
@@ -188,6 +189,26 @@ pub fn head_kept_elsewhere(worktree: &Path) -> Option<bool> {
     }))
 }
 
+/// How many commits HEAD of `worktree` reaches that no other ref does (the other local branches, every remote branch,
+/// every tag): what only the branch checked out there holds, or, on a detached HEAD, what nothing holds. None when git
+/// cannot answer or there is no HEAD.
+pub fn own_commits(worktree: &Path) -> Option<u32> {
+    git(worktree, &["rev-parse", "--verify", "-q", "HEAD"]).filter(|o| o.ok)?;
+    let current = git(worktree, &["branch", "--show-current"])
+        .filter(|o| o.ok)
+        .map(|o| o.text())
+        .filter(|b| !b.is_empty());
+    // `--exclude` applies to the `--branches` after it, and with `--branches` its pattern is the branch name without
+    // `refs/heads/` (git-rev-list(1)): the branch checked out here does not count as "elsewhere".
+    let exclude = current.map(|b| format!("--exclude={b}"));
+    let mut args = vec!["rev-list", "--count", "HEAD", "--not"];
+    if let Some(e) = &exclude {
+        args.push(e);
+    }
+    args.extend(["--branches", "--remotes", "--tags"]);
+    git(worktree, &args).filter(|o| o.ok)?.text().parse().ok()
+}
+
 /// Untracked files relative to `root`: `ignored = true` -> `git ls-files -z --others --ignored --exclude-standard`,
 /// `false` -> `git ls-files -z --others --exclude-standard`. None when not a repository.
 pub fn untracked_files(root: &Path, ignored: bool) -> Option<Vec<PathBuf>> {
@@ -268,6 +289,20 @@ pub fn work_tips(repo: &Path) -> Option<Vec<String>> {
     tips.sort();
     tips.dedup();
     Some(tips)
+}
+
+/// Which of `ids` (full blob names) are in `repo`'s object database, in whatever commit. Nothing is fetched: a partial
+/// clone (its missing objects are on a server) is not asked, so `None`, as when git cannot answer.
+pub fn blobs_held(repo: &Path, ids: &[String]) -> Option<HashSet<String>> {
+    let partial = git(repo, &["config", "--get-regexp", r"^(remote\..*\.promisor|extensions\.partialclone)$"])?;
+    // 1: no such key.
+    if partial.code != Some(1) {
+        return None;
+    }
+    let mut ask = in_repo(repo, &["cat-file", "--batch-check=%(objectname) %(objecttype)", "--buffer"]);
+    ask.env("GIT_NO_LAZY_FETCH", "1");
+    let out = run_cmd_with(ask, Some((ids.join("\n") + "\n").into_bytes()), TIMEOUT).filter(|o| o.ok)?;
+    Some(out.text().lines().filter_map(|l| l.strip_suffix(" blob")).map(str::to_string).collect())
 }
 
 /// How many tips go on one command line (a Windows command line holds about 32 000 characters).
@@ -352,6 +387,25 @@ mod tests {
     use crate::tests::{Tmp, commit_file, g, init, write};
     use xiox_model::path_key;
     use std::fs;
+
+    #[test]
+    fn blobs_held_are_those_of_any_commit_and_a_partial_clone_is_not_asked() {
+        let t = Tmp::new();
+        let repo = t.sub("repo");
+        init(&repo);
+        commit_file(&repo, "a.txt", "before");
+        let before = g(&repo, &["hash-object", "a.txt"]);
+        commit_file(&repo, "a.txt", "after");
+        let commit = g(&repo, &["rev-parse", "HEAD"]);
+        let unknown = "0123456789abcdef0123456789abcdef01234567".to_string();
+        // Far more than a pipe holds: git answers while it is still being asked.
+        let mut ids = vec![before.clone(), commit, unknown.clone()];
+        ids.extend(std::iter::repeat_n(unknown, 5000));
+        assert_eq!(blobs_held(&repo, &ids), Some(HashSet::from([before.clone()])), "a commit is no blob");
+        assert_eq!(blobs_held(&t.sub("plain"), std::slice::from_ref(&before)), None);
+        g(&repo, &["config", "remote.origin.promisor", "true"]);
+        assert_eq!(blobs_held(&repo, &[before]), None);
+    }
 
     #[test]
     fn main_root_from_subfolder_and_from_linked_worktree() {
@@ -500,6 +554,35 @@ mod tests {
 
         commit_file(&det, "b.txt", "b");
         assert_eq!(head_kept_elsewhere(&det), Some(false));
+    }
+
+    #[test]
+    fn own_commits_counts_what_only_the_worktree_branch_holds() {
+        let t = Tmp::new();
+        let main = t.sub("main");
+        init(&main);
+        commit_file(&main, "a.txt", "a");
+        let wt = t.0.join("wt");
+        g(&main, &["worktree", "add", "-q", "-b", "feature", &wt.to_string_lossy()]);
+        assert_eq!(own_commits(&wt), Some(0), "a new branch at main's commit holds nothing of its own");
+        commit_file(&wt, "b.txt", "b");
+        commit_file(&wt, "c.txt", "c");
+        assert_eq!(own_commits(&wt), Some(2));
+        g(&main, &["branch", "keep", "feature"]);
+        assert_eq!(own_commits(&wt), Some(0), "another local branch now holds them");
+    }
+
+    #[test]
+    fn own_commits_on_a_detached_head_counts_the_new_commit() {
+        let t = Tmp::new();
+        let main = t.sub("main");
+        init(&main);
+        commit_file(&main, "a.txt", "a");
+        let det = t.0.join("det");
+        g(&main, &["worktree", "add", "-q", "--detach", &det.to_string_lossy()]);
+        assert_eq!(own_commits(&det), Some(0));
+        commit_file(&det, "b.txt", "b");
+        assert_eq!(own_commits(&det), Some(1));
     }
 
     #[test]

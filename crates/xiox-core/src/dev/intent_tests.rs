@@ -324,6 +324,129 @@ fn projects_sit_in_a_tree_of_their_folders_whose_boxes_tick_the_free_ones_inside
     assert_eq!(heading(&st.view(false), top).2, Check::Mixed);
 }
 
+/// `report` with another root: its one folder to clean keeps the id `tid(id)`.
+fn rooted(id: &str, root: &str) -> ProjectReport {
+    ProjectReport { root: PathBuf::from(root), ..report(id, ProjectStatus::Inactive, false, 10) }
+}
+
+/// gw holds ui and ext, ui holds deep; app-old only shares a prefix with app.
+fn nested_scan() -> DevScan {
+    DevScan {
+        projects: vec![
+            rooted("gw", r"D:\Projects\gw"),
+            rooted("ui", r"d:\projects\GW\admin-ui"),
+            rooted("ext", r"D:\Projects\gw\tools\ext"),
+            rooted("deep", r"D:\Projects\gw\admin-ui\pkg\deep"),
+            rooted("app", r"D:\Projects\app"),
+            rooted("old", r"D:\Projects\app-old"),
+        ],
+        scanned_at_ms: xiox_app::now_ms(),
+        ..Default::default()
+    }
+}
+
+/// The rows of the list without the folders to clean: (id, parent).
+fn tree_of(v: &SectionView) -> Vec<(&str, Option<&str>)> {
+    v.rows.iter().filter(|r| r.kind != RowKind::Child).map(|r| (r.id.as_str(), r.parent.as_deref())).collect()
+}
+
+#[test]
+fn a_project_inside_another_sits_under_it_and_not_under_a_twin_folder() {
+    let v = with_scan(nested_scan()).view(false);
+    let top = r"h:folder:D:\Projects";
+    assert_eq!(
+        tree_of(&v),
+        [(top, None), ("p:gw", Some(top)), ("p:ui", Some("p:gw")), ("p:deep", Some("p:ui")), ("p:ext", Some("p:gw")), ("p:app", Some(top)), ("p:old", Some(top))]
+    );
+    assert!(!v.rows.iter().any(|r| r.kind == RowKind::Header && r.id != top), "no twin folder heading");
+    assert_eq!(row(&v, "p:ui").name, "admin-ui");
+    assert_eq!(row(&v, "p:ext").name, r"tools\ext");
+    assert_eq!(row(&v, "p:deep").name, r"pkg\deep");
+    assert_eq!(row(&v, "p:gw").bytes, Some(40), "its own and every project inside it, once");
+    assert_eq!(row(&v, "p:ui").bytes, Some(20));
+    assert_eq!(row(&v, "p:app").bytes, Some(10));
+    let with_subs = |id: &str| row(&v, id).detail.iter().any(|(k, _)| k == "with sub-projects");
+    assert!(with_subs("p:gw") && with_subs("p:ui") && !with_subs("p:app") && !with_subs("p:deep"));
+    assert_eq!(row(&v, &format!("a:{}", tid("ui"))).parent.as_deref(), Some("p:ui"));
+}
+
+#[test]
+fn a_parent_box_ticks_only_its_own_folders_and_the_folder_box_ticks_the_sub_projects_too() {
+    let mut st = with_scan(nested_scan());
+    st.toggle("p:gw").unwrap();
+    assert_eq!(st.sel_artifacts, ids(&["gw"]));
+    assert_eq!(row(&st.view(false), "p:gw").check, Check::On, "its box is about its own folders");
+    st.toggle("p:gw").unwrap();
+    st.toggle(r"h:folder:D:\Projects").unwrap();
+    assert_eq!(st.sel_artifacts, ids(&["gw", "ui", "ext", "deep", "app", "old"]));
+    st.select_all(false).unwrap();
+    assert!(st.sel_artifacts.is_empty());
+}
+
+#[test]
+fn a_drive_root_project_is_never_a_parent() {
+    let scan = DevScan { projects: vec![rooted("r", r"D:\"), rooted("a", r"D:\Projects\a")], scanned_at_ms: xiox_app::now_ms(), ..Default::default() };
+    let v = with_scan(scan).view(false);
+    assert_eq!(tree_of(&v), [("p:r", None), (r"h:folder:D:\Projects", None), ("p:a", Some(r"h:folder:D:\Projects"))]);
+    assert_eq!(row(&v, "p:r").bytes, Some(10));
+}
+
+#[test]
+fn flat_lists_every_project_once_with_its_full_path_and_its_own_size() {
+    let mut st = with_scan(nested_scan());
+    st.set_layout(ProjectLayout::Flat).unwrap();
+    let v = st.view(false);
+    assert_eq!(tree_of(&v), [("p:gw", None), ("p:ui", None), ("p:ext", None), ("p:deep", None), ("p:app", None), ("p:old", None)]);
+    assert_eq!(row(&v, "p:ui").name, "ui");
+    assert_eq!(row(&v, "p:ui").sub.as_deref(), Some(r"d:\projects\GW\admin-ui"));
+    assert_eq!(row(&v, "p:gw").bytes, Some(10), "its own size only: nothing is counted twice");
+    assert!(!row(&v, "p:gw").detail.iter().any(|(k, _)| k == "with sub-projects"));
+    assert_eq!(row(&v, &format!("a:{}", tid("ui"))).parent.as_deref(), Some("p:ui"));
+    // The ticks do not depend on the layout.
+    st.toggle("p:ui").unwrap();
+    st.set_layout(ProjectLayout::Tree).unwrap();
+    assert_eq!(st.sel_artifacts, ids(&["ui"]));
+    assert_eq!(row(&st.view(false), "p:ui").parent.as_deref(), Some("p:gw"));
+}
+
+#[test]
+fn flat_keeps_the_path_of_a_project_in_use_and_puts_why_in_its_details() {
+    let mut scan = nested_scan();
+    scan.projects[1].status = ProjectStatus::InUse;
+    let why = locked_why(&scan.projects[1]);
+    let mut st = with_scan(scan);
+    st.set_layout(ProjectLayout::Flat).unwrap();
+    let v = st.view(false);
+    let ui = row(&v, "p:ui");
+    assert!(!ui.enabled && ui.muted, "it still cannot be ticked");
+    assert_eq!(ui.sub.as_deref(), Some(r"d:\projects\GW\admin-ui"));
+    assert_eq!(ui.why, None, "the path stays in sight: the page shows `why` in its place");
+    assert!(ui.detail.iter().any(|(k, text)| k == "why" && *text == why), "why is in the details");
+    // The tree keeps the reason on the row: the folders say where the project is.
+    st.set_layout(ProjectLayout::Tree).unwrap();
+    assert_eq!(row(&st.view(false), "p:ui").why.as_deref(), Some(why.as_str()));
+}
+
+#[test]
+fn the_layout_is_the_first_option_and_follows_the_setting() {
+    let mut st = with_scan(nested_scan());
+    let layout = |st: &DevState| match st.view(false).options.into_iter().next() {
+        Some(OptionView::Choice { id, label, value, choices, enabled: true }) if id == "layout" && label == "Layout" => {
+            (value, choices.into_iter().map(|c| (c.id, c.label)).collect::<Vec<_>>())
+        }
+        other => panic!("the first option is not Layout: {other:?}"),
+    };
+    let choices = vec![("tree".to_string(), "Tree".to_string()), ("flat".to_string(), "Flat".to_string())];
+    assert_eq!(layout(&st), ("tree".to_string(), choices.clone()));
+    st.set_layout(ProjectLayout::Flat).unwrap();
+    assert_eq!(layout(&st), ("flat".to_string(), choices));
+    // Like the other settings: not while a confirmation is open.
+    st.toggle("p:gw").unwrap();
+    st.open_confirm_with(xiox_app::now_ms(), |_| vec![]);
+    assert_eq!(err(st.set_layout(ProjectLayout::Tree)), DIALOG_OPEN);
+    assert_eq!(st.settings.layout, ProjectLayout::Flat);
+}
+
 #[test]
 fn a_worktree_that_cannot_be_removed_cannot_be_ticked() {
     let mut dirty = report("d", ProjectStatus::Inactive, true, 40);
@@ -349,7 +472,8 @@ fn select_all_and_category_need_an_analysis_and_act_on_the_visible_list() {
     let mut st = state();
     assert_eq!(err(st.select_all(true)), NO_ANALYSIS);
     assert_eq!(err(st.toggle("p:a")), NO_ANALYSIS);
-    assert_eq!(err(st.select_category(DevCategory::Sessions)), NO_ANALYSIS);
+    st.select_category(DevCategory::Sessions).unwrap();
+    assert_eq!(st.section, Section::Projects, "ignored before an analysis: no error, no change");
 
     let mut st = scanned();
     st.select_all(false).unwrap();
@@ -396,6 +520,7 @@ fn nothing_changes_while_busy_or_with_the_dialog_open() {
         ("toggle", st.toggle("p:a")),
         ("select_all", st.select_all(true)),
         ("set_inactive_days", st.set_inactive_days(10)),
+        ("set_copy_share", st.set_copy_share(50)),
         ("set_remove_mode", st.set_remove_mode(RemoveMode::Permanent)),
         ("set_scan_roots", st.set_scan_roots(!scan_roots)),
         ("select_root", st.select_root(Some(0))),
@@ -424,6 +549,7 @@ fn nothing_changes_while_busy_or_with_the_dialog_open() {
         ("toggle", st.toggle("p:a")),
         ("select_all", st.select_all(true)),
         ("set_inactive_days", st.set_inactive_days(10)),
+        ("set_copy_share", st.set_copy_share(50)),
         ("set_remove_mode", st.set_remove_mode(RemoveMode::Permanent)),
         ("set_scan_roots", st.set_scan_roots(!scan_roots)),
         ("select_root", st.select_root(Some(0))),
@@ -460,6 +586,11 @@ fn settings_intents_clamp_dedupe_and_stay_in_memory_with_only_root() {
     assert_eq!(st.settings.inactive_days, 365);
     st.set_inactive_days(45).unwrap();
     assert_eq!(st.settings.inactive_days, 45);
+    assert_eq!(st.settings.copy_share, 80, "the default");
+    st.set_copy_share(0).unwrap();
+    assert_eq!(st.settings.copy_share, 30);
+    st.set_copy_share(999).unwrap();
+    assert_eq!(st.settings.copy_share, 100);
     st.set_remove_mode(RemoveMode::Permanent).unwrap();
     assert_eq!(st.settings.remove_mode, RemoveMode::Permanent);
     st.set_scan_roots(false).unwrap();
@@ -699,7 +830,7 @@ fn dev_view_lists_sections_rows_and_the_clean_button() {
     assert!(v.status.text.ends_with("folders measured one by one"), "{}", v.status.text);
     assert!(v.job.is_none());
 
-    // The three lists, the open one marked, the picks and totals of each.
+    // The four lists, the open one marked, the picks and totals of each (nothing found by the search for copies here).
     let nav: Vec<(&str, bool, Option<&str>, Option<u64>)> =
         v.nav.iter().map(|n| (n.id.as_str(), n.active, n.note.as_deref(), n.bytes)).collect();
     assert_eq!(
@@ -707,6 +838,7 @@ fn dev_view_lists_sections_rows_and_the_clean_button() {
         vec![
             ("projects", true, Some("1 folder selected"), Some(150)),
             ("worktrees", false, None, Some(30)),
+            ("copies", false, None, Some(0)),
             ("sessions", false, None, Some(4)),
         ]
     );
@@ -791,7 +923,7 @@ fn dev_view_without_a_scan_and_while_scanning() {
     assert_eq!(e.text, "Press “Analyze”: the projects come from the Claude Code, Codex, OpenCode and Pi sessions.");
     assert!(action(&v, "analyze").enabled && !action(&v, "clean").enabled);
     assert_eq!(action(&v, "clean").label, clean_button(Section::Projects, 0));
-    assert_eq!(v.options.len(), 5, "days, deletion, the Recycle Bin note, scan roots, folders: no error text");
+    assert_eq!(v.options.len(), 7, "layout, days, share of the copies, deletion, the Recycle Bin note, scan roots, folders: no error text");
 
     // A failure to start leaves the reason on screen.
     st.error = Some("The job was interrupted by an internal error.".into());
@@ -946,18 +1078,18 @@ fn dev_view_report_notes_for_an_empty_or_interrupted_cleanup() {
 }
 
 #[test]
-fn dev_view_notices_order_the_warnings_and_keep_the_failure_first() {
+fn warnings_go_to_the_sidebar_and_only_the_failure_and_answers_stay_over_the_list() {
     let mut scan = three_sections();
     scan.warnings = vec!["uno".into(), xiox_app::ANALYSIS_FAILED.to_string(), "tre".into(), "quattro".into()];
     let mut st = with_scan(scan);
     st.notice = Some("un avviso".into());
+    st.relations = Some(std::sync::Arc::new(Relations { warnings: vec!["copie".into()], complete: true, ..Default::default() }));
     let v = st.view(false);
-    assert_eq!(v.notices.len(), 3);
+    assert_eq!(v.warnings, ["uno", "tre", "quattro", "copie"], "every warning of the analysis and of the search, in order");
+    assert_eq!(v.notices.len(), 2);
     assert_eq!((v.notices[0].tone, v.notices[0].text.as_str()), (Tone::Warn, "un avviso"));
     let failed = format!("{} The projects and worktrees were not analyzed: press “Analyze” to try again.", xiox_app::ANALYSIS_FAILED);
-    assert_eq!((v.notices[1].tone, v.notices[1].text.as_str(), v.notices[1].more.len()), (Tone::Warn, failed.as_str(), 0));
-    assert_eq!((v.notices[2].tone, v.notices[2].text.as_str()), (Tone::Warn, "uno"));
-    assert_eq!(v.notices[2].more, vec!["tre".to_string(), "quattro".to_string()], "past two, the rest hide in `more`");
+    assert_eq!((v.notices[1].tone, v.notices[1].text.as_str()), (Tone::Warn, failed.as_str()));
     // A failed analysis explains an empty list.
     let mut st = with_scan(DevScan { warnings: vec![xiox_app::ANALYSIS_FAILED.to_string()], scanned_at_ms: xiox_app::now_ms(), ..Default::default() });
     let v = st.view(false);
@@ -1066,6 +1198,7 @@ fn shape(st: &DevState) -> &'static str {
         (View::Scanned, Section::Projects) => "projects",
         (View::Scanned, Section::Worktrees) => "worktrees",
         (View::Scanned, Section::Sessions) => "sessions",
+        (View::Scanned, Section::Copies) => "copies",
     }
 }
 
@@ -1123,7 +1256,9 @@ fn apply(st: &mut DevState, intent: DevIntent) -> Result<(), String> {
         DevIntent::Toggle { row } => st.toggle(&row),
         DevIntent::SelectAll { on } => st.select_all(on),
         DevIntent::SetInactiveDays { days } => st.set_inactive_days(days),
+        DevIntent::SetCopyShare { percent } => st.set_copy_share(percent),
         DevIntent::SetRemoveMode { mode } => st.set_remove_mode(mode.into()),
+        DevIntent::SetLayout { layout } => st.set_layout(layout),
         DevIntent::SetScanRoots { on } => st.set_scan_roots(on),
         DevIntent::SelectRoot { index } => st.select_root(index),
         DevIntent::RemoveRoot => st.remove_root(),
@@ -1240,4 +1375,136 @@ fn replays_the_developers_steps_of_the_shared_script() {
     }
     assert!(compared >= 20, "most of the script's intents were compared: {compared}");
     assert_eq!((landed, finished, cancelled), (2, 1, 1), "scans landed, cleanups finished, cleanups cancelled");
+}
+
+// ───────────────────────────── Copies (look only) ─────────────────────────────
+
+fn copy_listed(path: &str, why: xiox_project::Why, level: xiox_project::Level, blocked: Vec<xiox_project::Block>, bytes: u64) -> xiox_project::Item {
+    let p = PathBuf::from(path);
+    xiox_project::Item {
+        key: xiox_model::path_key(&p),
+        category: if matches!(why, xiox_project::Why::SameRepository { .. }) { xiox_project::Category::Copies } else { xiox_project::Category::Named },
+        path: Some(p),
+        bytes: Some(bytes),
+        level,
+        risks: Vec::new(),
+        identity: None,
+        blocked,
+        why,
+        target: xiox_project::Target::Dir { kind: xiox_model::ArtifactKind::ProjectFolder },
+        provenance: None,
+    }
+}
+
+fn same(own: Option<bool>) -> xiox_project::Why {
+    xiox_project::Why::SameRepository { shared_root_commit: true, same_origin: true, has_own_work: own }
+}
+
+/// An analysis done, with the search for copies finding four folders under one project, and one that only has its name.
+fn with_copies() -> DevState {
+    let mut st = with_scan(DevScan { scanned_at_ms: xiox_app::now_ms(), ..Default::default() });
+    let root = PathBuf::from(r"D:\Projects\supads");
+    let items = vec![
+        copy_listed(r"D:\x\supads-copy", same(Some(false)), xiox_project::Level::Caution, vec![], 40),
+        copy_listed(r"D:\x\supads-fork", same(Some(true)), xiox_project::Level::Caution, vec![xiox_project::Block::UnsavedWork], 30),
+        copy_listed(r"D:\x\supads-odd", same(None), xiox_project::Level::Caution, vec![xiox_project::Block::UnsavedWorkUnknown], 20),
+        copy_listed(
+            r"D:\Projects\supads-work",
+            xiox_project::Why::SameContent { sampled: 128, found: 125 },
+            xiox_project::Level::Danger,
+            vec![],
+            10,
+        ),
+        copy_listed(r"D:\Projects\supads-ads", xiox_project::Why::NameOnly, xiox_project::Level::Danger, vec![], 1000),
+    ];
+    let scan = xiox_project::ProjectScan {
+        schema: xiox_project::SCHEMA,
+        project: xiox_project::Project { name: "supads".into(), root, is_repo: true, origin: Some("github.com/a/supads".into()), worktrees: Vec::new() },
+        items,
+        branches: Vec::new(),
+        notes: Vec::new(),
+        history: None,
+        search: xiox_project::SearchMode::ParentOnly,
+        scanned_at_ms: 0,
+        elapsed_ms: 0,
+    };
+    st.relations = Some(std::sync::Arc::new(Relations { scans: vec![scan], complete: true, ..Default::default() }));
+    st.select_category(DevCategory::Copies).unwrap();
+    st
+}
+
+#[test]
+fn copies_are_listed_under_their_project_without_boxes() {
+    let v = with_copies().view(false);
+    assert_eq!(v.title, "Copies");
+    assert_eq!(v.columns.iter().map(|c| c.title.as_str()).collect::<Vec<_>>(), ["Copy", "State", "Level", "Size"]);
+    let head = &v.rows[0];
+    assert_eq!((head.kind, head.name.as_str(), head.sub.as_deref()), (RowKind::Header, "supads", Some("github.com/a/supads")));
+    assert_eq!(head.check, Check::None);
+    let rows: Vec<(&str, &str, bool)> = v.rows[1..].iter().map(|r| (r.name.as_str(), r.cells[0].as_str(), r.enabled)).collect();
+    assert_eq!(
+        rows,
+        [("supads-copy", "no own work", true), ("supads-fork", "has own work", false), ("supads-odd", "not checked", false), ("supads-work", "97% the same files", true)]
+    );
+    assert!(v.rows.iter().all(|r| r.check == Check::None), "nothing can be ticked");
+    assert_eq!(v.rows[1].sub.as_deref(), Some(r"D:\x\supads-copy"));
+    assert_eq!(v.rows[2].why.as_deref(), Some("has commits or changes the project does not have"));
+    assert_eq!(v.rows[4].level, Some(LevelView::Danger));
+    assert!(!v.bulk);
+    assert!(!v.actions.iter().any(|a| a.id == "clean"), "no clean button");
+    assert_eq!(v.footer, None);
+}
+
+#[test]
+fn the_share_asked_for_changes_the_list_at_once() {
+    let mut st = with_copies();
+    let names = |st: &DevState| st.view(false).rows[1..].iter().map(|r| r.name.clone()).collect::<Vec<_>>();
+    assert!(st.view(false).options.iter().any(|o| matches!(o, OptionView::Number { id, value: 80, min: 30, max: 100, enabled: true, .. } if id == "copyShare")));
+    let detail = st.view(false).rows[4].detail.clone();
+    assert!(detail.contains(&("compared".to_string(), "125 of 128 files are in the project's history".to_string())), "{detail:?}");
+    st.settings.copy_share = 98;
+    assert_eq!(names(&st), ["supads-copy", "supads-fork", "supads-odd"], "97.6 % is under 98 %");
+    assert_eq!(st.view(false).nav[2].bytes, Some(90));
+    st.settings.copy_share = 0;
+    assert_eq!(names(&st), ["supads-copy", "supads-fork", "supads-odd", "supads-work"], "a name alone is never a copy");
+}
+
+#[test]
+fn copies_cannot_be_ticked_or_cleaned_yet() {
+    let mut st = with_copies();
+    let row = st.view(false).rows[1].id.clone();
+    assert_eq!(err(st.toggle(&row)), COPIES_LOOK_ONLY);
+    assert_eq!(err(st.toggle(r"h:copies:D:\Projects\supads")), COPIES_LOOK_ONLY);
+    assert_eq!(err(st.select_all(true)), COPIES_LOOK_ONLY);
+    st.open_confirm_with(xiox_app::now_ms(), |_| vec![]);
+    assert!(st.confirm.is_none());
+}
+
+#[test]
+fn the_copies_nav_item_sums_its_items() {
+    let v = with_copies().view(false);
+    let ids: Vec<&str> = v.nav.iter().map(|n| n.id.as_str()).collect();
+    assert_eq!(ids, ["projects", "worktrees", "copies", "sessions"]);
+    assert_eq!(v.nav[2].bytes, Some(100));
+    assert!(v.nav[2].active);
+}
+
+#[test]
+fn the_status_says_how_long_the_search_for_copies_took() {
+    let mut st = with_copies();
+    std::sync::Arc::make_mut(st.relations.as_mut().unwrap()).elapsed_ms = 12_400;
+    assert!(st.view(false).status.text.ends_with(" · copies searched in 12 s"), "{}", st.view(false).status.text);
+    st.select_category(DevCategory::Projects).unwrap();
+    assert!(st.view(false).status.text.ends_with(" · copies searched in 12 s"), "{}", st.view(false).status.text);
+}
+
+#[test]
+fn an_empty_copies_of_a_cut_search_does_not_say_none_were_found() {
+    let mut st = with_copies();
+    st.relations = Some(std::sync::Arc::new(Relations { complete: false, projects: 135, looked: 0, ..Default::default() }));
+    let v = st.view(false);
+    assert_eq!(v.empty.as_ref().unwrap().text, COPIES_CUT_SHORT);
+    assert!(v.status.text.ends_with("(0 of 135 projects)"), "{}", v.status.text);
+    st.relations = Some(std::sync::Arc::new(Relations { complete: true, ..Default::default() }));
+    assert_eq!(st.view(false).empty.as_ref().unwrap().text, empty_text(Section::Copies, false));
 }

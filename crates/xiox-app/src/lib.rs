@@ -14,7 +14,7 @@
 pub use xiox_cleaner::{Cancel, Tick};
 use xiox_model::{
     APP_DIR, Agent, AnalysisResult, CleanPlan, CleanReport, CleanResult, DEFAULT_INACTIVE_DAYS, DirIndex, EngineConfig, ItemOutcome,
-    Level, Loaded, PlanAction, PlanItem, ProjectCandidate, ProjectReport, ProjectScanner, RemoveMode, ScanOptions,
+    Level, Loaded, PlanAction, PlanItem, ProjectCandidate, ProjectLayout, ProjectReport, ProjectScanner, RemoveMode, ScanOptions,
     Selection, SessionRecord, SessionSource, Settings, normalize_path, path_key,
 };
 use xiox_mukade::{ArchivedSession, Descriptor, MukadeSessions};
@@ -88,6 +88,9 @@ fn default_settings_for(home: Option<&Path>) -> Settings {
         inactive_days: DEFAULT_INACTIVE_DAYS,
         remove_mode: RemoveMode::Recycle,
         all_drives: true,
+        layout: ProjectLayout::Tree,
+        copy_share: xiox_model::DEFAULT_COPY_SHARE,
+        only_root: None,
     }
 }
 
@@ -154,6 +157,12 @@ pub struct DevScan {
     pub elapsed_ms: u64,
     /// When the scan started ([`now_ms`]); 0 = unknown, as old as it gets.
     pub scanned_at_ms: i64,
+    /// The sessions the scan read, for what runs after it (the worktrees and copies of its projects).
+    pub sessions: Vec<Preloaded>,
+    /// The session listing failed: live sessions may be missed.
+    pub sessions_failed: bool,
+    /// The repositories the disk index saw (the folders that hold a `.git` folder); empty without the index.
+    pub repo_roots: Vec<PathBuf>,
 }
 
 /// How long an analysis may be used to clean projects and worktrees.
@@ -171,6 +180,7 @@ impl DevScan {
 }
 
 /// One agent's sessions, read once per scan: they choose the project roots AND feed the engine.
+#[derive(Clone, Debug)]
 pub struct Preloaded {
     pub agent: Agent,
     pub loaded: Loaded<SessionRecord>,
@@ -427,6 +437,8 @@ pub fn run_scan(settings: &Settings, admin: bool, step: &dyn Fn(&str, f32)) -> D
 
     step("Reading sessions…", 0.05);
     let (sessions, mut warnings) = load_sessions(cache.clone());
+    // A listing that returned nothing and complained, or a complaint of the loader itself.
+    let sessions_failed = !warnings.is_empty() || sessions.iter().any(|p| p.loaded.items.is_empty() && !p.loaded.warnings.is_empty());
     let home = home_dir();
     let fixed = if settings.all_drives { xiox_disktree::fixed_drives() } else { Vec::new() };
     // The roots without the drives: on an NTFS drive whose MFT cannot be read, they are what
@@ -495,6 +507,7 @@ pub fn run_scan(settings: &Settings, admin: bool, step: &dyn Fn(&str, f32)) -> D
             },
         )
     });
+    let repo_roots = index.as_ref().map_or_else(Vec::new, |ix| repo_roots_from(ix, &index_roots));
     drop(index);
     warnings.extend(analysis.warnings);
     let (projects, worktrees, other_worktrees) = split_reports(analysis.reports);
@@ -512,7 +525,24 @@ pub fn run_scan(settings: &Settings, admin: bool, step: &dyn Fn(&str, f32)) -> D
         backend,
         elapsed_ms: started.elapsed().as_millis() as u64,
         scanned_at_ms,
+        sessions,
+        sessions_failed,
+        repo_roots,
     }
+}
+
+/// The folders that hold a `.git` folder the disk index knows under `roots`: the repositories the scan saw. In
+/// `path_key` order, without doubles.
+pub fn repo_roots_from(index: &dyn DirIndex, roots: &[PathBuf]) -> Vec<PathBuf> {
+    let mut seen = HashSet::new();
+    let mut out: Vec<PathBuf> = index
+        .find_dirs_named(&[".git"], roots)
+        .into_iter()
+        .filter_map(|d| d.path.parent().map(normalize_path))
+        .filter(|p| seen.insert(path_key(p)))
+        .collect();
+    out.sort_by_key(|p| path_key(p));
+    out
 }
 
 // ─────────────────────────────── plan / clean ───────────────────────────────
@@ -872,6 +902,7 @@ pub fn delete_archived(
 }
 
 pub mod prefs;
+pub mod tray;
 
 #[cfg(test)]
 mod tests;

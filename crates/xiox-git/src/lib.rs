@@ -9,7 +9,7 @@ mod project;
 pub use project::*;
 
 use xiox_model::{GitProbe, GitState, normalize_path, path_key};
-use std::io::Read;
+use std::io::{Read, Write};
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -18,7 +18,7 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-const TIMEOUT: Duration = Duration::from_secs(15);
+pub(crate) const TIMEOUT: Duration = Duration::from_secs(15);
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
@@ -227,6 +227,11 @@ fn in_repo(root: &Path, args: &[&str]) -> Command {
     c
 }
 
+/// The author date of the last commit on `HEAD`, in milliseconds; `None` without one.
+pub fn last_commit_ms(root: &Path) -> Option<i64> {
+    git(root, &["log", "-1", "--format=%at"]).filter(|o| o.ok).and_then(|o| o.text().parse::<i64>().ok()).and_then(|s| s.checked_mul(1000))
+}
+
 pub(crate) fn git(root: &Path, args: &[&str]) -> Option<Out> {
     run_cmd(in_repo(root, args), TIMEOUT)
 }
@@ -241,9 +246,21 @@ pub(crate) fn git_magic(root: &Path, args: &[&str]) -> Option<Out> {
 
 /// Runs the command to completion. `None` = could not spawn, timed out (child killed) or
 /// output could not be collected.
-fn run_cmd(mut cmd: Command, timeout: Duration) -> Option<Out> {
-    cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+fn run_cmd(cmd: Command, timeout: Duration) -> Option<Out> {
+    run_cmd_with(cmd, None, timeout)
+}
+
+/// [`run_cmd`] with `input` on the command's standard input.
+pub(crate) fn run_cmd_with(mut cmd: Command, input: Option<Vec<u8>>, timeout: Duration) -> Option<Out> {
+    let stdin = if input.is_some() { Stdio::piped() } else { Stdio::null() };
+    cmd.stdin(stdin).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = cmd.spawn().ok()?;
+    if let (Some(input), Some(mut stdin)) = (input, child.stdin.take()) {
+        // On a thread of its own: git answers while it still reads. A git that ended closes the pipe, and the write ends.
+        thread::spawn(move || {
+            let _ = stdin.write_all(&input);
+        });
+    }
 
     // Drain both pipes on helper threads so a chatty child can never block on a full pipe.
     let (tx, rx) = mpsc::channel::<(bool, Vec<u8>)>();

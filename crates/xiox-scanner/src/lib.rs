@@ -18,7 +18,7 @@ mod markers;
 pub mod sessions;
 
 pub use sessions::{
-    MAX_WORKSPACE_CHILDREN, SessionRoots, Skip, is_broad_dir, is_cloud_dir, project_roots_from_sessions,
+    MAX_WORKSPACE_CHILDREN, SessionRoots, Skip, is_broad_dir, is_cloud_dir, is_online_only, project_roots_from_sessions,
 };
 
 use xiox_model::*;

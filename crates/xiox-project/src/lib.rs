@@ -10,6 +10,7 @@
 
 mod clean;
 mod container;
+mod content;
 mod gitref;
 mod hint;
 mod history;
@@ -19,6 +20,8 @@ mod logs;
 mod nested;
 mod owned;
 mod provenance;
+mod relations;
+mod repo_index;
 mod resolve;
 mod search;
 
@@ -29,6 +32,7 @@ pub use clean::{
     CleanOutcome, CleanRequest, Chosen, Confirmation, Method, Outcome, OutcomeItem, SelectError, clean, clean_in,
     clean_without_sessions, method_of, recycle_shortfall, select,
 };
+pub use content::{ContentCopy, content_copies, plain_folders_beside};
 pub use xiox_git::normalize_remote;
 pub use hint::{is_recommended, is_top_level, too_shallow};
 pub use history::{
@@ -36,6 +40,14 @@ pub use history::{
     SessionEvidence, SourceReport,
 };
 pub use owned::key_within;
+
+/// Whether git may read the repository at `root`: nothing of it leaves the fixed disks, crosses a link or sits in a
+/// cloud folder. Ask before running git on a repository found without the person choosing it.
+pub fn may_read_repository(root: &std::path::Path) -> bool {
+    gitref::git_may_read(root, gitref::git_home().as_deref())
+}
+pub use relations::{RelationsInput, analyze_relations, keep_once};
+pub use repo_index::{GIT_AT_ONCE, RepoIdentity, RepoIndex, config_origin, repositories_under};
 pub use provenance::{
     Candidate, Completeness, Coverage, Env as PathEnv, EvidenceRef, Extraction, Flags, FolderEvidence, Ledger, OpKind,
     PatchAction, RawOp, Resolved, SessionKey, Shell, ShellCommand, Source, Strength, effective_cwd, extract,
@@ -90,6 +102,8 @@ pub enum Block {
     TrackedFiles,
     /// A worktree someone kept with `git worktree lock`.
     WorktreeLocked,
+    /// A repository whose linked worktrees still exist: removing it would remove their git data.
+    HoldsWorktreeData,
     Unknown,
 }
 
@@ -108,6 +122,7 @@ impl Block {
             Block::HoldsRepositories => "holds git repositories",
             Block::TrackedFiles => "holds files tracked by git",
             Block::WorktreeLocked => "locked with git worktree lock",
+            Block::HoldsWorktreeData => "holds the git data of linked worktrees",
             Block::Unknown => "unknown reason",
         }
     }
@@ -139,9 +154,13 @@ impl fmt::Display for Block {
 pub enum Why {
     /// A folder of the build/cache catalog; English label from `ArtifactKind`/`Class`, e.g. "Rust build".
     CatalogFolder { label_en: String },
-    LinkedWorktree { branch: Option<String>, head: Option<String> },
+    /// `own_commits`: the commits only the worktree's branch holds, when that is why it is `caution` (the branch stays
+    /// when the worktree goes); `None` otherwise.
+    LinkedWorktree { branch: Option<String>, head: Option<String>, own_commits: Option<u32> },
     SameRepository { shared_root_commit: bool, same_origin: bool, has_own_work: Option<bool> },
     NameOnly,
+    /// A folder without git: `found` of its `sampled` files are in the repository's history.
+    SameContent { sampled: u32, found: u32 },
     LogFile { ignored: bool },
     ArchivedSession { agent: Agent, title: Option<String> },
     /// A folder that agent sessions made or used, found in the session history.

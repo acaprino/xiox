@@ -17,6 +17,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::Duration;
+use xiox_app::tray::{AutoClean, SentinelSettings};
 use xiox_core::notify::SectionId;
 use xiox_core::pump::ViewSink;
 use xiox_core::view::*;
@@ -36,6 +37,7 @@ const SECTIONS: [SectionId; 3] = [SectionId::Cleanup, SectionId::Registry, Secti
 pub struct Fixture {
     pub app: AppInfo,
     pub about: AboutView,
+    pub sentinel: SentinelView,
     pub views: BTreeMap<SectionId, BTreeMap<String, SectionView>>,
 }
 
@@ -60,11 +62,11 @@ fn analyzed(s: SectionId) -> &'static [&'static str] {
     match s {
         SectionId::Cleanup => &["analyzed", "interrupted"],
         SectionId::Registry => &["analyzed"],
-        SectionId::Developers => &["projects", "worktrees", "sessions"],
+        SectionId::Developers => &["projects", "worktrees", "copies", "sessions"],
     }
 }
 
-const DEV_CATEGORIES: [&str; 3] = ["projects", "worktrees", "sessions"];
+const DEV_CATEGORIES: [&str; 4] = ["projects", "worktrees", "copies", "sessions"];
 
 /// The state a busy state lands on after its ticks; `None`: the state is not busy.
 fn lands(s: SectionId, state: &str) -> Option<&'static str> {
@@ -151,7 +153,7 @@ fn run_rule(s: SectionId, kind: &str, intent: &Value) -> Option<Run> {
 /// A row that a group box or «select all» may change: an item or a child, enabled, with a check, and not a
 /// `caution` one (a blocked row is not enabled).
 fn eligible(r: &RowView) -> bool {
-    matches!(r.kind, RowKind::Item | RowKind::Child) && r.enabled && r.check != Check::None && r.level != Some(LevelView::Caution)
+    matches!(r.kind, RowKind::Item | RowKind::Child) && r.enabled && r.check != Check::None && !matches!(r.level, Some(LevelView::Caution | LevelView::Danger))
 }
 
 /// A row with a box over other rows: a category (`group`) or a sub-heading (`header`).
@@ -212,6 +214,7 @@ fn recount(rows: &mut [RowView]) {
 pub struct FakeModel {
     app: AppInfo,
     about: AboutView,
+    sentinel: SentinelView,
     /// A working copy: toggles and acks change it, the fixture stays as loaded.
     work: BTreeMap<SectionId, BTreeMap<String, SectionView>>,
     state: BTreeMap<SectionId, String>,
@@ -234,6 +237,7 @@ impl FakeModel {
         Ok(FakeModel {
             app: f.app,
             about: f.about,
+            sentinel: f.sentinel,
             work: f.views,
             state,
             revs: SECTIONS.iter().map(|s| (*s, 0)).collect(),
@@ -254,6 +258,27 @@ impl FakeModel {
 
     pub fn about(&self) -> AboutView {
         self.about.clone()
+    }
+
+    pub fn sentinel(&self) -> SentinelView {
+        self.sentinel.clone()
+    }
+
+    pub fn set_autoclean(&mut self, chosen: AutoClean) -> SentinelView {
+        self.sentinel.auto.enabled = chosen.enabled;
+        self.sentinel.auto.every_days = chosen.every_days;
+        for entry in &mut self.sentinel.auto.entries {
+            entry.chosen = chosen.entries.contains(&entry.key);
+        }
+        self.sentinel.clone()
+    }
+
+    /// The fake keeps the choice in memory: no file, no process.
+    pub fn set_sentinel(&mut self, settings: SentinelSettings) -> SentinelView {
+        self.sentinel.in_tray = settings.in_tray;
+        self.sentinel.start_with_windows = settings.start_with_windows;
+        self.sentinel.watch = settings.watch;
+        self.sentinel.clone()
     }
 
     /// Opens a section: its current view.
@@ -551,6 +576,18 @@ impl Backend for FakeBackend {
         self.model().about()
     }
 
+    fn sentinel(&self) -> SentinelView {
+        self.model().sentinel()
+    }
+
+    fn sentinel_set(&self, settings: SentinelSettings) -> CmdResult<SentinelView> {
+        Ok(self.model().set_sentinel(settings))
+    }
+
+    fn autoclean_set(&self, chosen: AutoClean) -> CmdResult<SentinelView> {
+        Ok(self.model().set_autoclean(chosen))
+    }
+
     fn show(&self, s: SectionId) -> SectionView {
         self.model().show(s)
     }
@@ -611,7 +648,7 @@ mod tests {
         (SectionId::Registry, &["idle", "scanning", "analyzed", "backup", "fixing", "fixed"]),
         (
             SectionId::Developers,
-            &["idle", "analyzing", "projects", "worktrees", "sessions", "confirm", "shortfall", "cleaning", "report", "cancelled"],
+            &["idle", "analyzing", "projects", "worktrees", "copies", "sessions", "confirm", "shortfall", "cleaning", "report", "cancelled"],
         ),
     ];
 
@@ -762,6 +799,17 @@ mod tests {
         assert!(v.report.unwrap().saved.is_none(), "a notice for another report is dropped");
         let v = m.set_saved_if(SectionId::Cleanup, &written, "Report saved.".into(), true);
         assert_eq!(v.report.unwrap().saved, Some(SavedView { text: "Report saved.".into(), ok: true }));
+    }
+
+    #[test]
+    fn the_fixture_sentinel_changes_only_the_fake() {
+        let mut m = model();
+        let first = m.sentinel();
+        assert_eq!((first.available, first.in_tray, first.start_with_windows, first.watch), (true, true, false, false));
+        let changed = m.set_sentinel(SentinelSettings { in_tray: false, start_with_windows: true, watch: true });
+        assert_eq!((changed.in_tray, changed.start_with_windows, changed.watch, changed.available), (false, true, true, true));
+        assert_eq!(changed.alerts, first.alerts);
+        assert_eq!(m.sentinel(), changed);
     }
 
     /// The fake is a stand-in: nothing in this file may name the engine.

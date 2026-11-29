@@ -11,6 +11,42 @@
     "winapp2": "Winapp2: version 260915",
     "attribution": "The cleaning rules for applications come from Winapp2 (https://github.com/MoscaDotTo/Winapp2), licence CC-BY-SA-4.0, downloaded at every start."
   },
+  "sentinel": {
+    "available": true,
+    "inTray": true,
+    "startWithWindows": false,
+    "watch": false,
+    "alerts": [
+      {
+        "atMs": 1795942800000,
+        "title": "Disk almost full",
+        "text": "Disk D: only 12.4 GB free."
+      },
+      {
+        "atMs": 1795935600000,
+        "title": "Project grew",
+        "text": "shop: 3.1 GB more since the last notice."
+      }
+    ],
+    "auto": {
+      "enabled": false,
+      "everyDays": 7,
+      "entries": [
+        {
+          "key": "cat:User temporary files",
+          "label": "User temporary files",
+          "group": "System",
+          "chosen": false
+        },
+        {
+          "key": "rule:pip:cache",
+          "label": "pip · Cache",
+          "group": "Development & AI",
+          "chosen": false
+        }
+      ]
+    }
+  },
   "views": {
     "cleanup": {
       "idle": {
@@ -2745,6 +2781,7 @@
         "bulk": true,
         "empty": null,
         "notices": [],
+        "warnings": [],
         "actions": [
           {
             "id": "analyze",
@@ -5505,6 +5542,7 @@
         "bulk": false,
         "empty": null,
         "notices": [],
+        "warnings": [],
         "actions": [
           {
             "id": "analyze",
@@ -8910,6 +8948,7 @@
         "bulk": true,
         "empty": null,
         "notices": [],
+        "warnings": [],
         "actions": [
           {
             "id": "analyze",
@@ -12297,6 +12336,7 @@
             "more": []
           }
         ],
+        "warnings": [],
         "actions": [
           {
             "id": "analyze",
@@ -15698,6 +15738,7 @@
         "bulk": true,
         "empty": null,
         "notices": [],
+        "warnings": [],
         "actions": [
           {
             "id": "analyze",
@@ -18494,6 +18535,7 @@
         "bulk": false,
         "empty": null,
         "notices": [],
+        "warnings": [],
         "actions": [
           {
             "id": "analyze",
@@ -21859,6 +21901,7 @@
         "bulk": false,
         "empty": null,
         "notices": [],
+        "warnings": [],
         "actions": [
           {
             "id": "analyze",
@@ -22114,6 +22157,7 @@
         "bulk": false,
         "empty": null,
         "notices": [],
+        "warnings": [],
         "actions": [
           {
             "id": "analyze",
@@ -22310,6 +22354,7 @@
           "text": "Press “Find issues” to find entries that point to files or programs that no longer exist."
         },
         "notices": [],
+        "warnings": [],
         "actions": [
           {
             "id": "scan",
@@ -22459,6 +22504,7 @@
           "text": "This takes a moment."
         },
         "notices": [],
+        "warnings": [],
         "actions": [
           {
             "id": "scan",
@@ -24069,6 +24115,7 @@
         "bulk": true,
         "empty": null,
         "notices": [],
+        "warnings": [],
         "actions": [
           {
             "id": "scan",
@@ -25679,6 +25726,7 @@
         "bulk": true,
         "empty": null,
         "notices": [],
+        "warnings": [],
         "actions": [
           {
             "id": "scan",
@@ -27328,6 +27376,7 @@
         "bulk": false,
         "empty": null,
         "notices": [],
+        "warnings": [],
         "actions": [
           {
             "id": "scan",
@@ -28882,6 +28931,7 @@
             ]
           }
         ],
+        "warnings": [],
         "actions": [
           {
             "id": "scan",
@@ -30468,6 +30518,7 @@
             ]
           }
         ],
+        "warnings": [],
         "actions": [
           {
             "id": "scan",
@@ -30515,6 +30566,13 @@
             "active": false
           },
           {
+            "id": "copies",
+            "name": "Copies",
+            "note": null,
+            "bytes": null,
+            "active": false
+          },
+          {
             "id": "sessions",
             "name": "Archived sessions",
             "note": null,
@@ -30524,12 +30582,38 @@
         ],
         "options": [
           {
+            "kind": "choice",
+            "id": "layout",
+            "label": "Layout",
+            "value": "tree",
+            "enabled": true,
+            "choices": [
+              {
+                "id": "tree",
+                "label": "Tree"
+              },
+              {
+                "id": "flat",
+                "label": "Flat"
+              }
+            ]
+          },
+          {
             "kind": "number",
             "id": "inactiveDays",
             "label": "Days of inactivity",
             "value": 30,
             "min": 1,
             "max": 365,
+            "enabled": true
+          },
+          {
+            "kind": "number",
+            "id": "copyShare",
+            "label": "Copies without git: same files, at least (%)",
+            "value": 80,
+            "min": 30,
+            "max": 100,
             "enabled": true
           },
           {
@@ -30605,6 +30689,7 @@
           "text": "Press “Analyze”: the projects come from the Claude Code, Codex, OpenCode and Pi sessions."
         },
         "notices": [],
+        "warnings": [],
         "actions": [
           {
             "id": "analyze",
@@ -30654,6 +30739,13 @@
             "active": false
           },
           {
+            "id": "copies",
+            "name": "Copies",
+            "note": null,
+            "bytes": null,
+            "active": false
+          },
+          {
             "id": "sessions",
             "name": "Archived sessions",
             "note": null,
@@ -30663,12 +30755,38 @@
         ],
         "options": [
           {
+            "kind": "choice",
+            "id": "layout",
+            "label": "Layout",
+            "value": "tree",
+            "enabled": false,
+            "choices": [
+              {
+                "id": "tree",
+                "label": "Tree"
+              },
+              {
+                "id": "flat",
+                "label": "Flat"
+              }
+            ]
+          },
+          {
             "kind": "number",
             "id": "inactiveDays",
             "label": "Days of inactivity",
             "value": 30,
             "min": 1,
             "max": 365,
+            "enabled": false
+          },
+          {
+            "kind": "number",
+            "id": "copyShare",
+            "label": "Copies without git: same files, at least (%)",
+            "value": 80,
+            "min": 30,
+            "max": 100,
             "enabled": false
           },
           {
@@ -30744,6 +30862,7 @@
           "text": "The analysis can take a minute: meanwhile you can use the other sections."
         },
         "notices": [],
+        "warnings": [],
         "actions": [
           {
             "id": "analyze",
@@ -30789,6 +30908,13 @@
             "active": false
           },
           {
+            "id": "copies",
+            "name": "Copies",
+            "note": null,
+            "bytes": 220200960,
+            "active": false
+          },
+          {
             "id": "sessions",
             "name": "Archived sessions",
             "note": "2 sessions selected",
@@ -30798,12 +30924,38 @@
         ],
         "options": [
           {
+            "kind": "choice",
+            "id": "layout",
+            "label": "Layout",
+            "value": "tree",
+            "enabled": true,
+            "choices": [
+              {
+                "id": "tree",
+                "label": "Tree"
+              },
+              {
+                "id": "flat",
+                "label": "Flat"
+              }
+            ]
+          },
+          {
             "kind": "number",
             "id": "inactiveDays",
             "label": "Days of inactivity",
             "value": 30,
             "min": 1,
             "max": 365,
+            "enabled": true
+          },
+          {
+            "kind": "number",
+            "id": "copyShare",
+            "label": "Copies without git: same files, at least (%)",
+            "value": 80,
+            "min": 30,
+            "max": 100,
             "enabled": true
           },
           {
@@ -31257,14 +31409,11 @@
         ],
         "bulk": true,
         "empty": null,
-        "notices": [
-          {
-            "tone": "warn",
-            "text": "OpenCode sessions could not be read: some projects may be missing.",
-            "more": [
-              "Pi: no session folder was found."
-            ]
-          }
+        "notices": [],
+        "warnings": [
+          "OpenCode sessions could not be read: some projects may be missing.",
+          "Pi: no session folder was found.",
+          "cannot read D:\\Projects\\graph-wiki-gen\\.tmp\\pytest-br-0856626ac166440fbe2cce7beae6a28b: Access is denied. (os error 5)"
         ],
         "actions": [
           {
@@ -31311,6 +31460,13 @@
             "active": true
           },
           {
+            "id": "copies",
+            "name": "Copies",
+            "note": null,
+            "bytes": 220200960,
+            "active": false
+          },
+          {
             "id": "sessions",
             "name": "Archived sessions",
             "note": "2 sessions selected",
@@ -31320,12 +31476,38 @@
         ],
         "options": [
           {
+            "kind": "choice",
+            "id": "layout",
+            "label": "Layout",
+            "value": "tree",
+            "enabled": true,
+            "choices": [
+              {
+                "id": "tree",
+                "label": "Tree"
+              },
+              {
+                "id": "flat",
+                "label": "Flat"
+              }
+            ]
+          },
+          {
             "kind": "number",
             "id": "inactiveDays",
             "label": "Days of inactivity",
             "value": 30,
             "min": 1,
             "max": 365,
+            "enabled": true
+          },
+          {
+            "kind": "number",
+            "id": "copyShare",
+            "label": "Copies without git: same files, at least (%)",
+            "value": 80,
+            "min": 30,
+            "max": 100,
             "enabled": true
           },
           {
@@ -31589,6 +31771,7 @@
         "bulk": true,
         "empty": null,
         "notices": [],
+        "warnings": [],
         "actions": [
           {
             "id": "analyze",
@@ -31609,6 +31792,352 @@
         "dialog": null,
         "report": null,
         "footer": "Selected in Worktrees: 756.0 MB · 2 worktrees"
+      },
+      "copies": {
+        "section": "developers",
+        "rev": 1,
+        "job": null,
+        "status": {
+          "badge": "Analysis done",
+          "text": "4 copies · 210 MB · 2 min 35 s"
+        },
+        "nav": [
+          {
+            "id": "projects",
+            "name": "Projects",
+            "note": null,
+            "bytes": 11381663334,
+            "active": false
+          },
+          {
+            "id": "worktrees",
+            "name": "Worktrees",
+            "note": null,
+            "bytes": 834666496,
+            "active": false
+          },
+          {
+            "id": "copies",
+            "name": "Copies",
+            "note": null,
+            "bytes": 220200960,
+            "active": true
+          },
+          {
+            "id": "sessions",
+            "name": "Archived sessions",
+            "note": null,
+            "bytes": 189748365,
+            "active": false
+          }
+        ],
+        "options": [
+          {
+            "kind": "choice",
+            "id": "layout",
+            "label": "Layout",
+            "value": "tree",
+            "enabled": true,
+            "choices": [
+              {
+                "id": "tree",
+                "label": "Tree"
+              },
+              {
+                "id": "flat",
+                "label": "Flat"
+              }
+            ]
+          },
+          {
+            "kind": "number",
+            "id": "inactiveDays",
+            "label": "Days of inactivity",
+            "value": 30,
+            "min": 1,
+            "max": 365,
+            "enabled": true
+          },
+          {
+            "kind": "number",
+            "id": "copyShare",
+            "label": "Copies without git: same files, at least (%)",
+            "value": 80,
+            "min": 30,
+            "max": 100,
+            "enabled": true
+          },
+          {
+            "kind": "choice",
+            "id": "removeMode",
+            "label": "Deletion",
+            "value": "recycle",
+            "enabled": true,
+            "choices": [
+              {
+                "id": "recycle",
+                "label": "To the Recycle Bin (recoverable)"
+              },
+              {
+                "id": "permanent",
+                "label": "Permanently"
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The Recycle Bin frees no space until you empty it. “Recycle Bin” in Cleanup empties it.",
+            "tone": "info",
+            "hint": null
+          },
+          {
+            "kind": "toggle",
+            "id": "scanRoots",
+            "label": "Also analyze these folders",
+            "on": true,
+            "enabled": true,
+            "hint": null
+          },
+          {
+            "kind": "list",
+            "id": "roots",
+            "label": "Extra folders",
+            "items": [
+              "D:\\Projects",
+              "D:\\Work"
+            ],
+            "selected": 0,
+            "enabled": true,
+            "addLabel": "Add folder…",
+            "removeLabel": "Remove",
+            "empty": "No folders."
+          }
+        ],
+        "title": "Copies",
+        "subtitle": "Other copies of your repositories: clones, and folders without git that hold the same files. Look only: they are not cleaned from here yet.",
+        "columns": [
+          {
+            "title": "Copy",
+            "kind": "name"
+          },
+          {
+            "title": "State",
+            "kind": "cell"
+          },
+          {
+            "title": "Level",
+            "kind": "level"
+          },
+          {
+            "title": "Size",
+            "kind": "size"
+          }
+        ],
+        "rows": [
+          {
+            "id": "h:copies:D:\\Projects\\acme-api",
+            "kind": "header",
+            "parent": null,
+            "check": "none",
+            "enabled": false,
+            "name": "acme-api",
+            "sub": "github.com/acme/api",
+            "level": null,
+            "cells": [],
+            "bytes": null,
+            "sizeText": null,
+            "muted": false,
+            "why": null,
+            "detail": [],
+            "lines": []
+          },
+          {
+            "id": "c:d:\\work\\acme-api-copy",
+            "kind": "item",
+            "parent": "h:copies:D:\\Projects\\acme-api",
+            "check": "none",
+            "enabled": true,
+            "name": "acme-api-copy",
+            "sub": "D:\\Work\\acme-api-copy",
+            "level": "caution",
+            "cells": [
+              "no own work"
+            ],
+            "bytes": 104857600,
+            "sizeText": null,
+            "muted": false,
+            "why": null,
+            "detail": [
+              [
+                "item",
+                "acme-api-copy"
+              ],
+              [
+                "folder",
+                "D:\\Work\\acme-api-copy"
+              ],
+              [
+                "state",
+                "no own work"
+              ],
+              [
+                "level",
+                "Caution"
+              ]
+            ],
+            "lines": []
+          },
+          {
+            "id": "c:d:\\work\\acme-fork",
+            "kind": "item",
+            "parent": "h:copies:D:\\Projects\\acme-api",
+            "check": "none",
+            "enabled": false,
+            "name": "acme-fork",
+            "sub": "D:\\Work\\acme-fork",
+            "level": "caution",
+            "cells": [
+              "has own work"
+            ],
+            "bytes": 52428800,
+            "sizeText": null,
+            "muted": true,
+            "why": "has commits or changes the project does not have",
+            "detail": [
+              [
+                "item",
+                "acme-fork"
+              ],
+              [
+                "folder",
+                "D:\\Work\\acme-fork"
+              ],
+              [
+                "state",
+                "has own work"
+              ],
+              [
+                "level",
+                "Caution"
+              ],
+              [
+                "why",
+                "has commits or changes the project does not have"
+              ]
+            ],
+            "lines": []
+          },
+          {
+            "id": "h:copies:D:\\Projects\\shop",
+            "kind": "header",
+            "parent": null,
+            "check": "none",
+            "enabled": false,
+            "name": "shop",
+            "sub": null,
+            "level": null,
+            "cells": [],
+            "bytes": null,
+            "sizeText": null,
+            "muted": false,
+            "why": null,
+            "detail": [],
+            "lines": []
+          },
+          {
+            "id": "c:d:\\projects\\shop-old",
+            "kind": "item",
+            "parent": "h:copies:D:\\Projects\\shop",
+            "check": "none",
+            "enabled": true,
+            "name": "shop-old",
+            "sub": "D:\\Projects\\shop-old",
+            "level": "danger",
+            "cells": [
+              "97% the same files"
+            ],
+            "bytes": 41943040,
+            "sizeText": null,
+            "muted": false,
+            "why": null,
+            "detail": [
+              [
+                "item",
+                "shop-old"
+              ],
+              [
+                "folder",
+                "D:\\Projects\\shop-old"
+              ],
+              [
+                "state",
+                "97% the same files"
+              ],
+              [
+                "level",
+                "Danger"
+              ]
+            ],
+            "lines": []
+          },
+          {
+            "id": "c:d:\\temp\\shop-clone",
+            "kind": "item",
+            "parent": "h:copies:D:\\Projects\\shop",
+            "check": "none",
+            "enabled": false,
+            "name": "shop-clone",
+            "sub": "D:\\Temp\\shop-clone",
+            "level": "caution",
+            "cells": [
+              "not checked"
+            ],
+            "bytes": 20971520,
+            "sizeText": null,
+            "muted": true,
+            "why": "could not be checked for unsaved work",
+            "detail": [
+              [
+                "item",
+                "shop-clone"
+              ],
+              [
+                "folder",
+                "D:\\Temp\\shop-clone"
+              ],
+              [
+                "state",
+                "not checked"
+              ],
+              [
+                "level",
+                "Caution"
+              ],
+              [
+                "why",
+                "could not be checked for unsaved work"
+              ]
+            ],
+            "lines": []
+          }
+        ],
+        "bulk": false,
+        "empty": null,
+        "notices": [],
+        "warnings": [],
+        "actions": [
+          {
+            "id": "analyze",
+            "label": "Analyze",
+            "key": "a",
+            "enabled": true,
+            "primary": false
+          }
+        ],
+        "search": null,
+        "dialog": null,
+        "report": null,
+        "footer": null
       },
       "sessions": {
         "section": "developers",
@@ -31634,6 +32163,13 @@
             "active": false
           },
           {
+            "id": "copies",
+            "name": "Copies",
+            "note": null,
+            "bytes": 220200960,
+            "active": false
+          },
+          {
             "id": "sessions",
             "name": "Archived sessions",
             "note": "2 sessions selected",
@@ -31643,12 +32179,38 @@
         ],
         "options": [
           {
+            "kind": "choice",
+            "id": "layout",
+            "label": "Layout",
+            "value": "tree",
+            "enabled": true,
+            "choices": [
+              {
+                "id": "tree",
+                "label": "Tree"
+              },
+              {
+                "id": "flat",
+                "label": "Flat"
+              }
+            ]
+          },
+          {
             "kind": "number",
             "id": "inactiveDays",
             "label": "Days of inactivity",
             "value": 30,
             "min": 1,
             "max": 365,
+            "enabled": true
+          },
+          {
+            "kind": "number",
+            "id": "copyShare",
+            "label": "Copies without git: same files, at least (%)",
+            "value": 80,
+            "min": 30,
+            "max": 100,
             "enabled": true
           },
           {
@@ -32070,6 +32632,7 @@
         "bulk": true,
         "empty": null,
         "notices": [],
+        "warnings": [],
         "actions": [
           {
             "id": "analyze",
@@ -32115,6 +32678,13 @@
             "active": false
           },
           {
+            "id": "copies",
+            "name": "Copies",
+            "note": null,
+            "bytes": 220200960,
+            "active": false
+          },
+          {
             "id": "sessions",
             "name": "Archived sessions",
             "note": "2 sessions selected",
@@ -32124,12 +32694,38 @@
         ],
         "options": [
           {
+            "kind": "choice",
+            "id": "layout",
+            "label": "Layout",
+            "value": "tree",
+            "enabled": true,
+            "choices": [
+              {
+                "id": "tree",
+                "label": "Tree"
+              },
+              {
+                "id": "flat",
+                "label": "Flat"
+              }
+            ]
+          },
+          {
             "kind": "number",
             "id": "inactiveDays",
             "label": "Days of inactivity",
             "value": 30,
             "min": 1,
             "max": 365,
+            "enabled": true
+          },
+          {
+            "kind": "number",
+            "id": "copyShare",
+            "label": "Copies without git: same files, at least (%)",
+            "value": 80,
+            "min": 30,
+            "max": 100,
             "enabled": true
           },
           {
@@ -32583,14 +33179,11 @@
         ],
         "bulk": true,
         "empty": null,
-        "notices": [
-          {
-            "tone": "warn",
-            "text": "OpenCode sessions could not be read: some projects may be missing.",
-            "more": [
-              "Pi: no session folder was found."
-            ]
-          }
+        "notices": [],
+        "warnings": [
+          "OpenCode sessions could not be read: some projects may be missing.",
+          "Pi: no session folder was found.",
+          "cannot read D:\\Projects\\graph-wiki-gen\\.tmp\\pytest-br-0856626ac166440fbe2cce7beae6a28b: Access is denied. (os error 5)"
         ],
         "actions": [
           {
@@ -32683,6 +33276,13 @@
             "active": false
           },
           {
+            "id": "copies",
+            "name": "Copies",
+            "note": null,
+            "bytes": 220200960,
+            "active": false
+          },
+          {
             "id": "sessions",
             "name": "Archived sessions",
             "note": "2 sessions selected",
@@ -32692,12 +33292,38 @@
         ],
         "options": [
           {
+            "kind": "choice",
+            "id": "layout",
+            "label": "Layout",
+            "value": "tree",
+            "enabled": true,
+            "choices": [
+              {
+                "id": "tree",
+                "label": "Tree"
+              },
+              {
+                "id": "flat",
+                "label": "Flat"
+              }
+            ]
+          },
+          {
             "kind": "number",
             "id": "inactiveDays",
             "label": "Days of inactivity",
             "value": 30,
             "min": 1,
             "max": 365,
+            "enabled": true
+          },
+          {
+            "kind": "number",
+            "id": "copyShare",
+            "label": "Copies without git: same files, at least (%)",
+            "value": 80,
+            "min": 30,
+            "max": 100,
             "enabled": true
           },
           {
@@ -33151,14 +33777,11 @@
         ],
         "bulk": true,
         "empty": null,
-        "notices": [
-          {
-            "tone": "warn",
-            "text": "OpenCode sessions could not be read: some projects may be missing.",
-            "more": [
-              "Pi: no session folder was found."
-            ]
-          }
+        "notices": [],
+        "warnings": [
+          "OpenCode sessions could not be read: some projects may be missing.",
+          "Pi: no session folder was found.",
+          "cannot read D:\\Projects\\graph-wiki-gen\\.tmp\\pytest-br-0856626ac166440fbe2cce7beae6a28b: Access is denied. (os error 5)"
         ],
         "actions": [
           {
@@ -33256,6 +33879,13 @@
             "active": false
           },
           {
+            "id": "copies",
+            "name": "Copies",
+            "note": null,
+            "bytes": 220200960,
+            "active": false
+          },
+          {
             "id": "sessions",
             "name": "Archived sessions",
             "note": "2 sessions selected",
@@ -33265,12 +33895,38 @@
         ],
         "options": [
           {
+            "kind": "choice",
+            "id": "layout",
+            "label": "Layout",
+            "value": "tree",
+            "enabled": false,
+            "choices": [
+              {
+                "id": "tree",
+                "label": "Tree"
+              },
+              {
+                "id": "flat",
+                "label": "Flat"
+              }
+            ]
+          },
+          {
             "kind": "number",
             "id": "inactiveDays",
             "label": "Days of inactivity",
             "value": 30,
             "min": 1,
             "max": 365,
+            "enabled": false
+          },
+          {
+            "kind": "number",
+            "id": "copyShare",
+            "label": "Copies without git: same files, at least (%)",
+            "value": 80,
+            "min": 30,
+            "max": 100,
             "enabled": false
           },
           {
@@ -33343,6 +33999,7 @@
         "bulk": false,
         "empty": null,
         "notices": [],
+        "warnings": [],
         "actions": [
           {
             "id": "analyze",
@@ -33395,6 +34052,13 @@
             "active": false
           },
           {
+            "id": "copies",
+            "name": "Copies",
+            "note": null,
+            "bytes": 220200960,
+            "active": false
+          },
+          {
             "id": "sessions",
             "name": "Archived sessions",
             "note": "2 sessions selected",
@@ -33404,12 +34068,38 @@
         ],
         "options": [
           {
+            "kind": "choice",
+            "id": "layout",
+            "label": "Layout",
+            "value": "tree",
+            "enabled": false,
+            "choices": [
+              {
+                "id": "tree",
+                "label": "Tree"
+              },
+              {
+                "id": "flat",
+                "label": "Flat"
+              }
+            ]
+          },
+          {
             "kind": "number",
             "id": "inactiveDays",
             "label": "Days of inactivity",
             "value": 30,
             "min": 1,
             "max": 365,
+            "enabled": false
+          },
+          {
+            "kind": "number",
+            "id": "copyShare",
+            "label": "Copies without git: same files, at least (%)",
+            "value": 80,
+            "min": 30,
+            "max": 100,
             "enabled": false
           },
           {
@@ -33482,6 +34172,7 @@
         "bulk": false,
         "empty": null,
         "notices": [],
+        "warnings": [],
         "actions": [
           {
             "id": "analyze",
@@ -33559,6 +34250,13 @@
             "active": false
           },
           {
+            "id": "copies",
+            "name": "Copies",
+            "note": null,
+            "bytes": null,
+            "active": false
+          },
+          {
             "id": "sessions",
             "name": "Archived sessions",
             "note": null,
@@ -33568,12 +34266,38 @@
         ],
         "options": [
           {
+            "kind": "choice",
+            "id": "layout",
+            "label": "Layout",
+            "value": "tree",
+            "enabled": false,
+            "choices": [
+              {
+                "id": "tree",
+                "label": "Tree"
+              },
+              {
+                "id": "flat",
+                "label": "Flat"
+              }
+            ]
+          },
+          {
             "kind": "number",
             "id": "inactiveDays",
             "label": "Days of inactivity",
             "value": 30,
             "min": 1,
             "max": 365,
+            "enabled": false
+          },
+          {
+            "kind": "number",
+            "id": "copyShare",
+            "label": "Copies without git: same files, at least (%)",
+            "value": 80,
+            "min": 30,
+            "max": 100,
             "enabled": false
           },
           {
@@ -33646,6 +34370,7 @@
         "bulk": false,
         "empty": null,
         "notices": [],
+        "warnings": [],
         "actions": [
           {
             "id": "analyze",

@@ -39,6 +39,33 @@ status row always says which one you got: `administrator` or `standard user`.
 **One window at a time.** Starting the app a second time does not open another window: it
 brings the first one to the front (and restores it if it was minimized) and exits.
 
+**The tray.** Closing the window closes it and leaves an icon by the clock, held by a small second
+program, `xiox-sentinel.exe`, which has no window and no administrator rights. A click on the icon
+brings the open window forward, or starts Xiox again (Windows asks for the administrator, as at any
+start); its menu has `Open Xiox` and `Quit` (the icon is then gone until Xiox is opened again). `Settings` → `Sentinel` has `Keep Xiox in the tray`
+(on by default; off, closing the window leaves nothing running) and `Start with Windows` (off by
+default: the icon appears at sign-in, with no prompt). The portable copy and an installed one each
+have their own; a window started with `--only-root`, or with another account's administrator
+password typed at the prompt, never touches the tray.
+
+**Watching for growth** (`Settings` → `Sentinel` → `Watch for growth`, off by default). While the icon
+is there, the tray program looks at the fixed disks every five minutes and notifies when one has less
+free than the smaller of 20 GB and a tenth of its size, or 10 GB more occupied within a day. It also checks, one at a
+time and at most once an hour each, the git repositories used in the last week (the folders of the
+agents' sessions, and Developers' extra folders when their search is on), and notifies when one grew
+by 2 GB or got more than three new worktrees. It never removes anything. `Pause watching` in the
+icon's menu stops it until the next start. What it remembers, with the last 50 notices (`Recent
+alerts` in the same place), is `sentinel.json` beside the program.
+
+**Cleaning automatically** (same place, `Clean automatically`, off by default with nothing ticked).
+Every day, week (default) or month the tray program deletes, **permanently**, the files of the ticked
+entries that are inside your profile and neither changed nor created within a day. Only Xiox's own
+entries without a warning can be ticked: never the Recycle Bin, what needs the administrator, cookies,
+passwords, histories, forms, sessions, recent files, the Winapp2 rules or the registry. The temporary
+folder is the one Windows gives your account, whatever `TEMP` a terminal or a script has set. An entry whose program runs waits for next time; nothing is cleaned
+while a Xiox window is open, or in the first ten minutes after sign-in. The first cleaning comes an
+hour after it is switched on, and each one says what it freed in a notification and in `Recent alerts`.
+
 **The window remembers where it was.** Its size, position and whether it was maximized are
 saved when you close it and restored at the next start. If the saved place no longer fits your
 screens (a monitor was unplugged), the window opens in the centre instead. The smallest size is
@@ -304,11 +331,17 @@ those agents worked in; you can add more folders to look through.
 | Option | Meaning |
 |---|---|
 | `Days of inactivity` | how long a project must have been untouched to be suggested for cleaning (1 to 365, default 14) |
+| `Copies without git: same files, at least (%)` | from which share of files in a project's history a folder without git is listed in `Copies` (30 to 100, default 80); it changes the list at once |
 | `Deletion` | `To the Recycle Bin (recoverable)` (default) or `Permanently` |
 | `Also analyze these folders` | also look through the folders in the list below |
 | `Extra folders` | the folders you add with `Add folder…` (a folder picker opens) and take away with `Remove` (select one first) |
 
-These options are saved (see [Where things are stored](#where-things-are-stored)). A note under
+**Tree or Flat.** In `Projects`, the button `Flat` beside `Options` says how the projects are listed: not
+pressed (default), in the folders they sit in; pressed, as one list of every project with its full path
+under its name, so that the order by size runs over the whole list. It changes the rows, never what is
+ticked. In a window narrower than 860 px the button moves under the title, with the list's other tools.
+
+These options, and the switch, are saved (see [Where things are stored](#where-things-are-stored)). A note under
 `Deletion` reminds you that the Recycle Bin frees no space until you empty it, and that the
 `Recycle Bin` entry of Cleanup empties it. If the settings cannot be saved a red line says so
 (`Settings not saved: ...`) and the options only last until you close the app.
@@ -320,15 +353,17 @@ come as notices (*OpenCode sessions could not be read: some projects may be miss
 **Leaving the Developers section drops its analysis** (it can be large): analyze again when you
 come back.
 
-**Categories.** Each has its own list, its own ticks and its own button:
+**Categories.** Each has its own list; all but `Copies` have their own ticks and button:
 
 | Category | Columns | The row is | The button |
 |---|---|---|---|
 | `Projects` | `Project · folder`, `Last use`, `Level`, `Size` | a project, with its build and dependency folders under it | `Clean 2 folders` |
 | `Worktrees` | `Worktree`, `Repository`, `State`, `Size` | a git worktree created by an agent | `Remove 2 worktrees` |
+| `Copies` | `Copy`, `State`, `Level`, `Size` | another copy of a project's repository, or a folder without git that holds its files | none yet: look only |
 | `Archived sessions` | `Title`, `Harness`, `Project`, `Date`, `Size` | one archived agent session | `Delete 2 sessions` |
 
-The category entries show how many items are ticked and the size the analysis found. The button
+The category entries show how many items are ticked and the size the analysis found (`Copies` the size
+of what it lists). The button
 acts on **the open category only**; what you ticked in the other two is not touched, and the
 confirmation says so (*Also chosen in the other lists (not cleaned now): 2 worktrees · 2
 sessions.*). Dates are written `YYYY-MM-DD`.
@@ -338,6 +373,15 @@ sessions.*). Dates are written `YYYY-MM-DD`.
 folder inside it is one row (`D:\Projects`, not `D:\` then `Projects`). Each folder shows what its
 projects add up to, folds and opens with its arrow, a click or ←/→ (it starts open), and has a box
 that ticks every project inside it that is not in use. The sort works inside each folder.
+A project inside another project (`admin-ui` inside `tri-llm-gateway`) is not a folder of its own: it
+sits under that project, named by its path below it, and is always in sight, even when the project
+above is closed. The project above shows what it and the projects inside it add up to (its detail
+has both figures, `size` and `with sub-projects`); its box and its arrow are about its own folders
+only, which come before the projects inside it. A project at the root of a drive (`D:\`) never holds
+the others. With `Layout: Flat` there are no folders: every project, those inside others too, is a
+row of the list with its full path as its second line and its own size only (`Flat` is the button beside
+`Options`). A project that cannot be ticked keeps its path there too: it is greyed out, and why it cannot be
+ticked is in its details (`i`).
 Each project has a box that ticks all its folders (half-ticked when only some are)
 and, under it, the folders themselves (`target`, `node_modules`, `.venv`, ...), each with its own
 box, level, size and reason (*Build output that cargo recreates.*, *Restored by npm install.*).
@@ -353,6 +397,35 @@ column says why one is safe to remove (*Merged into main*, *No changes since the
 why it stays (*Unsaved changes: the worktree stays*; such rows are greyed out and cannot be
 ticked). Worktrees created by hand are listed under `Other worktrees (created by hand, not
 removed from here)`: they have no box and are information only.
+
+**Copies.** After the analysis Xiox looks for the other copies of your repositories (those of the projects listed, and
+those the agents' sessions worked in, also when they have nothing to clean),
+anywhere on the PC, and for folders without git next to your projects that hold the same files
+(`supads-work-0.3.5` beside `supads`). A copy is a repository with the same first commit or the same `origin`, or a
+folder at least 80% of whose files are in a project's history (the percentage is in `Options`). They sit under their
+project (the most recently used one when two of your projects are copies of each other), each with its
+full path. `State` says `no own work` (clean, and everything in it is in the project too), `has own work`
+(uncommitted changes or commits the project does not have), `not checked` (git could not tell) or, for a folder
+without git, the share of the same files (`97% the same files`); `Level` is `Caution`, or `Danger` for a folder used or
+changed in the last 24 hours or without git. **For now they can only be looked at**: there are no boxes and no
+clean button there; cleaning the repositories among them is in the command line (`xiox clean --include`).
+
+A folder without git is told by what it holds, never by its name: Xiox takes 128 of its files (64 B to 1 MB, always the
+same ones; not dependencies, build output or nested repositories) and asks git whether any version of a project ever had
+them, whatever their names and places. Old and moved versions are found; the copies of a project without git, and
+folders with fewer than 8 such files, are not. A partial clone is not asked (nothing is downloaded). This takes at most
+30 seconds to read and 30 to ask.
+
+The repositories of your projects and those beside them are read first, then those whose configuration names the same
+origin as a project (or a project's folder, as a local clone does), then every other. The search asks git about every repository it finds (those the disk index saw when Xiox runs as
+administrator, otherwise those within three folders of the drives and of your home), at most eight at a
+time for at most 45 seconds, then looks at your projects for at most 90 more; if either runs out, a warning says what was left and `Copies` does not claim there is nothing. A `.git`
+folder git would refuse costs nothing. With `--only-root` it looks only inside that folder.
+
+**Warnings.** What the analysis could not read or finish (unreadable folders, a session store it
+could not open, the search for copies stopped early) is not shown over the list: a `Warnings` row under
+the categories counts the lines and opens them beside the list. Errors, answers to what you just did and
+a failed project analysis stay over the list.
 
 **Archived sessions.** The sessions the agents have archived: title, which agent, which project,
 date and size (`database row only` for a session that lives in a database). They start unticked.
@@ -523,7 +596,8 @@ The footer shows the keys of the open section, taken from the command registry, 
 and what the keys do agree. The commands are Sigrid's registry (`useCommand`): `Ctrl`+`K` lists them all, with the actions of the open section.
 
 **Tab order.** The title bar (the views; the switch of light and dark; the `Commands` button; the window buttons), the categories of
-the sidebar, then the main panel (`Details` and `Options`, the search box, the list with its top check box), the inspector when it is
+the sidebar, then the main panel (in `Projects` the button `Flat`, then `Details` and `Options`, the search box,
+the list with its top check box), the inspector when it is
 open, and last the buttons of the section. The list is **one** Tab stop: once in it, move with the
 arrows and tick with `Space`; the boxes and carets of its rows are for the mouse. The inspector
 can be reached too (`F6`), so a long reason can be scrolled with the arrows. A visible ring shows
@@ -553,8 +627,8 @@ and the text of a confirmation.
 
 ## Settings
 
-Settings is a view, the fourth tab: open it with the `Settings` tab or the command `Go to Settings`. Its sidebar lists its two
-sections, `Appearance` and `About`, and a click scrolls to one. `Appearance` says where the theme is (the switch of the title bar and
+Settings is a view, the fourth tab: open it with the `Settings` tab or the command `Go to Settings`. Its sidebar lists its three
+sections, `Appearance`, `Sentinel` and `About`, and a click scrolls to one (`Sentinel` is [the tray](#starting-it)). `Appearance` says where the theme is (the switch of the title bar and
 the palette: there is no switch of its own here) and, in the window and not in a browser, has the switch `Glass window`: it changes
 at once and the window keeps the choice for the next start (the same choice is the command `Glass` of the palette).
 `About Xiox`: the version (`Version 0.1.0`), the state of the

@@ -61,7 +61,7 @@ function Window() {
   const row = view === undefined ? null : c.detailRow(view, shown);
 
   let screen;
-  if (settings && c.about !== null) screen = <Settings about={c.about} />;
+  if (settings && c.about !== null) screen = <Settings about={c.about} sentinel={c.sentinel} onSentinel={(next) => void c.setSentinel(next)} onAutoClean={(next) => void c.setAutoClean(next)} />;
   else if (view !== undefined) screen = <SectionScreen c={c} app={c.app} view={view} field={field} />;
   else if (c.failure !== null) {
     screen = (

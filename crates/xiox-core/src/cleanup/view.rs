@@ -69,6 +69,8 @@ fn level_text(l: LevelView) -> &'static str {
         LevelView::Recommended => "recommended",
         LevelView::Optional => "optional",
         LevelView::Caution => "caution",
+        // Cleanup has no danger level; the word is here for the match to be whole.
+        LevelView::Danger => "danger",
     }
 }
 
@@ -99,6 +101,7 @@ impl CleanupState {
             empty: self.empty_view(rows.is_empty() && report.is_none()),
             rows,
             notices: self.notices_view(),
+            warnings: Vec::new(),
             actions: self.actions_view(),
             search: (!busy && report.is_none()).then(|| SearchView { placeholder: "Search all categories".into(), value: self.rule_search.clone() }),
             dialog: self.dialog_view(),

@@ -12,8 +12,8 @@ use crate::sys;
 use crate::view::DevCategory;
 use xiox_app::{Cancel, DevScan, Tick, ANALYSIS_FAILED};
 use xiox_model::{
-    path_key, Agent, Artifact, CleanPlan, CleanReport, ItemOutcome, Level, PlanAction, PlanItem, ProjectReport, ProjectStatus,
-    RemoveMode, Selection, Settings,
+    path_key, Agent, Artifact, CleanPlan, CleanReport, ItemOutcome, Level, PlanAction, PlanItem, ProjectLayout, ProjectReport,
+    ProjectStatus, RemoveMode, Selection, Settings,
 };
 use xiox_mukade::ArchivedSession;
 use xiox_sessions::{SystemCli, SystemTrash};
@@ -31,11 +31,15 @@ mod tests;
 pub(crate) mod intent_tests;
 /// `DevState::view`: the section as a `SectionView`.
 mod view;
+mod relations;
+pub use relations::{Relations, find_relations};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Section {
     Projects,
     Worktrees,
+    /// Copies of the repositories, with or without git: looked at, not cleaned yet.
+    Copies,
     Sessions,
 }
 
@@ -44,6 +48,7 @@ impl From<DevCategory> for Section {
         match c {
             DevCategory::Projects => Section::Projects,
             DevCategory::Worktrees => Section::Worktrees,
+            DevCategory::Copies => Section::Copies,
             DevCategory::Sessions => Section::Sessions,
         }
     }
@@ -54,6 +59,7 @@ impl Section {
         match self {
             Section::Projects => "Projects",
             Section::Worktrees => "Worktrees",
+            Section::Copies => "Copies",
             Section::Sessions => "Archived sessions",
         }
     }
@@ -61,6 +67,8 @@ impl Section {
 
 pub enum DevMsg {
     Step(String, f32),
+    /// What the search for worktrees and copies found; sent before the analysis it belongs to.
+    Related(Relations),
     /// Avanzamento della cancellazione di cartelle e worktree.
     Tick(Tick),
     Scanned(DevScan),
@@ -136,6 +144,8 @@ pub struct Confirm {
 
 pub struct DevState {
     settings: Settings,
+    /// The copies found after the last analysis.
+    pub(crate) relations: Option<Arc<Relations>>,
     settings_err: Option<String>,
     section: Section,
     pub(crate) view: View,
@@ -225,6 +235,7 @@ impl DevState {
         DevState {
             settings,
             settings_err: None,
+            relations: None,
             section,
             view: View::Empty,
             scan: None,
@@ -271,6 +282,7 @@ impl DevState {
 
     pub fn drop_data(&mut self) {
         self.scan = None;
+        self.relations = None;
         self.sel_artifacts = HashSet::new();
         self.sel_worktrees = Vec::new();
         self.sel_sessions = Vec::new();
@@ -301,6 +313,7 @@ impl DevState {
                     self.progress = p;
                 }
                 DevMsg::Tick(t) => self.tick = Some(t),
+                DevMsg::Related(r) => self.relations = Some(Arc::new(r)),
                 DevMsg::Scanned(scan) => {
                     self.set_scan(scan);
                     done = true;
@@ -407,6 +420,10 @@ impl DevState {
     /// e lo dice nella striscia gialla; le sessioni si ricontrollano comunque prima di cancellarle.
     /// `shortfall`: i Cestini che non bastano per il piano (`xiox_app::recycle_shortfall`).
     pub fn open_confirm_with(&mut self, now_ms: i64, shortfall: impl Fn(&CleanPlan) -> Vec<(char, u64, u64)>) {
+        if self.section == Section::Copies {
+            self.notice = Some(COPIES_LOOK_ONLY.into());
+            return;
+        }
         let Some(scan) = self.scan.clone() else { return };
         let mode = self.settings.remove_mode;
         let section = self.section;
@@ -567,10 +584,13 @@ impl DevState {
         }
     }
 
+    /// Before an analysis, or over a report, there is no list to look at: the choice is ignored, not refused with an
+    /// error that would stay on screen over the analysis that follows.
     pub fn select_category(&mut self, c: DevCategory) -> Result<(), String> {
         self.editable()?;
-        self.analysis()?;
-        self.set_section(c.into());
+        if self.analysis().is_ok() {
+            self.set_section(c.into());
+        }
         Ok(())
     }
 
@@ -581,6 +601,9 @@ impl DevState {
     /// refused here too.
     pub fn toggle(&mut self, row: &str) -> Result<(), String> {
         self.editable()?;
+        if row.starts_with("c:") || row.starts_with("h:copies:") {
+            return Err(COPIES_LOOK_ONLY.into());
+        }
         let scan = self.analysis()?;
         if let Some(id) = row.strip_prefix("p:") {
             let r = scan.projects.iter().find(|r| r.id == id).ok_or_else(|| unknown_row(row))?;
@@ -644,11 +667,15 @@ impl DevState {
     /// «All» / «None» of the open list: the rows the table lets you tick.
     pub fn select_all(&mut self, on: bool) -> Result<(), String> {
         self.editable()?;
+        if self.section == Section::Copies {
+            return Err(COPIES_LOOK_ONLY.into());
+        }
         let scan = self.analysis()?;
         match self.section {
             Section::Projects => select_all_artifacts(&scan.projects, &mut self.sel_artifacts, on),
             Section::Worktrees => select_reports(&scan.worktrees, &mut self.sel_worktrees, on),
             Section::Sessions => select_sessions(&scan.archived, &mut self.sel_sessions, on),
+            Section::Copies => unreachable!("refused above"),
         }
         Ok(())
     }
@@ -660,9 +687,25 @@ impl DevState {
         Ok(())
     }
 
+    /// From which share of the same files a folder without git is a copy: it changes the list at once.
+    pub fn set_copy_share(&mut self, percent: u32) -> Result<(), String> {
+        self.editable()?;
+        self.settings.copy_share = percent.clamp(xiox_model::LEAST_COPY_SHARE, 100);
+        self.save();
+        Ok(())
+    }
+
     pub fn set_remove_mode(&mut self, mode: RemoveMode) -> Result<(), String> {
         self.editable()?;
         self.settings.remove_mode = mode;
+        self.save();
+        Ok(())
+    }
+
+    /// How the projects are listed: it changes the rows, never what is ticked.
+    pub fn set_layout(&mut self, layout: ProjectLayout) -> Result<(), String> {
+        self.editable()?;
+        self.settings.layout = layout;
         self.save();
         Ok(())
     }
@@ -828,6 +871,8 @@ pub fn session_agent_id(a: Agent) -> &'static str {
 pub fn real_scan(settings: Settings, admin: bool, outbox: Outbox<DevMsg>) {
     let step = |t: &str, p: f32| outbox.send(DevMsg::Step(t.to_string(), p));
     let scan = xiox_app::run_scan(&settings, admin, &step);
+    let related = find_relations(&scan, &settings, &step);
+    outbox.send(DevMsg::Related(related));
     outbox.send(DevMsg::Scanned(scan));
 }
 
@@ -925,16 +970,25 @@ pub fn shortfall_text(short: &[(char, u64, u64)]) -> String {
     parts.join(" ")
 }
 
+/// The empty `Copies` of a search that did not look everywhere.
+pub const COPIES_CUT_SHORT: &str = "The search stopped before looking everywhere (see Warnings), so copies may be missing: press “Analyze” again.";
+
+/// Why nothing in Copies can be ticked or cleaned yet.
+pub const COPIES_LOOK_ONLY: &str = "Copies can be looked at for now; cleaning them comes in a later version.";
+
 pub fn confirm_title(section: Section) -> &'static str {
     match section {
         Section::Projects => "Clean the selected folders?",
         Section::Worktrees => "Remove the selected worktrees?",
         Section::Sessions => "Delete the selected archived sessions?",
+        // Never opened: copies are looked at only.
+        Section::Copies => "Copies",
     }
 }
 
 pub fn confirm_text(section: Section, mode: RemoveMode) -> &'static str {
     match (section, mode) {
+        (Section::Copies, _) => COPIES_LOOK_ONLY,
         (Section::Sessions, RemoveMode::Recycle) => "A copy is put in the Recycle Bin before deletion, when the file exists.",
         (Section::Sessions, RemoveMode::Permanent) => "The sessions are deleted permanently.",
         (Section::Worktrees, RemoveMode::Recycle) => {
@@ -1035,6 +1089,8 @@ pub fn section_stats(scan: &DevScan, section: Section, sa: &HashSet<String>, sw:
         Section::Projects => artifact_stats(&scan.projects, sa),
         Section::Worktrees => report_stats(&scan.worktrees, sw),
         Section::Sessions => session_stats(&scan.archived, ss),
+        // Nothing can be ticked there yet.
+        Section::Copies => (0, 0, 0),
     }
 }
 
@@ -1076,6 +1132,7 @@ pub fn section_action(scan: &DevScan, section: Section, sa: &HashSet<String>, sw
             sessions: chosen_sessions(&scan.archived, ss).map(|s| (s.agent, s.id.clone())).collect(),
             ..Default::default()
         },
+        Section::Copies => Action::default(),
     }
 }
 
@@ -1085,6 +1142,7 @@ pub fn selection_text(section: Section, n: usize) -> String {
         Section::Projects => plural(n, "folder", "folders"),
         Section::Worktrees => plural(n, "worktree", "worktrees"),
         Section::Sessions => plural(n, "session", "sessions"),
+        Section::Copies => plural(n, "copy", "copies"),
     }
 }
 
@@ -1094,6 +1152,7 @@ pub fn selected_text(section: Section, n: usize) -> String {
         Section::Projects => plural(n, "folder selected", "folders selected"),
         Section::Worktrees => plural(n, "worktree selected", "worktrees selected"),
         Section::Sessions => plural(n, "session selected", "sessions selected"),
+        Section::Copies => plural(n, "copy selected", "copies selected"),
     }
 }
 
@@ -1103,6 +1162,8 @@ pub fn clean_button(section: Section, n: usize) -> String {
         Section::Projects => "Clean",
         Section::Worktrees => "Remove",
         Section::Sessions => "Delete",
+        // No button there: copies are looked at only.
+        Section::Copies => "Remove",
     };
     if n == 0 {
         verb.into()
@@ -1316,6 +1377,7 @@ pub fn tick_text(t: &Tick) -> String {
 /// `--only-root`: solo la cartella data, niente sessioni né altri dischi.
 pub fn only_root_settings(mut s: Settings, dir: PathBuf) -> Settings {
     s.session_projects = false;
+    s.only_root = Some(dir.clone());
     s.roots = vec![dir];
     s.scan_roots = true;
     s.all_drives = false;
@@ -1339,13 +1401,6 @@ pub fn analysis_failed(scan: &DevScan) -> bool {
     scan.warnings.iter().any(|w| w == ANALYSIS_FAILED)
 }
 
-/// Il fallimento dell'analisi prima degli altri avvisi.
-pub fn ordered_warnings(warnings: &[String]) -> Vec<&String> {
-    let (mut first, rest): (Vec<&String>, Vec<&String>) = warnings.iter().partition(|w| w.as_str() == ANALYSIS_FAILED);
-    first.extend(rest);
-    first
-}
-
 /// Cosa dire in una sezione vuota: dopo un'analisi fallita le liste vuote non significano «niente».
 pub fn empty_text(section: Section, failed: bool) -> &'static str {
     match section {
@@ -1353,6 +1408,7 @@ pub fn empty_text(section: Section, failed: bool) -> &'static str {
         Section::Projects => "No project found.",
         Section::Worktrees => "No worktree created by an agent.",
         Section::Sessions => "No archived session.",
+        Section::Copies => "No copies of your projects were found.",
     }
 }
 

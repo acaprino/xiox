@@ -3,7 +3,7 @@
 
 export type SectionId = 'cleanup' | 'registry' | 'developers';
 export type Tone = 'info' | 'ok' | 'warn' | 'error';
-export type LevelView = 'recommended' | 'optional' | 'caution';
+export type LevelView = 'recommended' | 'optional' | 'caution' | 'danger';
 export type Check = 'on' | 'off' | 'mixed' | 'none';
 /** `group` is a category header of a list that shows its categories one after another: it carries the category's own check box, count and size. `header` is a plain sub-heading. */
 export type RowKind = 'item' | 'header' | 'child' | 'group';
@@ -11,6 +11,12 @@ export type ColumnKind = 'name' | 'cell' | 'level' | 'size';
 
 export interface AppInfo { version: string; admin: boolean; ramTotalBytes: number; profileMismatch: string | null; fake: boolean }
 export interface AboutView { version: string; winapp2: string; attribution: string }
+/** The tray program's switches; `available` is false in a window that must not touch it (`--only-root`). */
+export interface SentinelSettings { inTray: boolean; startWithWindows: boolean; watch: boolean }
+export interface AlertView { atMs: number; title: string; text: string }
+export interface AutoClean { enabled: boolean; everyDays: number; entries: string[] }
+export interface AutoEntryView { key: string; label: string; group: string; chosen: boolean }
+export interface SentinelView extends SentinelSettings { available: boolean; alerts: AlertView[]; auto: { enabled: boolean; everyDays: number; entries: AutoEntryView[] } }
 export interface JobView { label: string; fraction: number; detail: string | null }
 export interface StatusView { badge: string; text: string }
 export interface NavItem { id: string; name: string; note: string | null; bytes: number | null; active: boolean }
@@ -51,7 +57,7 @@ export interface SectionView {
   section: SectionId; rev: number; job: JobView | null; status: StatusView;
   nav: NavItem[]; options: OptionView[]; title: string; subtitle: string;
   columns: ColumnView[]; rows: RowView[]; bulk: boolean; empty: EmptyView | null;
-  notices: NoticeView[]; actions: ActionView[]; search: SearchView | null;
+  notices: NoticeView[]; warnings: string[]; actions: ActionView[]; search: SearchView | null;
   dialog: DialogView | null; report: ReportView | null; footer: string | null;
 }
 export interface CmdError { kind: 'refused' | 'failed'; message: string }
@@ -64,8 +70,9 @@ export type RegistryIntent =
   | { kind: 'toggleCategory'; index: number } | { kind: 'toggle'; row: string } | { kind: 'selectAll'; on: boolean }
   | { kind: 'scan' } | { kind: 'openFix' } | { kind: 'fix'; backup: boolean } | { kind: 'closeDialog' };
 export type DevIntent =
-  | { kind: 'select'; category: 'projects' | 'worktrees' | 'sessions' } | { kind: 'toggle'; row: string } | { kind: 'selectAll'; on: boolean }
-  | { kind: 'setInactiveDays'; days: number } | { kind: 'setRemoveMode'; mode: 'recycle' | 'permanent' } | { kind: 'setScanRoots'; on: boolean }
+  | { kind: 'select'; category: 'projects' | 'worktrees' | 'copies' | 'sessions' } | { kind: 'toggle'; row: string } | { kind: 'selectAll'; on: boolean }
+  | { kind: 'setInactiveDays'; days: number } | { kind: 'setCopyShare'; percent: number } | { kind: 'setRemoveMode'; mode: 'recycle' | 'permanent' } | { kind: 'setLayout'; layout: 'tree' | 'flat' }
+  | { kind: 'setScanRoots'; on: boolean }
   | { kind: 'selectRoot'; index: number | null } | { kind: 'removeRoot' } | { kind: 'analyze' } | { kind: 'openConfirm' }
   | { kind: 'setAck'; on: boolean } | { kind: 'confirm' } | { kind: 'permanent' } | { kind: 'closeDialog' } | { kind: 'cancel' };
 export type AnyIntent = CleanupIntent | RegistryIntent | DevIntent;

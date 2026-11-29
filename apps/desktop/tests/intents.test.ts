@@ -50,12 +50,18 @@ test('actions, buttons and options map to their section\'s intent', () => {
   assert.equal(optionIntent('registry', toggle('cat:x'), true), null);
   assert.equal(optionIntent('registry', toggle('cat:'), true), null);
   assert.deepEqual(optionIntent('developers', number('inactiveDays'), 45), { kind: 'setInactiveDays', days: 45 });
+  assert.deepEqual(optionIntent('developers', number('copyShare'), 60), { kind: 'setCopyShare', percent: 60 });
+  assert.equal(optionIntent('developers', number('copyShare'), 'x'), null);
   assert.equal(optionIntent('developers', number('inactiveDays'), Number.NaN), null);
   assert.equal(optionIntent('developers', number('inactiveDays'), 'x'), null);
   const removeMode = choice('removeMode');
   assert.deepEqual(optionIntent('developers', removeMode, 'permanent'), { kind: 'setRemoveMode', mode: 'permanent' });
   assert.deepEqual(optionIntent('developers', removeMode, 'recycle'), { kind: 'setRemoveMode', mode: 'recycle' });
   assert.equal(optionIntent('developers', removeMode, 'delete'), null);
+  const layout = choice('layout');
+  assert.deepEqual(optionIntent('developers', layout, 'flat'), { kind: 'setLayout', layout: 'flat' });
+  assert.deepEqual(optionIntent('developers', layout, 'tree'), { kind: 'setLayout', layout: 'tree' });
+  assert.equal(optionIntent('developers', layout, 'grid'), null);
   assert.deepEqual(optionIntent('developers', toggle('scanRoots'), true), { kind: 'setScanRoots', on: true });
   assert.deepEqual(optionIntent('developers', list('roots'), 1), { kind: 'selectRoot', index: 1 });
   assert.deepEqual(optionIntent('developers', list('roots'), null), { kind: 'selectRoot', index: null });
@@ -77,6 +83,7 @@ test('rows, categories, search and bulk selection map to their section\'s intent
   assert.deepEqual(selectIntent('developers', 'worktrees'), { kind: 'select', category: 'worktrees' });
   assert.deepEqual(selectIntent('developers', 'projects'), { kind: 'select', category: 'projects' });
   assert.deepEqual(selectIntent('developers', 'sessions'), { kind: 'select', category: 'sessions' });
+  assert.deepEqual(selectIntent('developers', 'copies'), { kind: 'select', category: 'copies' });
   assert.equal(selectIntent('developers', 'cat:browser'), null);
   assert.equal(selectIntent('registry', 'x'), null);
 

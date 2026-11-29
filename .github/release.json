@@ -19,6 +19,7 @@
     "crates/xiox-project/Cargo.toml",
     "crates/xiox-rules/Cargo.toml",
     "crates/xiox-scanner/Cargo.toml",
+    "crates/xiox-sentinel/Cargo.toml",
     "crates/xiox-sessions/Cargo.toml"
   ],
   "locks": [
@@ -39,6 +40,7 @@
     "xiox-project",
     "xiox-rules",
     "xiox-scanner",
+    "xiox-sentinel",
     "xiox-sessions"
   ],
   "prepare": []

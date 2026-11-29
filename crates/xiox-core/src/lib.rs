@@ -3,6 +3,7 @@
 
 pub mod account;
 pub mod app;
+pub mod autoclean;
 pub mod browserdb;
 pub mod cleaner;
 pub mod cleanup;

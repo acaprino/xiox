@@ -105,6 +105,10 @@ pub enum Event {
     Error { message: String },
 }
 
+/// What an [`Observer`] compares with: each item's key and its bytes (`None`: never measured). Saved and read back by a
+/// process that does not stay running.
+pub type Baseline = BTreeMap<String, Option<u64>>;
+
 pub struct Observer {
     params: Params,
     project: Project,
@@ -162,6 +166,29 @@ impl Observer {
             growth_fired: false,
             worktrees_fired: false,
         }
+    }
+
+    /// An observer whose baseline was saved earlier, given this process's first scan, and the events it raises.
+    pub fn resume(baseline: &Baseline, scan: ProjectScan, params: Params, now_ms: i64, partial: &HashSet<String>) -> (Self, Vec<Event>) {
+        let mut empty = scan.clone();
+        empty.items = Vec::new();
+        let mut observer = Self::new_measured(empty, params, now_ms, partial);
+        observer.baseline = baseline.iter().map(|(key, bytes)| (key.clone(), *bytes)).collect();
+        let events = observer.update_measured(scan, now_ms, partial);
+        (observer, events)
+    }
+
+    /// The baseline compared with, its unmeasured items filled by their first measure.
+    pub fn kept_baseline(&self) -> Baseline {
+        self.baseline.iter().map(|(key, bytes)| (key.clone(), *bytes)).collect()
+    }
+
+    /// The items of now as a new baseline; one not measured keeps the size it had in the old one.
+    pub fn current_baseline(&self) -> Baseline {
+        self.items
+            .iter()
+            .map(|v| (v.item.key.clone(), v.item.bytes.or_else(|| self.baseline.get(&v.item.key).copied().flatten())))
+            .collect()
     }
 
     /// The project as the last scan the observer accepted saw it.

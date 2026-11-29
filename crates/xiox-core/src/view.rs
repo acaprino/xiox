@@ -41,6 +41,8 @@ pub enum LevelView {
     Recommended,
     Optional,
     Caution,
+    /// Risky to remove (recent activity, no git): only for what the project search lists; never ticked with the others.
+    Danger,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -93,6 +95,38 @@ pub struct AboutView {
     pub version: String,
     pub winapp2: String,
     pub attribution: String,
+}
+
+/// The tray program's switches and its last notices, as Settings shows them.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SentinelView {
+    /// `false` in a window that must not deal with the tray program (`--only-root`): no switches are shown.
+    pub available: bool,
+    pub in_tray: bool,
+    pub start_with_windows: bool,
+    pub watch: bool,
+    /// Newest first; text to show only (the tray program writes them without administrator rights).
+    pub alerts: Vec<xiox_model::Alert>,
+    pub auto: AutoCleanView,
+}
+
+/// Automatic cleaning as Settings shows it.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AutoCleanView {
+    pub enabled: bool,
+    pub every_days: u32,
+    pub entries: Vec<AutoEntryView>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AutoEntryView {
+    pub key: String,
+    pub label: String,
+    pub group: String,
+    pub chosen: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -313,6 +347,8 @@ pub struct SectionView {
     #[serde(deserialize_with = "required")]
     pub empty: Option<EmptyView>,
     pub notices: Vec<NoticeView>,
+    /// The warnings of an analysis, one line each: the page lists them aside (the sidebar), not over the list.
+    pub warnings: Vec<String>,
     pub actions: Vec<ActionView>,
     #[serde(deserialize_with = "required")]
     pub search: Option<SearchView>,
@@ -359,6 +395,7 @@ pub enum RegistryIntent {
 pub enum DevCategory {
     Projects,
     Worktrees,
+    Copies,
     Sessions,
 }
 
@@ -395,7 +432,9 @@ pub enum DevIntent {
     Toggle { row: String },
     SelectAll { on: bool },
     SetInactiveDays { days: u32 },
+    SetCopyShare { percent: u32 },
     SetRemoveMode { mode: RemoveModeView },
+    SetLayout { layout: xiox_model::ProjectLayout },
     SetScanRoots { on: bool },
     SelectRoot { index: Option<usize> },
     RemoveRoot,
@@ -432,7 +471,7 @@ pub(crate) fn blank_row(id: String, kind: RowKind) -> RowView {
 /// A row that the box of its category or sub-heading, and «select all», may tick: an item that can be chosen, with a
 /// box, and not at the Caution level (a free-space wipe is never one click away).
 pub(crate) fn eligible(r: &RowView) -> bool {
-    r.kind == RowKind::Item && r.enabled && r.check != Check::None && r.level != Some(LevelView::Caution)
+    r.kind == RowKind::Item && r.enabled && r.check != Check::None && !matches!(r.level, Some(LevelView::Caution | LevelView::Danger))
 }
 
 /// The box of a set of rows: on when every row it may tick is ticked, off when none is, mixed in between, none when
@@ -599,6 +638,7 @@ mod tests {
             bulk: true,
             empty: Some(EmptyView { title: "t".into(), text: "x".into() }),
             notices: vec![NoticeView { tone: Tone::Info, text: "n".into(), more: vec!["m".into()] }],
+            warnings: vec!["w".into()],
             actions: vec![ActionView { id: "analyze".into(), label: "Analyze".into(), key: Some("a".into()), enabled: true, primary: false }],
             search: Some(SearchView { placeholder: "Search".into(), value: String::new() }),
             dialog: Some(DialogView {
@@ -634,6 +674,16 @@ mod tests {
             }),
             footer: Some("f".into()),
         }
+    }
+
+    #[test]
+    fn eligible_never_takes_a_danger_row() {
+        let item = |level| RowView { check: Check::Off, enabled: true, level, ..blank_row("x".into(), RowKind::Item) };
+        assert!(eligible(&item(Some(LevelView::Recommended))));
+        assert!(eligible(&item(None)));
+        assert!(!eligible(&item(Some(LevelView::Caution))));
+        assert!(!eligible(&item(Some(LevelView::Danger))));
+        assert_eq!(serde_json::to_value(LevelView::Danger).unwrap(), json!("danger"));
     }
 
     #[test]
@@ -745,6 +795,8 @@ mod tests {
         assert_eq!(intent, DevIntent::SelectRoot { index: None });
         let intent: DevIntent = serde_json::from_value(json!({ "kind": "setInactiveDays", "days": 90 })).unwrap();
         assert_eq!(intent, DevIntent::SetInactiveDays { days: 90 });
+        let intent: DevIntent = serde_json::from_value(json!({ "kind": "setCopyShare", "percent": 60 })).unwrap();
+        assert_eq!(intent, DevIntent::SetCopyShare { percent: 60 });
         assert_eq!(serde_json::to_value(DevIntent::OpenConfirm).unwrap(), json!({ "kind": "openConfirm" }));
         assert_eq!(serde_json::to_value(RegistryIntent::Fix { backup: true }).unwrap(), json!({ "kind": "fix", "backup": true }));
         assert_eq!(serde_json::to_value(CleanupIntent::SetOnlyOld { on: true }).unwrap(), json!({ "kind": "setOnlyOld", "on": true }));
@@ -752,5 +804,8 @@ mod tests {
         assert_eq!(serde_json::to_value(CleanupIntent::SelectAll { on: true }).unwrap(), json!({ "kind": "selectAll", "on": true }));
         assert!(serde_json::from_value::<CleanupIntent>(json!({ "kind": "select", "category": "builtin:System" })).is_err());
         assert!(serde_json::from_value::<DevIntent>(json!({ "kind": "format-c" })).is_err());
+        let intent: DevIntent = serde_json::from_value(json!({ "kind": "setLayout", "layout": "flat" })).unwrap();
+        assert_eq!(intent, DevIntent::SetLayout { layout: xiox_model::ProjectLayout::Flat });
+        assert!(serde_json::from_value::<DevIntent>(json!({ "kind": "setLayout", "layout": "grid" })).is_err());
     }
 }

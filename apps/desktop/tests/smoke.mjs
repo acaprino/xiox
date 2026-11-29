@@ -19,6 +19,11 @@ const TITLES = { cleanup: 'Cleanup', registry: 'Registry', developers: 'Develope
 /** The widths where the frame changes (340 is the smallest, 620 and 860 and 1000 are its steps) and a wide one. */
 const SIZES = [[340, 700], [620, 700], [1000, 640], [1440, 900]];
 
+// A check of Sigrid is Ark UI's: its role is a hidden input under the box that is drawn, and a pointer at the input's place
+// lands on the box or, in a list, on a heading that stays in sight over the rows. The click goes to the input itself, as
+// Sigrid's own tests do (fireEvent.click): what it sends is what the page does with a press of the box.
+const tick = (box) => box.dispatchEvent('click');
+
 const failures = [];
 const expect = (ok, message) => { if (!ok) failures.push(message); };
 const settle = (page, ms = 150) => page.waitForTimeout(ms);
@@ -55,7 +60,7 @@ async function fit(page, label) {
       const r = dialog.getBoundingClientRect();
       if (r.left < -0.5 || r.top < -0.5 || r.right > innerWidth + 0.5 || r.bottom > innerHeight + 0.5) found.push('a dialog sticks out of the window');
     }
-    for (const region of document.querySelectorAll('main, [data-slot=panel-body], [data-slot=table-container]')) {
+    for (const region of document.querySelectorAll('main, [data-slot=panel-body], [data-slot=inspector-body], [data-slot=table-container]')) {
       if (region.scrollWidth > region.clientWidth + 1 && getComputedStyle(region).overflowX === 'visible') found.push(`${region.tagName.toLowerCase()} overflows sideways`);
     }
     return found;
@@ -137,13 +142,13 @@ try {
     const bin = page.getByRole('checkbox', { name: 'Windows log files' });
     expect(await bin.getAttribute('aria-checked') === 'false', 'a row that is not ticked says so');
     await clear(page);
-    await bin.click();
+    await tick(bin);
     await settle(page);
     expect(await sent(page, 'cleanup', 'toggle', (a) => a.intent.row === 'cat:4'), 'the box of a row sent no toggle of its id');
     expect(await page.getByRole('checkbox', { name: 'Windows log files' }).getAttribute('aria-checked') === 'true', 'the row did not come back ticked');
     // The master check at the head of the list asks for everything.
     await clear(page);
-    await page.getByRole('checkbox', { name: 'Select all' }).click();
+    await tick(page.getByRole('checkbox', { name: 'Select all' }));
     await settle(page);
     expect(await sent(page, 'cleanup', 'selectAll'), 'the master check sent no selectAll');
 
@@ -246,12 +251,12 @@ try {
     const kind = page.getByRole('checkbox', { name: 'Fonts', exact: true });
     expect(await kind.count() === 1, 'a kind of issue is a check in the sidebar');
     await clear(page);
-    await kind.click();
+    await tick(kind);
     await settle(page);
     expect(await sent(page, 'registry', 'toggleCategory'), 'the check of a kind of issue sent no toggleCategory');
     // A sub-heading with a box ticks the rows under it.
     await clear(page);
-    await page.getByRole('checkbox', { name: /^Missing shared DLLs \(4\)/ }).click();
+    await tick(page.getByRole('checkbox', { name: /^Missing shared DLLs \(4\)/ }));
     await settle(page);
     expect(await sent(page, 'registry', 'toggle', (a) => a.intent.row === 't:0'), 'the box of a sub-heading sent no toggle');
     await go(page, 'registry', 'backup');
@@ -272,6 +277,16 @@ try {
     await settle(page);
     expect(await page.getByRole('row', { name: /node_modules/ }).count() >= 1, 'the caret did not show the folders of the project');
     await fit(page, 'developers expanded');
+    // The analysis' warnings are not over the list: a row of the sidebar opens them aside, and closes them.
+    const warned = page.getByText(/OpenCode sessions could not be read/);
+    expect(await warned.count() === 0, 'a warning of the analysis shows over the list');
+    const warnings = page.getByRole('button', { name: /^Warnings/ });
+    await warnings.click();
+    await warned.first().waitFor({ timeout: 3000 }).catch(() => failures.push('the warnings did not open aside'));
+    await fit(page, 'developers warnings');
+    await page.screenshot({ path: `${out}developers-warnings.png` });
+    await warnings.click();
+    await settle(page);
     await clear(page);
     await page.getByRole('button', { name: /^Worktrees/ }).click();
     await settle(page);
@@ -301,7 +316,7 @@ try {
     const clean = gate.getByRole('button', { name: /^Clean/ });
     expect(await clean.isDisabled(), 'the confirming button is enabled before the warnings are read');
     await clear(page);
-    await ack.click();
+    await tick(ack);
     await settle(page);
     expect(await sent(page, 'developers', 'setAck', (a) => a.intent.on === true), 'ticking «I have read the warnings» sent no setAck');
     expect(await page.getByRole('dialog').getByRole('button', { name: /^Clean/ }).isEnabled(), 'ticking «I have read the warnings» did not enable the button');
@@ -317,6 +332,29 @@ try {
     expect(await page.getByText('Version').count() >= 1, 'About does not say the version');
     expect(await page.getByRole('switch', { name: 'Glass window' }).count() === 0, 'a browser has no glass: the switch is for a window of its own');
     await page.screenshot({ path: `${out}settings.png` });
+    // The tray's switches go to Rust; without the tray there is no start with Windows.
+    const startWithWindows = page.getByRole('switch', { name: 'Start with Windows' });
+    expect(await startWithWindows.count() === 1, 'Settings lacks Start with Windows');
+    await clear(page);
+    await tick(startWithWindows);
+    await settle(page);
+    expect((await calls(page)).some(([c, , a]) => c === 'sentinel_set' && a.settings.startWithWindows === true), 'Start with Windows sent no sentinel_set');
+    const watch = page.getByRole('switch', { name: 'Watch for growth' });
+    await clear(page);
+    await tick(watch);
+    await settle(page);
+    expect((await calls(page)).some(([c, , a]) => c === 'sentinel_set' && a.settings.watch === true && a.settings.startWithWindows === true), 'Watch for growth sent no sentinel_set with the other switches');
+    expect(await page.getByText(/Disk D: only/).count() >= 1, 'Settings does not list the recent alerts');
+    // Automatic cleaning: switched on, then an entry ticked; nothing is ticked by itself.
+    await tick(page.getByRole('switch', { name: 'Clean automatically' }));
+    await settle(page);
+    await clear(page);
+    await tick(page.getByRole('checkbox', { name: 'User temporary files' }));
+    await settle(page);
+    expect((await calls(page)).some(([c, , a]) => c === 'autoclean_set' && a.chosen.enabled === true && a.chosen.entries.join() === 'cat:User temporary files'), 'ticking an entry sent no autoclean_set with it alone');
+    await tick(page.getByRole('switch', { name: 'Keep Xiox in the tray' }));
+    await settle(page);
+    expect(await startWithWindows.isDisabled() && await watch.isDisabled(), 'a switch stays enabled without the tray');
     // The palette lists the views, the look and the app's own commands.
     await page.keyboard.press('Control+k');
     const palette = page.getByRole('dialog');

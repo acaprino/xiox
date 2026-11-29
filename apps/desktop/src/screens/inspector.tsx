@@ -5,8 +5,9 @@ import { DescriptionList, Note } from '@acaprino/sigrid/components';
 import { Column, Text, TextList } from '@acaprino/sigrid/primitives';
 import { Inspector } from '@acaprino/sigrid/layout';
 import type { Controller } from '../controller.ts';
+import { panelOptions } from '../policy.ts';
 import type { RowView, SectionView } from '../types.ts';
-import { OptionControl, panelOptions } from './options.tsx';
+import { OptionControl } from './options.tsx';
 
 const NUMBERS = new Set(['files', 'size']);
 const word = (key: string): string => key.charAt(0).toUpperCase() + key.slice(1);
@@ -28,10 +29,12 @@ function Details({ row }: { row: RowView }) {
 }
 
 export function SectionInspector({ c, view, row }: { c: Controller; view: SectionView; row: RowView | null }) {
-  const kind = c.ui.inspector;
+  // The warnings panel has nothing to show once its list is empty (a new analysis, another section).
+  const kind = c.ui.inspector === 'warnings' && view.warnings.length === 0 ? null : c.ui.inspector;
   const options = panelOptions(view);
   return (
-    <Inspector title={kind === 'options' ? 'Options' : 'Details'} open={kind !== null} onOpenChange={(open) => { if (!open) c.closeInspector(); }}>
+    <Inspector title={kind === 'options' ? 'Options' : kind === 'warnings' ? 'Warnings' : 'Details'} open={kind !== null} onOpenChange={(open) => { if (!open) c.closeInspector(); }}>
+      {kind === 'warnings' ? <TextList items={view.warnings.map((line, at) => <Text key={`${at}:${line}`} pre>{line}</Text>)} /> : null}
       {kind === 'details' ? (
         row === null
           ? <Text variant="muted">Select a row to see its details: paths, files in use, why.</Text>

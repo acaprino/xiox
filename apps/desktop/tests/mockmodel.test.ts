@@ -12,7 +12,7 @@ const HOME: Record<SectionId, string> = { cleanup: 'analyzed', registry: 'analyz
 const STATES: Record<SectionId, string[]> = {
   cleanup: ['idle', 'analyzing', 'analyzed', 'confirm', 'cleaning', 'report', 'cancelled'],
   registry: ['idle', 'scanning', 'analyzed', 'backup', 'fixing', 'fixed'],
-  developers: ['idle', 'analyzing', 'projects', 'worktrees', 'sessions', 'confirm', 'shortfall', 'cleaning', 'report', 'cancelled'],
+  developers: ['idle', 'analyzing', 'projects', 'worktrees', 'copies', 'sessions', 'confirm', 'shortfall', 'cleaning', 'report', 'cancelled'],
 };
 
 function checks(view: SectionView): Record<string, string> {
@@ -393,4 +393,22 @@ test('Save as text… marks the report saved, only a report that can be saved, a
   assert.equal(model.view('cleanup').report?.saved, null, 'a report arrived at again starts unsaved');
   model.go('cleanup', 'analyzed');
   assert.equal(model.saveReport('cleanup').report, null, 'nothing to save without a report');
+});
+
+test('the mock keeps the sentinel switches it is given', () => {
+  const model = fresh();
+  const first = model.sentinel();
+  assert.deepEqual([first.available, first.inTray, first.startWithWindows, first.watch], [true, true, false, false]);
+  assert.ok(first.alerts.length >= 2, 'the fixture has recent alerts');
+  const changed = model.setSentinel({ inTray: true, startWithWindows: true, watch: true });
+  assert.deepEqual([changed.startWithWindows, changed.watch], [true, true]);
+  assert.deepEqual(changed.alerts, first.alerts, 'the switches do not touch the alerts');
+});
+
+test('automatic cleaning starts off with nothing ticked, and ticks only what it is given', () => {
+  const model = fresh();
+  const first = model.sentinel().auto;
+  assert.deepEqual([first.enabled, first.entries.filter((e) => e.chosen).length], [false, 0]);
+  const changed = model.setAutoClean({ enabled: true, everyDays: 1, entries: ['cat:User temporary files'] }).auto;
+  assert.deepEqual([changed.enabled, changed.everyDays, changed.entries.filter((e) => e.chosen).map((e) => e.key)], [true, 1, ['cat:User temporary files']]);
 });

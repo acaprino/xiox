@@ -1,10 +1,12 @@
 //! Embeds the Windows manifest: the release exe always asks for administrator rights;
 //! debug builds and test binaries use `asInvoker`, so `cargo test` and `cargo run`
-//! work from a shell without elevation.
+//! work from a shell without elevation. `XIOX_UI_ADMIN` gives a debug build the release's manifest, to try what
+//! depends on the elevation (the tray) on a build CI made.
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let release = std::env::var("PROFILE").as_deref() == Ok("release");
-    let manifest = if release { "xiox-ui.manifest" } else { "xiox-ui.dev.manifest" };
+    let admin = std::env::var("PROFILE").as_deref() == Ok("release") || std::env::var_os("XIOX_UI_ADMIN").is_some();
+    let manifest = if admin { "xiox-ui.manifest" } else { "xiox-ui.dev.manifest" };
+    println!("cargo:rerun-if-env-changed=XIOX_UI_ADMIN");
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=xiox-ui.manifest");
     println!("cargo:rerun-if-changed=xiox-ui.dev.manifest");

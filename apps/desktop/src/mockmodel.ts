@@ -113,11 +113,12 @@
 //
 // `go(s, state)` jumps to a named state (smoke only): resets the tick counter and `back`.
 
-import type { AboutView, AnyIntent, AppInfo, Check, DialogView, RowView, SectionId, SectionView } from './types.ts';
+import type { AutoClean, AboutView, AnyIntent, AppInfo, Check, DialogView, RowView, SectionId, SectionView, SentinelSettings, SentinelView } from './types.ts';
 
 export interface Fixture {
   app: AppInfo;
   about: AboutView;
+  sentinel: SentinelView;
   views: Record<SectionId, Record<string, SectionView>>;
 }
 
@@ -127,7 +128,7 @@ const INITIAL: Record<SectionId, string> = { cleanup: 'idle', registry: 'idle', 
 const HOME: Record<SectionId, string> = { cleanup: 'analyzed', registry: 'analyzed', developers: 'projects' };
 const ANALYZED: Record<SectionId, readonly string[]> = {
   cleanup: ['analyzed', 'interrupted'], registry: ['analyzed'],
-  developers: ['projects', 'worktrees', 'sessions'],
+  developers: ['projects', 'worktrees', 'copies', 'sessions'],
 };
 /** What the Save as text… command writes (Rust names the real file; the page never sees a path). */
 const SAVED = 'Report saved.';
@@ -147,7 +148,7 @@ const CANCEL_TO: Partial<Record<SectionId, Record<string, string | null>>> = {
 };
 const OPEN_KIND: Record<SectionId, string> = { cleanup: 'openConfirm', registry: 'openFix', developers: 'openConfirm' };
 const DIALOG: Record<SectionId, string> = { cleanup: 'confirm', registry: 'backup', developers: 'confirm' };
-const DEV_CATEGORIES = ['projects', 'worktrees', 'sessions'];
+const DEV_CATEGORIES = ['projects', 'worktrees', 'copies', 'sessions'];
 const TICKS = 3;
 
 /** What it takes to run: the dialog state, the dialog button and the busy state it starts; null when the intent is not a run. */
@@ -160,7 +161,7 @@ function runRule(s: SectionId, intent: AnyIntent): { from: string; button: strin
 }
 
 /** A row that a group box or «select all» may change: an item or a child, enabled, with a check, and not a `caution` one. */
-const eligible = (r: RowView): boolean => (r.kind === 'item' || r.kind === 'child') && r.enabled && r.check !== 'none' && r.level !== 'caution';
+const eligible = (r: RowView): boolean => (r.kind === 'item' || r.kind === 'child') && r.enabled && r.check !== 'none' && r.level !== 'caution' && r.level !== 'danger';
 
 /** A row with a box over other rows: a category (`group`) or a sub-heading (`header`). */
 const isBox = (r: RowView): boolean => r.kind === 'group' || r.kind === 'header';
@@ -191,6 +192,7 @@ function recount(rows: RowView[]): void {
 }
 
 export class MockModel {
+  private tray: SentinelView;
   private readonly work: Fixture['views'];
   private readonly state: Record<SectionId, string>;
   private readonly revs: Record<SectionId, number>;
@@ -199,6 +201,7 @@ export class MockModel {
   private readonly ticks: Record<SectionId, number> = { cleanup: 0, registry: 0, developers: 0 };
 
   constructor(fixture: Fixture) {
+    this.tray = structuredClone(fixture.sentinel);
     // A working copy: toggles and acks change it, the fixture stays as loaded.
     this.work = structuredClone(fixture.views);
     this.state = { ...INITIAL };
@@ -206,6 +209,21 @@ export class MockModel {
     for (const s of SECTIONS) {
       if (!this.work[s][this.state[s]]) throw new Error(`the fixture has no ${s}:${this.state[s]}`);
     }
+  }
+
+  sentinel(): SentinelView {
+    return structuredClone(this.tray);
+  }
+
+  setAutoClean(chosen: AutoClean): SentinelView {
+    const entries = this.tray.auto.entries.map((e) => ({ ...e, chosen: chosen.entries.includes(e.key) }));
+    this.tray = { ...this.tray, auto: { enabled: chosen.enabled, everyDays: chosen.everyDays, entries } };
+    return this.sentinel();
+  }
+
+  setSentinel(settings: SentinelSettings): SentinelView {
+    this.tray = { ...this.tray, ...settings };
+    return this.sentinel();
   }
 
   /** Opens a section: its current view. */

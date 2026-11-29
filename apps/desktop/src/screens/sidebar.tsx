@@ -46,6 +46,20 @@ function Categories({ c, view, state }: { c: Controller; view: SectionView; stat
   );
 }
 
+/** The warnings of the analysis: a row under the categories (it stays, as an icon, on the rail) that opens them aside. */
+function Warnings({ c, view, state }: { c: Controller; view: SectionView; state: SidebarState }) {
+  return (
+    <SidebarGroup>
+      <NavItem
+        icon={<Icon name="alert" />}
+        aria-pressed={c.ui.inspector === 'warnings'}
+        end={<Count value={view.warnings.length} label="warnings" />}
+        onClick={() => { state.onOpenChange(false); c.toggleInspector('warnings'); }}
+      >Warnings</NavItem>
+    </SidebarGroup>
+  );
+}
+
 /** The kinds of issue Registry looks for: a row whose check is beside it; the whole row ticks it. */
 function Kinds({ c, view }: { c: Controller; view: SectionView }) {
   const kinds = view.options.filter((o): o is Extract<OptionView, { kind: 'toggle' }> => o.kind === 'toggle');
@@ -71,7 +85,7 @@ function Kinds({ c, view }: { c: Controller; view: SectionView }) {
 const head = (title: string, count: number) => <SidebarRow>{title} <Count value={count} label="entries" /></SidebarRow>;
 
 /** The pages of Settings: a click goes to the section of the page. */
-function Pages({ state }: { state: SidebarState }) {
+function Pages({ state, sentinel }: { state: SidebarState; sentinel: boolean }) {
   const go = (id: string): void => {
     state.onOpenChange(false);
     document.getElementById(id)?.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
@@ -79,6 +93,7 @@ function Pages({ state }: { state: SidebarState }) {
   return (
     <SidebarGroup>
       <NavItem icon={<Icon name="appearance" />} current onClick={() => go('settings-appearance')}>Appearance</NavItem>
+      {sentinel ? <NavItem icon={<Icon name="pin" />} onClick={() => go('settings-sentinel')}>Sentinel</NavItem> : null}
       <NavItem icon={<Icon name="info" />} onClick={() => go('settings-about')}>About</NavItem>
     </SidebarGroup>
   );
@@ -86,7 +101,8 @@ function Pages({ state }: { state: SidebarState }) {
 
 export function SectionSidebar({ c, state }: { c: Controller; state: SidebarState }) {
   const view = c.view;
-  if (c.ui.settings) return <Sidebar aria-label="Settings" header={head('Settings', 2)} {...state}><Pages state={state} /></Sidebar>;
+  const sentinel = c.sentinel?.available === true;
+  if (c.ui.settings) return <Sidebar aria-label="Settings" header={head('Settings', sentinel ? 3 : 2)} {...state}><Pages state={state} sentinel={sentinel} /></Sidebar>;
   if (view === undefined) return <Sidebar aria-label="Sections" {...state} />;
   // Registry's options are the kinds of issue the scan looks for: they are its categories, rows with their check boxes.
   const kinds = view.nav.length === 0 && view.section === 'registry';
@@ -95,6 +111,7 @@ export function SectionSidebar({ c, state }: { c: Controller; state: SidebarStat
   return (
     <Sidebar aria-label={title} header={head(title, count)} {...state}>
       {view.nav.length > 0 ? <Categories c={c} view={view} state={state} /> : null}
+      {view.warnings.length > 0 ? <Warnings c={c} view={view} state={state} /> : null}
       {kinds ? <Kinds c={c} view={view} /> : null}
     </Sidebar>
   );

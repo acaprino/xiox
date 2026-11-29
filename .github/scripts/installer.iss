@@ -52,3 +52,13 @@ Name: "{autodesktop}\{#App}"; Filename: "{app}\{#Exe}"; Tasks: desktopicon
 [Run]
 ; shellexec: a program that asks for administrator rights starts through UAC.
 Filename: "{app}\{#Exe}"; Description: "{cm:LaunchProgram,{#App}}"; Flags: nowait postinstall skipifsilent shellexec
+
+; A tray program of its own (/DSentinel=<file>, Xiox): asked to close before its file is removed, and its start at
+; sign-in goes with it.
+#ifdef Sentinel
+[UninstallRun]
+Filename: "{app}\{#Sentinel}"; Parameters: "--quit"; Flags: runhidden skipifdoesntexist; RunOnceId: "quit-sentinel"
+
+[Registry]
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "{#App}"; Flags: uninsdeletevalue dontcreatekey
+#endif

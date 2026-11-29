@@ -5,6 +5,7 @@ edition = "2024"
 license = "Apache-2.0"
 
 [dependencies]
+rayon = "1.12.0"
 xiox-model = { path = "../xiox-model" }
 xiox-git = { path = "../xiox-git" }
 xiox-engine = { path = "../xiox-engine" }
@@ -14,6 +15,7 @@ xiox-mukade = { path = "../xiox-mukade" }
 xiox-cleaner = { path = "../xiox-cleaner" }
 xiox-sessions = { path = "../xiox-sessions" }
 xiox-disktree = { path = "../xiox-disktree" }
+sha1 = "0.10"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
