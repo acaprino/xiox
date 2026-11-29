@@ -4840,6 +4840,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "xiox-sentinel"
+version = "0.5.3"
+dependencies = [
+ "windows-sys 0.61.2",
+ "winreg",
+ "xiox-app",
+ "xiox-model",
+]
+
+[[package]]
 name = "xiox-sessions"
 version = "0.5.3"
 dependencies = [
