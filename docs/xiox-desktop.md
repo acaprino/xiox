@@ -388,7 +388,8 @@ why it stays (*Unsaved changes: the worktree stays*; such rows are greyed out an
 ticked). Worktrees created by hand are listed under `Other worktrees (created by hand, not
 removed from here)`: they have no box and are information only.
 
-**Copies.** After the analysis Xiox looks for the other copies of the repositories of your projects,
+**Copies.** After the analysis Xiox looks for the other copies of your repositories (those of the projects listed, and
+those the agents' sessions worked in, also when they have nothing to clean),
 anywhere on the PC, and for folders named after a project next to it (`supads-work-0.3.5` beside
 `supads`). A copy is a repository with the same first commit or the same `origin`. They sit under their
 project (the most recently used one when two of your projects are copies of each other), each with its

@@ -50,28 +50,60 @@ fn find_relations_within(scan: &DevScan, settings: &Settings, step: &dyn Fn(&str
     found
 }
 
-/// The repository a project belongs to: the nearest folder at or above its root that holds a `.git` folder (a main
-/// working tree). No git call.
-fn repository_of(root: &Path) -> Option<PathBuf> {
-    root.ancestors().find(|a| a.join(".git").is_dir()).map(normalize_path)
+/// The repository a folder belongs to: the nearest folder at or above it that holds a `.git` folder with a `HEAD` (a
+/// main working tree). No git call.
+fn repository_of(dir: &Path) -> Option<PathBuf> {
+    dir.ancestors().find(|a| a.join(".git").join("HEAD").is_file()).map(normalize_path)
+}
+
+/// The repositories the sessions worked in, with their latest activity: only those git may read, and never the home
+/// folder's own.
+fn session_repositories(sessions: &[xiox_app::Preloaded], inside_only: &dyn Fn(&Path) -> bool) -> Vec<(PathBuf, i64)> {
+    // A project has thousands of sessions: each folder is looked at once.
+    let mut folders: HashMap<String, (&Path, i64)> = HashMap::new();
+    for record in sessions.iter().flat_map(|p| p.loaded.items.iter()) {
+        let entry = folders.entry(path_key(&record.project_path)).or_insert((&record.project_path, i64::MIN));
+        entry.1 = entry.1.max(record.last_activity_ms);
+    }
+    let home = std::env::var_os("USERPROFILE").map(|v| path_key(Path::new(&v)));
+    let mut repositories: HashMap<String, (PathBuf, i64)> = HashMap::new();
+    for (dir, at) in folders.into_values() {
+        let Some(top) = repository_of(dir) else { continue };
+        let entry = repositories.entry(path_key(&top)).or_insert((top, i64::MIN));
+        entry.1 = entry.1.max(at);
+    }
+    repositories
+        .into_iter()
+        .filter(|(key, (top, _))| home.as_ref() != Some(key) && inside_only(top) && xiox_project::may_read_repository(top))
+        .map(|(_, found)| found)
+        .collect()
 }
 
 fn find(scan: &DevScan, settings: &Settings, step: &dyn Fn(&str, f32), identities: Duration, projects: Duration) -> Relations {
     let only = settings.only_root.as_deref().map(path_key);
     let inside_only = |p: &Path| only.as_deref().is_none_or(|o| key_within(&path_key(p), o));
 
-    // 1. The repositories of Analyze's projects, with the most recent activity of the projects in each.
+    // 1. The person's repositories, with their latest activity: those of Analyze's projects, and those a session worked
+    // in. Analyze lists only projects with something to clean; the copies of the others are looked for all the same.
+    // With `--only-root`, a repository above the folder is outside it: not looked at.
+    let mut known: Vec<(PathBuf, i64)> = scan
+        .projects
+        .iter()
+        .filter(|r| inside_only(&r.root))
+        .filter_map(|r| repository_of(&r.root).filter(|t| inside_only(t)).map(|top| (top, last_activity(r))))
+        .collect();
+    if settings.session_projects {
+        known.extend(session_repositories(&scan.sessions, &inside_only));
+    }
     let mut activity: HashMap<String, i64> = HashMap::new();
     let mut tops: Vec<PathBuf> = Vec::new();
-    for report in scan.projects.iter().filter(|r| inside_only(&r.root)) {
-        // With `--only-root`, a repository above the folder is outside it: not looked at.
-        let Some(top) = repository_of(&report.root).filter(|t| inside_only(t)) else { continue };
+    for (top, at) in known {
         let key = path_key(&top);
         if !activity.contains_key(&key) {
             tops.push(top);
         }
-        let at = activity.entry(key).or_insert(i64::MIN);
-        *at = (*at).max(last_activity(report));
+        let latest = activity.entry(key).or_insert(i64::MIN);
+        *latest = (*latest).max(at);
     }
     // The most recently used first: what runs out of time is what matters least.
     tops.sort_by_key(|t| (std::cmp::Reverse(activity.get(&path_key(t)).copied()), path_key(t)));
@@ -424,6 +456,37 @@ mod tests {
         assert_eq!(items(&rel, Category::Named), vec![canon(&old)], "{:?}", rel.warnings);
         assert_eq!((rel.projects, rel.looked), (1, 1));
         assert!(!rel.complete);
+    }
+
+    #[test]
+    fn a_repository_with_nothing_to_clean_is_searched_when_a_session_worked_in_it() {
+        let t = tempfile::tempdir().unwrap();
+        let base = canon(t.path());
+        let proj = repo(&base.join("Projects").join("proj"));
+        fs::create_dir_all(proj.join("src")).unwrap();
+        let old = base.join("Projects").join("proj-work-0.3.5");
+        fs::create_dir_all(&old).unwrap();
+        let record = xiox_model::SessionRecord {
+            agent: xiox_model::Agent::Claude,
+            session_id: Some("s1".into()),
+            project_path: proj.join("src"),
+            last_activity_ms: 1,
+            archived: false,
+            live: false,
+        };
+        let sessions = vec![xiox_app::Preloaded {
+            agent: xiox_model::Agent::Claude,
+            loaded: xiox_model::Loaded { items: vec![record], warnings: Vec::new() },
+            worktrees: Vec::new(),
+        }];
+        // No project of Analyze's: it found nothing to clean there.
+        let scan = DevScan { sessions, ..DevScan::default() };
+        let settings = Settings { session_projects: true, ..settings_walking_nothing() };
+
+        let rel = find_relations(&scan, &settings, &|_, _| {});
+        assert_eq!(items(&rel, Category::Named), vec![canon(&old)], "{:?}", rel.warnings);
+        let off = find_relations(&scan, &settings_walking_nothing(), &|_, _| {});
+        assert!(off.scans.is_empty(), "session projects switched off");
     }
 
     #[test]
