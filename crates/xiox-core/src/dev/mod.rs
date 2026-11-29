@@ -584,9 +584,9 @@ impl DevState {
         }
     }
 
+    /// Looking at another list needs no analysis: an empty list says what to do.
     pub fn select_category(&mut self, c: DevCategory) -> Result<(), String> {
         self.editable()?;
-        self.analysis()?;
         self.set_section(c.into());
         Ok(())
     }

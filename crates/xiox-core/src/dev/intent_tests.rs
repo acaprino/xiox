@@ -472,7 +472,8 @@ fn select_all_and_category_need_an_analysis_and_act_on_the_visible_list() {
     let mut st = state();
     assert_eq!(err(st.select_all(true)), NO_ANALYSIS);
     assert_eq!(err(st.toggle("p:a")), NO_ANALYSIS);
-    assert_eq!(err(st.select_category(DevCategory::Sessions)), NO_ANALYSIS);
+    st.select_category(DevCategory::Sessions).unwrap();
+    assert_eq!(st.section, Section::Sessions, "another list can be looked at before any analysis");
 
     let mut st = scanned();
     st.select_all(false).unwrap();

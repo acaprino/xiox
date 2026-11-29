@@ -27,6 +27,24 @@ fn identity_before(root: &Path, deadline: Instant) -> Option<RepoIdentity> {
     Some(RepoIdentity { root_commits: xiox_git::root_commits(root), origin, root: root.to_path_buf() })
 }
 
+/// The `origin` url `.git\config` names, read as text: no git call, so a guess to order work by, not an identity.
+pub fn config_origin(root: &Path) -> Option<String> {
+    let config = fs::read_to_string(root.join(".git").join("config")).ok()?;
+    let mut in_origin = false;
+    for line in config.lines().map(str::trim) {
+        if line.starts_with('[') {
+            in_origin = line.split_whitespace().collect::<String>().eq_ignore_ascii_case("[remote\"origin\"]");
+        } else if in_origin
+            && let Some((key, value)) = line.split_once('=')
+            && key.trim().eq_ignore_ascii_case("url")
+        {
+            // Git writes a backslash of a local path doubled.
+            return Some(value.trim().trim_matches('"').replace(r"\\", r"\"));
+        }
+    }
+    None
+}
+
 /// `.git\config` has a `[remote "origin"]` section (case and spaces aside).
 fn names_origin(root: &Path) -> bool {
     fs::read_to_string(root.join(".git").join("config")).is_ok_and(|config| {

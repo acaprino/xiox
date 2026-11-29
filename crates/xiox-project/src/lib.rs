@@ -45,7 +45,7 @@ pub fn may_read_repository(root: &std::path::Path) -> bool {
     gitref::git_may_read(root, gitref::git_home().as_deref())
 }
 pub use relations::{RelationsInput, analyze_relations, keep_once};
-pub use repo_index::{GIT_AT_ONCE, RepoIdentity, RepoIndex, repositories_under};
+pub use repo_index::{GIT_AT_ONCE, RepoIdentity, RepoIndex, config_origin, repositories_under};
 pub use provenance::{
     Candidate, Completeness, Coverage, Env as PathEnv, EvidenceRef, Extraction, Flags, FolderEvidence, Ledger, OpKind,
     PatchAction, RawOp, Resolved, SessionKey, Shell, ShellCommand, Source, Strength, effective_cwd, extract,

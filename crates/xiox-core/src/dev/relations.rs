@@ -7,7 +7,9 @@
 
 use xiox_app::DevScan;
 use xiox_model::{ProjectReport, Settings, normalize_path, path_key};
-use xiox_project::{ProjectScan, RelationsInput, RepoIndex, analyze_relations, keep_once, key_within, repositories_under};
+use xiox_project::{
+    ProjectScan, RelationsInput, RepoIndex, analyze_relations, config_origin, keep_once, key_within, normalize_remote, repositories_under,
+};
 use std::collections::{HashMap, HashSet};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
@@ -114,11 +116,12 @@ fn find(scan: &DevScan, settings: &Settings, step: &dyn Fn(&str, f32), identitie
     let mut roots: Vec<PathBuf> = tops.clone();
     let beside: Vec<(PathBuf, usize)> = tops.iter().filter_map(|t| t.parent()).map(|p| (p.to_path_buf(), 1)).collect();
     roots.extend(repositories_under(&beside));
-    roots.extend(scan.repo_roots.iter().cloned());
+    let mut others: Vec<PathBuf> = scan.repo_roots.clone();
     if scan.repo_roots.is_empty() {
         step("Looking for repositories…", 0.9);
-        roots.extend(repositories_under(&walk_roots(settings, &tops)));
+        others.extend(repositories_under(&walk_roots(settings, &tops)));
     }
+    roots.extend(likely_first(&tops, others));
     roots.retain(|r| inside_only(r));
 
     // 3. Their identities, within the limit.
@@ -210,6 +213,18 @@ fn find(scan: &DevScan, settings: &Settings, step: &dyn Fn(&str, f32), identitie
     }
     let complete = index_complete && looked == tops.len();
     Relations { scans, warnings, complete, elapsed_ms: 0, projects: tops.len(), looked }
+}
+
+/// `others` with the likely copies first: those whose origin, as their config names it, is a project's origin or a
+/// project's folder (a local clone). Reading a config costs no git call. Nothing is left out.
+fn likely_first(tops: &[PathBuf], others: Vec<PathBuf>) -> Vec<PathBuf> {
+    let origins: HashSet<String> = tops.iter().filter_map(|t| config_origin(t)).map(|o| normalize_remote(&o)).collect();
+    let folders: HashSet<String> = tops.iter().map(|t| path_key(t)).collect();
+    let (mut first, rest): (Vec<PathBuf>, Vec<PathBuf>) = others.into_iter().partition(|repo| {
+        config_origin(repo).is_some_and(|o| origins.contains(&normalize_remote(&o)) || folders.contains(&path_key(Path::new(&o))))
+    });
+    first.extend(rest);
+    first
 }
 
 fn last_activity(report: &ProjectReport) -> i64 {
@@ -487,6 +502,21 @@ mod tests {
         assert_eq!(items(&rel, Category::Named), vec![canon(&old)], "{:?}", rel.warnings);
         let off = find_relations(&scan, &settings_walking_nothing(), &|_, _| {});
         assert!(off.scans.is_empty(), "session projects switched off");
+    }
+
+    #[test]
+    fn clones_of_a_project_far_away_are_read_before_other_repositories() {
+        let t = tempfile::tempdir().unwrap();
+        let base = canon(t.path());
+        let proj = repo(&base.join("Projects").join("proj"));
+        git(&proj, &["remote", "add", "origin", "https://github.com/a/proj.git"]);
+        let unrelated = repo(&base.join("x").join("unrelated"));
+        let same_origin = repo(&base.join("y").join("elsewhere"));
+        git(&same_origin, &["remote", "add", "origin", "https://github.com/a/proj"]);
+        let local_clone = clone(&proj, &base.join("z").join("local"));
+
+        let ordered = likely_first(std::slice::from_ref(&proj), vec![unrelated.clone(), same_origin.clone(), local_clone.clone()]);
+        assert_eq!(ordered, [same_origin, local_clone, unrelated]);
     }
 
     #[test]
