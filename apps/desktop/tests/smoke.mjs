@@ -332,6 +332,16 @@ try {
     expect(await page.getByText('Version').count() >= 1, 'About does not say the version');
     expect(await page.getByRole('switch', { name: 'Glass window' }).count() === 0, 'a browser has no glass: the switch is for a window of its own');
     await page.screenshot({ path: `${out}settings.png` });
+    // The tray's switches go to Rust; without the tray there is no start with Windows.
+    const startWithWindows = page.getByRole('switch', { name: 'Start with Windows' });
+    expect(await startWithWindows.count() === 1, 'Settings lacks Start with Windows');
+    await clear(page);
+    await tick(startWithWindows);
+    await settle(page);
+    expect((await calls(page)).some(([c, , a]) => c === 'sentinel_set' && a.settings.startWithWindows === true), 'Start with Windows sent no sentinel_set');
+    await tick(page.getByRole('switch', { name: 'Keep Xiox in the tray' }));
+    await settle(page);
+    expect(await startWithWindows.isDisabled(), 'Start with Windows stays enabled without the tray');
     // The palette lists the views, the look and the app's own commands.
     await page.keyboard.press('Control+k');
     const palette = page.getByRole('dialog');

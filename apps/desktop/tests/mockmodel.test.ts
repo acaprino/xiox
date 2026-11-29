@@ -394,3 +394,10 @@ test('Save as text… marks the report saved, only a report that can be saved, a
   model.go('cleanup', 'analyzed');
   assert.equal(model.saveReport('cleanup').report, null, 'nothing to save without a report');
 });
+
+test('the mock keeps the sentinel switches it is given', () => {
+  const model = fresh();
+  assert.deepEqual(model.sentinel(), { available: true, inTray: true, startWithWindows: false });
+  assert.deepEqual(model.setSentinel({ inTray: false, startWithWindows: true }), { available: true, inTray: false, startWithWindows: true });
+  assert.deepEqual(model.sentinel(), { available: true, inTray: false, startWithWindows: true });
+});

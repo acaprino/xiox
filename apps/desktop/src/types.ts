@@ -11,6 +11,9 @@ export type ColumnKind = 'name' | 'cell' | 'level' | 'size';
 
 export interface AppInfo { version: string; admin: boolean; ramTotalBytes: number; profileMismatch: string | null; fake: boolean }
 export interface AboutView { version: string; winapp2: string; attribution: string }
+/** The tray program's switches; `available` is false in a window that must not touch it (`--only-root`). */
+export interface SentinelSettings { inTray: boolean; startWithWindows: boolean }
+export interface SentinelView extends SentinelSettings { available: boolean }
 export interface JobView { label: string; fraction: number; detail: string | null }
 export interface StatusView { badge: string; text: string }
 export interface NavItem { id: string; name: string; note: string | null; bytes: number | null; active: boolean }

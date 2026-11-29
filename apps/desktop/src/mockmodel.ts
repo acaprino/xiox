@@ -113,11 +113,12 @@
 //
 // `go(s, state)` jumps to a named state (smoke only): resets the tick counter and `back`.
 
-import type { AboutView, AnyIntent, AppInfo, Check, DialogView, RowView, SectionId, SectionView } from './types.ts';
+import type { AboutView, AnyIntent, AppInfo, Check, DialogView, RowView, SectionId, SectionView, SentinelSettings, SentinelView } from './types.ts';
 
 export interface Fixture {
   app: AppInfo;
   about: AboutView;
+  sentinel: SentinelView;
   views: Record<SectionId, Record<string, SectionView>>;
 }
 
@@ -191,6 +192,7 @@ function recount(rows: RowView[]): void {
 }
 
 export class MockModel {
+  private tray: SentinelView;
   private readonly work: Fixture['views'];
   private readonly state: Record<SectionId, string>;
   private readonly revs: Record<SectionId, number>;
@@ -199,6 +201,7 @@ export class MockModel {
   private readonly ticks: Record<SectionId, number> = { cleanup: 0, registry: 0, developers: 0 };
 
   constructor(fixture: Fixture) {
+    this.tray = structuredClone(fixture.sentinel);
     // A working copy: toggles and acks change it, the fixture stays as loaded.
     this.work = structuredClone(fixture.views);
     this.state = { ...INITIAL };
@@ -206,6 +209,15 @@ export class MockModel {
     for (const s of SECTIONS) {
       if (!this.work[s][this.state[s]]) throw new Error(`the fixture has no ${s}:${this.state[s]}`);
     }
+  }
+
+  sentinel(): SentinelView {
+    return structuredClone(this.tray);
+  }
+
+  setSentinel(settings: SentinelSettings): SentinelView {
+    this.tray = { ...this.tray, ...settings };
+    return this.sentinel();
   }
 
   /** Opens a section: its current view. */
