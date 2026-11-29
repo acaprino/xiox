@@ -118,12 +118,17 @@ pub(crate) fn classify(
     if !fs::symlink_metadata(candidate).is_ok_and(|m| m.is_dir() && !is_link(&m)) {
         return None;
     }
-    // A repository whose `.git` points somewhere git must not go is no copy: git is not asked.
-    if is_git_repo(candidate) && git_may_read(candidate, git_home().as_deref()) {
-        let (roots, origin) = match identities.and_then(|index| index.identity(candidate)) {
-            Some(id) => (id.root_commits.clone(), id.origin.clone()),
-            None => (xiox_git::root_commits(candidate), xiox_git::origin_url(candidate)),
-        };
+    // A repository whose `.git` points somewhere git must not go is no copy: git is not asked. With an index, only a
+    // repository it holds can be a copy: a linked worktree, a broken `.git` or one the index did not reach in time is
+    // not asked about here (and stays out of the copies).
+    let identity = || match identities {
+        Some(index) => index.identity(candidate).map(|id| (id.root_commits.clone(), id.origin.clone())),
+        None => Some((xiox_git::root_commits(candidate), xiox_git::origin_url(candidate))),
+    };
+    if is_git_repo(candidate)
+        && git_may_read(candidate, git_home().as_deref())
+        && let Some((roots, origin)) = identity()
+    {
         let shared_root_commit = roots.iter().any(|r| project_roots.contains(r));
         let same_origin = match (project_origin, origin) {
             (Some(a), Some(b)) => xiox_git::normalize_remote(a) == xiox_git::normalize_remote(&b),

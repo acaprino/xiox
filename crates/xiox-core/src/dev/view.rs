@@ -70,7 +70,7 @@ impl DevState {
                 let size = found.iter().filter_map(|i| i.bytes).sum();
                 (
                     "Analysis done".to_string(),
-                    format!("{} · {} · {}", plural(found.len(), "copy", "copies"), sys::fmt_size(size), fmt_elapsed(scan.elapsed_ms)),
+                    format!("{} · {}{}", plural(found.len(), "copy", "copies"), sys::fmt_size(size), self.copies_time()),
                 )
             }
             (View::Scanned, Some(scan), _) => {
@@ -78,11 +78,12 @@ impl DevState {
                 (
                     "Analysis done".to_string(),
                     format!(
-                        "{} to free · {} of {} selected · {} · {how}",
+                        "{} to free · {} of {} selected · {} · {how}{}",
                         sys::fmt_size(bytes),
                         sys::fmt_count(selected as u64),
                         sys::fmt_count(total as u64),
-                        fmt_elapsed(scan.elapsed_ms)
+                        fmt_elapsed(scan.elapsed_ms),
+                        self.copies_time()
                     ),
                 )
             }
@@ -333,6 +334,14 @@ impl DevState {
         for &k in &inside[i] {
             self.push_project(rows, scan, inside, k, Some(&id), path_below(&scan.projects[k].root, &r.root));
         }
+    }
+
+    /// How long the search for copies added to the analysis (` · copies searched in 12 s`), once it has run.
+    fn copies_time(&self) -> String {
+        self.relations.as_ref().map_or_else(String::new, |r| {
+            let s = (r.elapsed_ms + 500) / 1000;
+            format!(" · copies searched in {s} s")
+        })
     }
 
     /// The scans of the search for copies after the last analysis.

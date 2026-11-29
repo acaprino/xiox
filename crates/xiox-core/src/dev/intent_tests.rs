@@ -1458,3 +1458,12 @@ fn the_copies_nav_item_sums_its_items() {
     assert_eq!(v.nav[2].bytes, Some(100));
     assert!(v.nav[2].active);
 }
+
+#[test]
+fn the_status_says_how_long_the_search_for_copies_took() {
+    let mut st = with_copies();
+    std::sync::Arc::make_mut(st.relations.as_mut().unwrap()).elapsed_ms = 12_400;
+    assert!(st.view(false).status.text.ends_with(" · copies searched in 12 s"), "{}", st.view(false).status.text);
+    st.select_category(DevCategory::Projects).unwrap();
+    assert!(st.view(false).status.text.ends_with(" · copies searched in 12 s"), "{}", st.view(false).status.text);
+}

@@ -11,11 +11,11 @@ use xiox_project::{ProjectScan, RelationsInput, RepoIndex, analyze_relations, ke
 use std::collections::{HashMap, HashSet};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
 
-/// How long the identities of the PC's repositories may take.
+/// How long the whole search may take: the identities, then the projects one by one (a project started is finished).
 pub const SEARCH_LIMIT: Duration = Duration::from_secs(60);
 /// The warning when [`SEARCH_LIMIT`] was reached.
 pub const STOPPED: &str = "Worktrees and copies: the search stopped after 60 s; some copies may be missing.";
@@ -27,15 +27,19 @@ pub const FAILED: &str = "Worktrees and copies could not be looked for: internal
 pub struct Relations {
     pub scans: Vec<ProjectScan>,
     pub warnings: Vec<String>,
-    /// Every repository got its identity before [`SEARCH_LIMIT`].
+    /// Every repository got its identity and every project was looked at before [`SEARCH_LIMIT`].
     pub complete: bool,
     pub elapsed_ms: u64,
 }
 
 /// The copies and named folders of the projects of `scan`. Never panics: a failure is a warning.
 pub fn find_relations(scan: &DevScan, settings: &Settings, step: &dyn Fn(&str, f32)) -> Relations {
+    find_relations_within(scan, settings, step, SEARCH_LIMIT)
+}
+
+fn find_relations_within(scan: &DevScan, settings: &Settings, step: &dyn Fn(&str, f32), limit: Duration) -> Relations {
     let started = Instant::now();
-    let mut found = catch_unwind(AssertUnwindSafe(|| find(scan, settings, step)))
+    let mut found = catch_unwind(AssertUnwindSafe(|| find(scan, settings, step, started + limit)))
         .unwrap_or_else(|_| Relations { warnings: vec![FAILED.to_string()], ..Relations::default() });
     found.elapsed_ms = started.elapsed().as_millis() as u64;
     found
@@ -47,7 +51,7 @@ fn repository_of(root: &Path) -> Option<PathBuf> {
     root.ancestors().find(|a| a.join(".git").is_dir()).map(normalize_path)
 }
 
-fn find(scan: &DevScan, settings: &Settings, step: &dyn Fn(&str, f32)) -> Relations {
+fn find(scan: &DevScan, settings: &Settings, step: &dyn Fn(&str, f32), deadline: Instant) -> Relations {
     let only = settings.only_root.as_deref().map(path_key);
     let inside_only = |p: &Path| only.as_deref().is_none_or(|o| key_within(&path_key(p), o));
 
@@ -55,7 +59,8 @@ fn find(scan: &DevScan, settings: &Settings, step: &dyn Fn(&str, f32)) -> Relati
     let mut activity: HashMap<String, i64> = HashMap::new();
     let mut tops: Vec<PathBuf> = Vec::new();
     for report in scan.projects.iter().filter(|r| inside_only(&r.root)) {
-        let Some(top) = repository_of(&report.root) else { continue };
+        // With `--only-root`, a repository above the folder is outside it: not looked at.
+        let Some(top) = repository_of(&report.root).filter(|t| inside_only(t)) else { continue };
         let key = path_key(&top);
         if !activity.contains_key(&key) {
             tops.push(top);
@@ -72,11 +77,14 @@ fn find(scan: &DevScan, settings: &Settings, step: &dyn Fn(&str, f32)) -> Relati
         step("Looking for repositories…", 0.9);
         roots.extend(repositories_under(&walk_roots(settings, &tops)));
     }
+    // The folders beside each project are where its search looks: their identities must be in the index.
+    let beside: Vec<(PathBuf, usize)> = tops.iter().filter_map(|t| t.parent()).map(|p| (p.to_path_buf(), 1)).collect();
+    roots.extend(repositories_under(&beside));
     roots.retain(|r| inside_only(r));
 
     // 3. Their identities, within the limit.
     step("Looking for worktrees and copies…", 0.92);
-    let (index, complete) = RepoIndex::build_within(&roots, Instant::now() + SEARCH_LIMIT);
+    let (index, mut complete) = RepoIndex::build_within(&roots, deadline);
 
     // 4. In each group that holds a project of Analyze, the most recent of those projects is the reference.
     let top_keys: HashSet<String> = tops.iter().map(|t| path_key(t)).collect();
@@ -96,6 +104,8 @@ fn find(scan: &DevScan, settings: &Settings, step: &dyn Fn(&str, f32)) -> Relati
         sessions_failed: scan.sessions_failed,
         now_ms: xiox_app::now_ms(),
         index: Some(&index),
+        // The window's Worktrees list is the engine's still: nothing here would show them.
+        worktrees: false,
     };
     let known_of = |top: &Path| -> Vec<PathBuf> {
         let key = path_key(top);
@@ -105,21 +115,33 @@ fn find(scan: &DevScan, settings: &Settings, step: &dyn Fn(&str, f32)) -> Relati
             .unwrap_or_default()
     };
     let next = AtomicUsize::new(0);
-    let results: Mutex<Vec<(usize, Result<ProjectScan, String>)>> = Mutex::new(Vec::new());
+    let (tx, rx) = channel::<(usize, Result<ProjectScan, String>)>();
+    let mut results: Vec<(usize, Result<ProjectScan, String>)> = Vec::new();
     std::thread::scope(|s| {
-        for _ in 0..xiox_project::GIT_AT_ONCE.min(tops.len().max(1)) {
-            s.spawn(|| {
-                loop {
+        for _ in 0..xiox_project::GIT_AT_ONCE.min(tops.len()) {
+            let tx = tx.clone();
+            let (next, tops, input, known_of) = (&next, &tops, &input, &known_of);
+            s.spawn(move || {
+                // No project is started after the deadline: what was found so far is shown, and a warning says so.
+                while Instant::now() < deadline {
                     let at = next.fetch_add(1, Ordering::Relaxed);
                     let Some(top) = tops.get(at) else { break };
-                    let result = analyze_relations(top, &known_of(top), &input).map_err(|e| e.to_string());
-                    results.lock().unwrap_or_else(|e| e.into_inner()).push((at, result));
+                    let result = analyze_relations(top, &known_of(top), input).map_err(|e| e.to_string());
+                    if tx.send((at, result)).is_err() {
+                        break;
+                    }
                 }
             });
         }
+        drop(tx);
+        for result in rx.iter() {
+            results.push(result);
+            let (done, total) = (results.len(), tops.len());
+            step(&format!("Looking for worktrees and copies… {done} of {total}"), 0.92 + 0.08 * done as f32 / total as f32);
+        }
     });
-    let mut results = results.into_inner().unwrap_or_else(|e| e.into_inner());
     results.sort_by_key(|(at, _)| *at);
+    complete &= results.len() == tops.len();
 
     let mut warnings = Vec::new();
     if !complete {
@@ -133,9 +155,11 @@ fn find(scan: &DevScan, settings: &Settings, step: &dyn Fn(&str, f32)) -> Relati
         }
     }
 
-    // 6. Each folder once; a named folder that is a repository is another project, not one of these.
+    // 6. Each folder once; a named folder that is a repository is another project, not one of these; with
+    // `--only-root`, nothing outside the folder (the search looks beside each repository).
     keep_once(&mut scans, &references);
     for s in &mut scans {
+        s.items.retain(|i| i.path.as_ref().is_none_or(|p| inside_only(p)));
         s.items.retain(|i| i.category != xiox_project::Category::Named || !i.path.as_ref().is_some_and(|p| p.join(".git").exists()));
     }
     Relations { scans, warnings, complete, elapsed_ms: 0 }
@@ -311,5 +335,74 @@ mod tests {
         let named = items(&rel, Category::Named);
         assert!(!named.contains(&tools) && !items(&rel, Category::Copies).contains(&tools), "{:?}", rel.scans);
         assert_eq!(named, vec![canon(&old)], "a plain folder named after the project is listed");
+    }
+
+    #[test]
+    fn when_the_project_is_only_root_nothing_beside_it_is_listed() {
+        let t = tempfile::tempdir().unwrap();
+        let base = canon(t.path());
+        let proj = repo(&base.join("Projects").join("proj"));
+        let sibling = clone(&proj, &base.join("Projects").join("proj-clone"));
+        fs::create_dir_all(base.join("Projects").join("proj-old")).unwrap();
+        let scan = DevScan { projects: vec![project(&proj, 1)], repo_roots: vec![sibling], ..DevScan::default() };
+        let settings = Settings { only_root: Some(proj.clone()), ..settings_walking_nothing() };
+
+        let rel = find_relations(&scan, &settings, &|_, _| {});
+        assert!(rel.scans.iter().all(|s| s.items.is_empty()), "{:?}", rel.scans);
+    }
+
+    #[test]
+    fn a_project_whose_repository_is_above_only_root_is_not_looked_at() {
+        let t = tempfile::tempdir().unwrap();
+        let base = canon(t.path());
+        let checkout = repo(&base.join("Projects").join("checkout"));
+        let demo = checkout.join("fixtures").join("demo");
+        fs::create_dir_all(&demo).unwrap();
+        fs::create_dir_all(base.join("Projects").join("checkout-old")).unwrap();
+        let scan = DevScan { projects: vec![project(&demo, 1)], ..DevScan::default() };
+        let settings = Settings { only_root: Some(demo), ..settings_walking_nothing() };
+
+        let rel = find_relations(&scan, &settings, &|_, _| {});
+        assert!(rel.scans.is_empty(), "{:?}", rel.scans);
+    }
+
+    #[test]
+    fn a_linked_worktree_of_another_clone_beside_the_project_is_not_a_copy() {
+        let t = tempfile::tempdir().unwrap();
+        let base = canon(t.path());
+        let proj = repo(&base.join("Projects").join("proj"));
+        let far = clone(&proj, &base.join("elsewhere").join("far"));
+        let wt = base.join("Projects").join("proj-wt9");
+        git(&far, &["worktree", "add", "-q", "-b", "x", &wt.to_string_lossy()]);
+        let scan = DevScan { projects: vec![project(&proj, 1)], repo_roots: vec![far.clone()], ..DevScan::default() };
+
+        let rel = find_relations(&scan, &settings_walking_nothing(), &|_, _| {});
+        assert!(!items(&rel, Category::Copies).contains(&canon(&wt)), "{:?}", rel.scans);
+        assert!(!items(&rel, Category::Named).contains(&canon(&wt)), "{:?}", rel.scans);
+        assert_eq!(items(&rel, Category::Copies), vec![far], "the clone itself is a copy");
+    }
+
+    #[test]
+    fn past_the_limit_nothing_more_is_looked_at_and_a_warning_says_so() {
+        let t = tempfile::tempdir().unwrap();
+        let base = canon(t.path());
+        let proj = repo(&base.join("Projects").join("proj"));
+        let scan = DevScan { projects: vec![project(&proj, 1)], ..DevScan::default() };
+
+        let rel = find_relations_within(&scan, &settings_walking_nothing(), &|_, _| {}, Duration::ZERO);
+        assert!(!rel.complete && rel.scans.is_empty());
+        assert_eq!(rel.warnings, [STOPPED]);
+    }
+
+    #[test]
+    fn the_progress_counts_the_projects() {
+        let t = tempfile::tempdir().unwrap();
+        let base = canon(t.path());
+        let proj = repo(&base.join("Projects").join("proj"));
+        let scan = DevScan { projects: vec![project(&proj, 1)], ..DevScan::default() };
+        let steps = std::cell::RefCell::new(Vec::new());
+
+        find_relations(&scan, &settings_walking_nothing(), &|t, _| steps.borrow_mut().push(t.to_string()));
+        assert_eq!(steps.borrow().last().map(String::as_str), Some("Looking for worktrees and copies… 1 of 1"));
     }
 }

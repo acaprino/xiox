@@ -20,6 +20,8 @@ pub struct RelationsInput<'a> {
     pub now_ms: i64,
     /// The repository index of the PC: the identities of the candidates come from it, git is not asked again.
     pub index: Option<&'a RepoIndex>,
+    /// List the repository's linked worktrees too (about a dozen git calls and a measure for each).
+    pub worktrees: bool,
 }
 
 /// The `Worktrees`, `Copies` and `Named` items of the repository that holds `path`, each with the level and blocks the
@@ -46,7 +48,7 @@ pub fn analyze_relations(path: &Path, known: &[PathBuf], input: &RelationsInput)
     };
     let opts = Options { drives: false, measure: true, admin: false, history: false };
     // No engine reports: a live session in a worktree is seen from the session records alone.
-    let mut items = worktrees(&project, &entries, &[], &env, &opts, &mut notes);
+    let mut items = if input.worktrees { worktrees(&project, &entries, &[], &env, &opts, &mut notes) } else { Vec::new() };
     let found = crate::search::search(&project, &opts, &env, known, input.index);
     items.extend(found.items);
     notes.extend(found.notes);

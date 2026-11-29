@@ -31,7 +31,7 @@ fn world() -> World {
 
 fn input() -> RelationsInput<'static> {
     // The clock of the fixtures, two days ahead: nothing made by the test is recent activity.
-    RelationsInput { sessions: &[], sessions_failed: false, now_ms: env().now_ms, index: None }
+    RelationsInput { sessions: &[], sessions_failed: false, now_ms: env().now_ms, index: None, worktrees: true }
 }
 
 #[test]
@@ -54,7 +54,7 @@ fn a_relations_scan_round_trips_through_select_and_clean_dry_run() {
     let w = world();
     // The real clock, the one `clean` checks again with: the copy made a moment ago is recent activity, so `danger`, and
     // it goes only with its own confirmation, as the desktop will ask for it.
-    let input = RelationsInput { sessions: &[], sessions_failed: false, now_ms: xiox_app::now_ms(), index: None };
+    let input = RelationsInput { sessions: &[], sessions_failed: false, now_ms: xiox_app::now_ms(), index: None, worktrees: true };
     let scan = analyze_relations(&w.proj, &[w.copy.clone()], &input).unwrap();
     let listed = scan.items.iter().find(|i| i.path.as_ref() == Some(&w.copy)).unwrap();
     assert_eq!(listed.level, Level::Danger, "{listed:?}");
@@ -74,7 +74,7 @@ fn a_relations_scan_round_trips_for_a_caution_copy_a_confirmed_named_folder_and_
     for dir in [&w.copy, &w.old, &w.wt] {
         set_times(dir, None, old);
     }
-    let input = RelationsInput { sessions: &[], sessions_failed: false, now_ms: xiox_app::now_ms(), index: None };
+    let input = RelationsInput { sessions: &[], sessions_failed: false, now_ms: xiox_app::now_ms(), index: None, worktrees: true };
     let scan = analyze_relations(&w.proj, &[w.copy.clone()], &input).unwrap();
     let level = |p: &PathBuf| scan.items.iter().find(|i| i.path.as_ref() == Some(p)).unwrap().level;
     // A folder known only by its name and without git is always danger (no git): it goes with its own confirmation.
@@ -102,9 +102,20 @@ fn the_index_identity_wins_over_asking_git() {
     let copy = index.repos.iter_mut().find(|r| r.root == w.copy).unwrap();
     copy.root_commits = vec!["not-the-same".into()];
     copy.origin = None;
-    let input = RelationsInput { sessions: &[], sessions_failed: false, now_ms: env().now_ms, index: Some(&index) };
+    let input = RelationsInput { sessions: &[], sessions_failed: false, now_ms: env().now_ms, index: Some(&index), worktrees: true };
     let scan = analyze_relations(&w.proj, &[w.copy.clone()], &input).unwrap();
     assert!(!scan.items.iter().any(|i| i.category == Category::Copies && i.path.as_ref() == Some(&w.copy)), "{:?}", scan.items);
+}
+
+#[test]
+fn a_candidate_the_index_does_not_hold_is_not_a_copy() {
+    let w = world();
+    // The index knows the project only: the copy, even given as known, is not asked about.
+    let index = RepoIndex::build(&[w.proj.clone()]);
+    let input = RelationsInput { sessions: &[], sessions_failed: false, now_ms: env().now_ms, index: Some(&index), worktrees: false };
+    let scan = analyze_relations(&w.proj, &[w.copy.clone()], &input).unwrap();
+    assert!(!scan.items.iter().any(|i| i.category == Category::Copies), "{:?}", scan.items);
+    assert!(!scan.items.iter().any(|i| i.category == Category::Worktrees), "worktrees only when asked: {:?}", scan.items);
 }
 
 // ───────────────────────────── keep_once ─────────────────────────────
