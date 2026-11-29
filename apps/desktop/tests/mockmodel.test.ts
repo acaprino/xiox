@@ -397,7 +397,10 @@ test('Save as text… marks the report saved, only a report that can be saved, a
 
 test('the mock keeps the sentinel switches it is given', () => {
   const model = fresh();
-  assert.deepEqual(model.sentinel(), { available: true, inTray: true, startWithWindows: false });
-  assert.deepEqual(model.setSentinel({ inTray: false, startWithWindows: true }), { available: true, inTray: false, startWithWindows: true });
-  assert.deepEqual(model.sentinel(), { available: true, inTray: false, startWithWindows: true });
+  const first = model.sentinel();
+  assert.deepEqual([first.available, first.inTray, first.startWithWindows, first.watch], [true, true, false, false]);
+  assert.ok(first.alerts.length >= 2, 'the fixture has recent alerts');
+  const changed = model.setSentinel({ inTray: true, startWithWindows: true, watch: true });
+  assert.deepEqual([changed.startWithWindows, changed.watch], [true, true]);
+  assert.deepEqual(changed.alerts, first.alerts, 'the switches do not touch the alerts');
 });

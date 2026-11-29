@@ -35,8 +35,17 @@ impl Sentinel {
     }
 
     pub fn view(&self) -> SentinelView {
-        let settings = if self.dir.is_some() { tray::load(&Store::beside_exe()) } else { SentinelSettings::default() };
-        SentinelView { available: self.dir.is_some(), in_tray: settings.in_tray, start_with_windows: settings.start_with_windows }
+        let (settings, alerts) = match &self.dir {
+            Some(dir) => (tray::load(&Store::beside_exe()), tray::recent_alerts(dir)),
+            None => (SentinelSettings::default(), Vec::new()),
+        };
+        SentinelView {
+            available: self.dir.is_some(),
+            in_tray: settings.in_tray,
+            start_with_windows: settings.start_with_windows,
+            watch: settings.watch,
+            alerts,
+        }
     }
 
     /// Keeps the choice and starts the sentinel when it now has to run (it reads the choice itself, and ends or

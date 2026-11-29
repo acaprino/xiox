@@ -261,14 +261,15 @@ impl FakeModel {
     }
 
     pub fn sentinel(&self) -> SentinelView {
-        self.sentinel
+        self.sentinel.clone()
     }
 
     /// The fake keeps the choice in memory: no file, no process.
     pub fn set_sentinel(&mut self, settings: SentinelSettings) -> SentinelView {
         self.sentinel.in_tray = settings.in_tray;
         self.sentinel.start_with_windows = settings.start_with_windows;
-        self.sentinel
+        self.sentinel.watch = settings.watch;
+        self.sentinel.clone()
     }
 
     /// Opens a section: its current view.
@@ -790,9 +791,11 @@ mod tests {
     #[test]
     fn the_fixture_sentinel_changes_only_the_fake() {
         let mut m = model();
-        assert_eq!(m.sentinel(), SentinelView { available: true, in_tray: true, start_with_windows: false });
-        let changed = m.set_sentinel(SentinelSettings { in_tray: false, start_with_windows: true, watch: false });
-        assert_eq!((changed.in_tray, changed.start_with_windows, changed.available), (false, true, true));
+        let first = m.sentinel();
+        assert_eq!((first.available, first.in_tray, first.start_with_windows, first.watch), (true, true, false, false));
+        let changed = m.set_sentinel(SentinelSettings { in_tray: false, start_with_windows: true, watch: true });
+        assert_eq!((changed.in_tray, changed.start_with_windows, changed.watch, changed.available), (false, true, true, true));
+        assert_eq!(changed.alerts, first.alerts);
         assert_eq!(m.sentinel(), changed);
     }
 

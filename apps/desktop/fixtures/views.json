@@ -14,7 +14,20 @@
   "sentinel": {
     "available": true,
     "inTray": true,
-    "startWithWindows": false
+    "startWithWindows": false,
+    "watch": false,
+    "alerts": [
+      {
+        "atMs": 1795942800000,
+        "title": "Disk almost full",
+        "text": "Disk D: only 12.4 GB free."
+      },
+      {
+        "atMs": 1795935600000,
+        "title": "Project grew",
+        "text": "shop: 3.1 GB more since the last notice."
+      }
+    ]
   },
   "views": {
     "cleanup": {

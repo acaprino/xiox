@@ -339,9 +339,15 @@ try {
     await tick(startWithWindows);
     await settle(page);
     expect((await calls(page)).some(([c, , a]) => c === 'sentinel_set' && a.settings.startWithWindows === true), 'Start with Windows sent no sentinel_set');
+    const watch = page.getByRole('switch', { name: 'Watch for growth' });
+    await clear(page);
+    await tick(watch);
+    await settle(page);
+    expect((await calls(page)).some(([c, , a]) => c === 'sentinel_set' && a.settings.watch === true && a.settings.startWithWindows === true), 'Watch for growth sent no sentinel_set with the other switches');
+    expect(await page.getByText(/Disk D: only/).count() >= 1, 'Settings does not list the recent alerts');
     await tick(page.getByRole('switch', { name: 'Keep Xiox in the tray' }));
     await settle(page);
-    expect(await startWithWindows.isDisabled(), 'Start with Windows stays enabled without the tray');
+    expect(await startWithWindows.isDisabled() && await watch.isDisabled(), 'a switch stays enabled without the tray');
     // The palette lists the views, the look and the app's own commands.
     await page.keyboard.press('Control+k');
     const palette = page.getByRole('dialog');

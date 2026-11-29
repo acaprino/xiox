@@ -19,3 +19,10 @@ export function formatDuration(ms: number): string {
 export function ramText(bytes: number): string {
   return `RAM ${Math.round(bytes / 2 ** 30)} GB`;
 }
+
+/** A moment as this PC writes it: `2026-11-29 09:05`. */
+export function formatWhen(ms: number): string {
+  const d = new Date(ms);
+  const two = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`;
+}
