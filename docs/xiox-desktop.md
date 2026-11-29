@@ -325,15 +325,17 @@ come as notices (*OpenCode sessions could not be read: some projects may be miss
 **Leaving the Developers section drops its analysis** (it can be large): analyze again when you
 come back.
 
-**Categories.** Each has its own list, its own ticks and its own button:
+**Categories.** Each has its own list; all but `Copies` have their own ticks and button:
 
 | Category | Columns | The row is | The button |
 |---|---|---|---|
 | `Projects` | `Project · folder`, `Last use`, `Level`, `Size` | a project, with its build and dependency folders under it | `Clean 2 folders` |
 | `Worktrees` | `Worktree`, `Repository`, `State`, `Size` | a git worktree created by an agent | `Remove 2 worktrees` |
+| `Copies` | `Copy`, `State`, `Level`, `Size` | another copy of a project's repository, or a folder named after it | none yet: look only |
 | `Archived sessions` | `Title`, `Harness`, `Project`, `Date`, `Size` | one archived agent session | `Delete 2 sessions` |
 
-The category entries show how many items are ticked and the size the analysis found. The button
+The category entries show how many items are ticked and the size the analysis found (`Copies` the size
+of what it lists). The button
 acts on **the open category only**; what you ticked in the other two is not touched, and the
 confirmation says so (*Also chosen in the other lists (not cleaned now): 2 worktrees · 2
 sessions.*). Dates are written `YYYY-MM-DD`.
@@ -367,6 +369,22 @@ column says why one is safe to remove (*Merged into main*, *No changes since the
 why it stays (*Unsaved changes: the worktree stays*; such rows are greyed out and cannot be
 ticked). Worktrees created by hand are listed under `Other worktrees (created by hand, not
 removed from here)`: they have no box and are information only.
+
+**Copies.** After the analysis Xiox looks for the other copies of the repositories of your projects,
+anywhere on the PC, and for folders named after a project next to it (`supads-work-0.3.5` beside
+`supads`). A copy is a repository with the same first commit or the same `origin`. They sit under their
+project (the most recently used one when two of your projects are copies of each other), each with its
+full path. `State` says `no own work` (clean, and everything in it is in the project too), `has own work`
+(uncommitted changes or commits the project does not have), `not checked` (git could not tell) or
+`matched by name only`; `Level` is `Caution`, or `Danger` for a folder used or changed in the last 24
+hours or named folder without git. **For now they can only be looked at**: there are no boxes and no
+clean button there; cleaning them comes in a later version (the command line, `xiox clean --include`,
+already can).
+
+The search asks git about every repository it finds (those the disk index saw when Xiox runs as
+administrator, otherwise those within three folders of the drives and of your home), at most eight at a
+time and for at most 60 seconds; if it stops there, a warning says some copies may be missing. A `.git`
+folder git would refuse costs nothing. With `--only-root` it looks only inside that folder.
 
 **Archived sessions.** The sessions the agents have archived: title, which agent, which project,
 date and size (`database row only` for a session that lives in a database). They start unticked.
