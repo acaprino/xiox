@@ -6,7 +6,7 @@
 use crate::history::{HistoryInput, RiskContext, assess};
 use crate::owned::{sort_items, worktrees};
 use crate::resolve::resolve_full;
-use crate::{Category, Env, Error, Note, Options, ProjectScan, SCHEMA, SessionHealth};
+use crate::{Category, Env, Error, Note, Options, ProjectScan, RepoIndex, SCHEMA, SessionHealth};
 use xiox_model::path_key;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -18,6 +18,8 @@ pub struct RelationsInput<'a> {
     pub sessions: &'a [xiox_app::Preloaded],
     pub sessions_failed: bool,
     pub now_ms: i64,
+    /// The repository index of the PC: the identities of the candidates come from it, git is not asked again.
+    pub index: Option<&'a RepoIndex>,
 }
 
 /// The `Worktrees`, `Copies` and `Named` items of the repository that holds `path`, each with the level and blocks the
@@ -45,7 +47,7 @@ pub fn analyze_relations(path: &Path, known: &[PathBuf], input: &RelationsInput)
     let opts = Options { drives: false, measure: true, admin: false, history: false };
     // No engine reports: a live session in a worktree is seen from the session records alone.
     let mut items = worktrees(&project, &entries, &[], &env, &opts, &mut notes);
-    let found = crate::search::search(&project, &opts, &env, known);
+    let found = crate::search::search(&project, &opts, &env, known, input.index);
     items.extend(found.items);
     notes.extend(found.notes);
     let none = HashSet::new();

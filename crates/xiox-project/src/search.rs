@@ -9,7 +9,7 @@
 //! tested as a candidate but never descended into.
 
 use crate::owned::key_within;
-use crate::{Block, Category, Env, Item, Level, Note, Options, Project, SearchMode, Target, Why};
+use crate::{Block, Category, Env, Item, Level, Note, Options, Project, RepoIndex, SearchMode, Target, Why};
 use crate::gitref::{git_home, git_may_read, git_may_read_tree};
 use crate::nested::nested_repos;
 use crate::owned::live_session_in;
@@ -101,12 +101,14 @@ fn walk(dir: &Path, levels: usize, own: &Own, name: &str, seen: &mut HashSet<Str
 
 /// `Some` when `candidate` is something to list: a copy of the project's repository, or a folder
 /// named after the project. `project_roots`: the project's root commits; `project_origin`: its
-/// `remote.origin.url`.
+/// `remote.origin.url`. `identities`: the repository index of the PC, when there is one: a candidate in it is
+/// compared by the identity it holds, and git is not asked again.
 pub(crate) fn classify(
     project: &Project,
     project_roots: &[String],
     project_origin: Option<&str>,
     candidate: &Path,
+    identities: Option<&RepoIndex>,
 ) -> Option<(Category, Why)> {
     let own = Own::new(project);
     let key = path_key(candidate);
@@ -118,11 +120,12 @@ pub(crate) fn classify(
     }
     // A repository whose `.git` points somewhere git must not go is no copy: git is not asked.
     if is_git_repo(candidate) && git_may_read(candidate, git_home().as_deref()) {
-        let shared_root_commit = {
-            let roots = xiox_git::root_commits(candidate);
-            roots.iter().any(|r| project_roots.contains(r))
+        let (roots, origin) = match identities.and_then(|index| index.identity(candidate)) {
+            Some(id) => (id.root_commits.clone(), id.origin.clone()),
+            None => (xiox_git::root_commits(candidate), xiox_git::origin_url(candidate)),
         };
-        let same_origin = match (project_origin, xiox_git::origin_url(candidate)) {
+        let shared_root_commit = roots.iter().any(|r| project_roots.contains(r));
+        let same_origin = match (project_origin, origin) {
             (Some(a), Some(b)) => xiox_git::normalize_remote(a) == xiox_git::normalize_remote(&b),
             _ => false,
         };
@@ -325,14 +328,18 @@ fn read_index(drives: &[xiox_disktree::FixedDrive]) -> Option<xiox_disktree::Dis
 
 /// The items among `dirs`: classified by identity or name, with their blocks and size. A folder
 /// that is neither is left out.
-pub(crate) fn verify_dirs(project: &Project, opts: &Options, env: &Env, dirs: &[PathBuf]) -> Vec<Item> {
+pub(crate) fn verify_dirs(project: &Project, opts: &Options, env: &Env, dirs: &[PathBuf], identities: Option<&RepoIndex>) -> Vec<Item> {
     if dirs.is_empty() {
         return Vec::new();
     }
-    let roots: Vec<String> = if project.is_repo { xiox_git::root_commits(&project.root) } else { Vec::new() };
+    let roots: Vec<String> = match identities.and_then(|index| index.identity(&project.root)) {
+        Some(id) => id.root_commits.clone(),
+        None if project.is_repo => xiox_git::root_commits(&project.root),
+        None => Vec::new(),
+    };
     dirs.iter()
         .filter_map(|dir| {
-            let (category, why) = classify(project, &roots, project.origin.as_deref(), dir)?;
+            let (category, why) = classify(project, &roots, project.origin.as_deref(), dir, identities)?;
             Some(item_for(opts, env, dir, category, why))
         })
         .collect()
@@ -390,7 +397,7 @@ pub(crate) fn holds_worktree_data(dir: &Path) -> Option<bool> {
 
 /// Find the copies and the name-matched folders of `project`. `extra` are folders found some
 /// other way (the working directories of sessions); they are verified like the walk's.
-pub(crate) fn search(project: &Project, opts: &Options, env: &Env, extra: &[PathBuf]) -> Found {
+pub(crate) fn search(project: &Project, opts: &Options, env: &Env, extra: &[PathBuf], identities: Option<&RepoIndex>) -> Found {
     // A short name is not searched by name: no `named` items and no index (the index only
     // offers names). Copies are still found by identity, by the walk.
     let by_name = project.name.chars().count() >= MIN_NAME_CHARS;
@@ -450,6 +457,6 @@ pub(crate) fn search(project: &Project, opts: &Options, env: &Env, extra: &[Path
     let mut seen = HashSet::new();
     candidates.retain(|c| seen.insert(path_key(c)));
 
-    let items = verify_dirs(project, opts, env, &candidates);
+    let items = verify_dirs(project, opts, env, &candidates, identities);
     Found { items, mode, notes }
 }

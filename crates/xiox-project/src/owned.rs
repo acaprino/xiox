@@ -45,11 +45,11 @@ pub(crate) fn analyze_with(
     let mut history = crate::history::History::start(&project, opts, env).map(|h| h.with_budget(budget));
     let mut listed = history.as_mut().map(|h| h.listed_roots(&project)).unwrap_or_default();
     listed.extend(known.iter().cloned());
-    let found = crate::search::search(&project, opts, env, &listed);
+    let found = crate::search::search(&project, opts, env, &listed, None);
     items.extend(found.items);
     notes.extend(found.notes);
     if let Some(h) = history.as_mut() {
-        h.read(&project, &mut items, &mut |dirs| crate::search::verify_dirs(&project, opts, env, dirs));
+        h.read(&project, &mut items, &mut |dirs| crate::search::verify_dirs(&project, opts, env, dirs, None));
         let scratch = h.scratch(&project, &items, env, opts);
         items.extend(scratch);
         h.attach(&mut items);
