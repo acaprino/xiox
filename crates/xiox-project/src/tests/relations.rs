@@ -59,7 +59,11 @@ fn relations_list_worktrees_and_copies_and_nothing_else() {
 #[test]
 fn a_folder_is_not_listed_for_its_name() {
     let w = world();
-    let tools = repo(&w.proj.with_file_name("proj-tools"));
+    // Its own first commit: two made by `repo` in the same second are the same one.
+    let tools = w.proj.with_file_name("proj-tools");
+    fs::create_dir_all(&tools).unwrap();
+    git(&tools, &["init", "-q", "-b", "main"]);
+    commit(&tools, "tools.md");
     let scan = analyze_relations(&w.proj, &[], &input()).unwrap();
     let listed: Vec<&PathBuf> = scan.items.iter().filter_map(|i| i.path.as_ref()).collect();
     assert!(!listed.contains(&&w.old) && !listed.contains(&&tools), "{:?}", scan.items);
