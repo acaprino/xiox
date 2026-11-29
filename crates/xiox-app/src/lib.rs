@@ -901,6 +901,7 @@ pub fn delete_archived(
 }
 
 pub mod prefs;
+pub mod tray;
 
 #[cfg(test)]
 mod tests;

@@ -599,6 +599,29 @@ impl CleanReport {
 
 // ───────────────────────────── app-level (UI) types ─────────────────────────
 
+/// The tray program's switches (`pref.json`, section `sentinel`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SentinelSettings {
+    /// Closing the window leaves the tray icon.
+    pub in_tray: bool,
+    /// The tray icon appears at sign-in.
+    pub start_with_windows: bool,
+}
+
+impl Default for SentinelSettings {
+    fn default() -> Self {
+        Self { in_tray: true, start_with_windows: false }
+    }
+}
+
+impl SentinelSettings {
+    /// Whether the sentinel is registered to start at sign-in: never without the tray.
+    pub fn starts_with_windows(self) -> bool {
+        self.in_tray && self.start_with_windows
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
