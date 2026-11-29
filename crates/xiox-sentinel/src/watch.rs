@@ -48,9 +48,11 @@ pub fn start(dir: &Path, paused: Arc<AtomicBool>, tell: impl Fn(Vec<Alert>) + Se
             let now = xiox_app::now_ms();
             let auto = load_autoclean(&Store::beside_exe());
             let every = i64::from(auto.every_days.max(1)) * 24 * 60 * 60 * 1000;
-            if !auto.enabled {
+            if !auto.enabled && state.cleaned_at != 0 {
+                // Saved at once: switched on again, the first cleaning waits its hour again.
                 state.cleaned_at = 0;
-            } else if state.cleaned_at == 0 {
+                let _ = state.save(&path);
+            } else if auto.enabled && state.cleaned_at == 0 {
                 state.cleaned_at = first_clean(every, now);
                 let _ = state.save(&path);
             }
@@ -81,10 +83,13 @@ fn run_clean(now: i64) -> Vec<Alert> {
     let Some(report) = report else {
         return vec![Alert { at_ms: now, title: "Automatic cleaning".into(), text: "Automatic cleaning did not finish.".into() }];
     };
-    if report.files == 0 && report.skipped.is_empty() && report.gone.is_empty() {
+    if report.files == 0 && report.failed == 0 && report.skipped.is_empty() && report.gone.is_empty() {
         return Vec::new();
     }
     let mut text = format!("Cleaned automatically: {} freed ({} files).", size(report.freed), report.files);
+    if report.failed > 0 {
+        text.push_str(&format!(" {} files could not be deleted.", report.failed));
+    }
     if !report.skipped.is_empty() {
         text.push_str(&format!(" Left for next time: {}.", report.skipped.join(", ")));
     }

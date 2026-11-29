@@ -662,7 +662,7 @@ pub fn clean_option(
 
 /// Cartelle di base delle azioni su file di `opt` (percorsi espansi fino al
 /// primo componente con jolly), come componenti confrontabili.
-fn rule_bases(opt: &Opt, env: &Env) -> Vec<Vec<String>> {
+pub(crate) fn rule_bases(opt: &Opt, env: &Env) -> Vec<Vec<String>> {
     opt.actions
         .iter()
         .filter_map(|a| match a {
@@ -681,7 +681,7 @@ fn rule_bases(opt: &Opt, env: &Env) -> Vec<Vec<String>> {
 }
 
 /// `path` coincide con una delle basi o sta sotto.
-fn under_any(path: &Path, bases: &[Vec<String>]) -> bool {
+pub(crate) fn under_any(path: &Path, bases: &[Vec<String>]) -> bool {
     let c = comps(path);
     bases.iter().any(|b| c.starts_with(b))
 }
