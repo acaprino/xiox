@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cleaner id="google_drive" os="windows">
+  <label>Google Drive for Desktop</label>
+  <description>Logs and crash reports for Google Drive for Desktop. Does not touch synced files or offline cache.</description>
+  <running type="exe" os="windows" same_user="true">GoogleDriveFS.exe</running>
+  <option id="logs">
+    <label>Google Drive logs and crash reports</label>
+    <description>Deletes DriveFS diagnostic logs and Crashpad reports.</description>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Google\DriveFS\Logs"/>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Google\DriveFS\Crashpad\reports"/>
+  </option>
+</cleaner>

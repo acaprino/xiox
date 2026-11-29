@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cleaner id="nx_turbo" os="windows">
+  <label>Turborepo and Nx</label>
+  <description>Local build caches for Turborepo and Nx. Does not touch projects or source code.</description>
+  <option id="cache">
+    <label>Turborepo and Nx caches</label>
+    <description>Deletes local task caches stored outside repositories.</description>
+    <warning>Subsequent builds will recompute uncached tasks.</warning>
+    <action command="delete" search="walk.all" path="%LocalAppData%\turbo\cache"/>
+    <action command="delete" search="walk.all" path="%TEMP%\nx-cache"/>
+  </option>
+</cleaner>

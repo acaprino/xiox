@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cleaner id="mise" os="windows">
+  <label>mise</label>
+  <description>Download cache for mise toolchain manager. Does not touch installed runtimes or configuration.</description>
+  <running type="exe" os="windows" same_user="true">mise.exe</running>
+  <var id="cache">
+    <value>%MISE_CACHE_DIR%</value>
+    <value>%LocalAppData%\mise\cache</value>
+  </var>
+  <option id="cache">
+    <label>mise download cache</label>
+    <description>Deletes cached downloads and metadata used by mise.</description>
+    <warning>Re-downloaded on the next `mise install`.</warning>
+    <action command="delete" search="walk.all" path="$$cache$$"/>
+  </option>
+</cleaner>

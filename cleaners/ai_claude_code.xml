@@ -39,10 +39,19 @@
     <action command="delete" search="walk.all" path="%USERPROFILE%\.claude\plans"/>
     <action command="delete" search="walk.all" path="%USERPROFILE%\.claude\tasks"/>
   </option>
+  <option id="tool_results">
+    <label>Spilled tool outputs</label>
+    <description>Deletes large tool outputs and MCP images offloaded outside the conversation JSONL files.</description>
+    <warning>Older transcripts that reference these outputs will no longer be able to load their full contents.</warning>
+    <action command="delete" search="walk.all" path="%USERPROFILE%\.claude\tool-results"/>
+    <action command="delete" search="walk.all" path="%USERPROFILE%\.claude\projects\*\*\tool-results"/>
+  </option>
   <option id="temp">
     <label>Scratchpads and temporary attachments</label>
-    <description>Deletes temporary files and scratchpads in Claude sessions.</description>
+    <description>Deletes temporary files, shell snapshots, session environment data and scratchpads in Claude sessions.</description>
     <warning>Scratchpads may contain drafts, images and scripts not yet saved in the project.</warning>
     <action command="delete" search="walk.all" path="%TEMP%\claude"/>
+    <action command="delete" search="walk.all" path="%USERPROFILE%\.claude\shell-snapshots"/>
+    <action command="delete" search="walk.all" path="%USERPROFILE%\.claude\session-env"/>
   </option>
 </cleaner>

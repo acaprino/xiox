@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cleaner id="postman" os="windows">
+  <label>Postman</label>
+  <description>Application cache, logs and crash reports for Postman. Does not touch collections, environments or login state.</description>
+  <running type="exe" os="windows" same_user="true">Postman.exe</running>
+  <option id="cache">
+    <label>Postman cache</label>
+    <description>Deletes Chromium cache, code cache and GPU cache.</description>
+    <action command="delete" search="walk.all" path="%AppData%\Postman\Cache\Cache_Data"/>
+    <action command="delete" search="walk.all" path="%AppData%\Postman\Code Cache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Postman\GPUCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Postman\DawnCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Postman\DawnGraphiteCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Postman\DawnWebGPUCache"/>
+  </option>
+  <option id="logs">
+    <label>Postman logs and crash reports</label>
+    <description>Deletes Postman logs and Crashpad reports.</description>
+    <action command="delete" search="walk.all" path="%AppData%\Postman\logs"/>
+    <action command="delete" search="walk.all" path="%AppData%\Postman\Crashpad\reports"/>
+  </option>
+</cleaner>

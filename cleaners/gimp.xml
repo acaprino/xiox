@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cleaner id="gimp" os="windows">
+  <label>GIMP</label>
+  <description>GEGL swap files and temporary files for GIMP. Does not touch brushes, plugins, settings or saved images.</description>
+  <running type="exe" os="windows" same_user="true">gimp-2.10.exe</running>
+  <running type="exe" os="windows" same_user="true">gimp-3.exe</running>
+  <option id="swap">
+    <label>GIMP swap and temp files</label>
+    <description>Deletes leftover GEGL swap files and temporary folders.</description>
+    <action command="delete" search="walk.all" path="%LocalAppData%\gegl-0.4\swap"/>
+    <action command="delete" search="walk.all" path="%AppData%\GIMP\*\tmp"/>
+  </option>
+</cleaner>

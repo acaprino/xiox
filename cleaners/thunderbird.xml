@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cleaner id="thunderbird" os="windows">
+  <label>Mozilla Thunderbird</label>
+  <description>Disk cache and startup cache for Thunderbird. Does not touch emails, accounts, address books or profiles.</description>
+  <running type="exe" os="windows" same_user="true">thunderbird.exe</running>
+  <option id="cache">
+    <label>Thunderbird cache</label>
+    <description>Deletes cached web content and startup cache across Thunderbird profiles.</description>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Thunderbird\Profiles\*\cache2"/>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Thunderbird\Profiles\*\startupCache"/>
+  </option>
+</cleaner>

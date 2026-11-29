@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cleaner id="dropbox" os="windows">
+  <label>Dropbox</label>
+  <description>Sync cache, logs and crash reports for Dropbox. Does not touch synced files or account settings.</description>
+  <running type="exe" os="windows" same_user="true">Dropbox.exe</running>
+  <option id="cache">
+    <label>Dropbox sync cache</label>
+    <description>Deletes temporary files inside the hidden .dropbox.cache folder.</description>
+    <action command="delete" search="walk.all" path="%USERPROFILE%\Dropbox\.dropbox.cache"/>
+  </option>
+  <option id="logs">
+    <label>Dropbox logs and crash reports</label>
+    <description>Deletes Dropbox logs and crash dumps.</description>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Dropbox\logs"/>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Dropbox\CrashReports"/>
+  </option>
+</cleaner>

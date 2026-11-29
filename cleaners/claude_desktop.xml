@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cleaner id="claude_desktop" os="windows">
+  <label>Claude Desktop</label>
+  <description>Application cache, logs and crash reports for Claude Desktop. Does not touch login state, settings or MCP configuration.</description>
+  <running type="exe" os="windows" same_user="true">claude.exe</running>
+  <option id="cache">
+    <label>Claude Desktop cache</label>
+    <description>Deletes Chromium cache, code cache and GPU cache.</description>
+    <action command="delete" search="walk.all" path="%AppData%\Claude\Cache\Cache_Data"/>
+    <action command="delete" search="walk.all" path="%AppData%\Claude\Code Cache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Claude\GPUCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Claude\DawnCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Claude\DawnGraphiteCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Claude\DawnWebGPUCache"/>
+  </option>
+  <option id="logs">
+    <label>Claude Desktop logs and crash reports</label>
+    <description>Deletes Claude Desktop logs and Crashpad reports.</description>
+    <action command="delete" search="walk.all" path="%AppData%\Claude\logs"/>
+    <action command="delete" search="walk.all" path="%AppData%\Claude\Crashpad\reports"/>
+  </option>
+</cleaner>

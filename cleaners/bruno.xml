@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cleaner id="bruno" os="windows">
+  <label>Bruno</label>
+  <description>Application cache and logs for Bruno API client. Does not touch collections or settings.</description>
+  <running type="exe" os="windows" same_user="true">Bruno.exe</running>
+  <option id="cache">
+    <label>Bruno cache</label>
+    <description>Deletes Chromium cache, code cache and GPU cache.</description>
+    <action command="delete" search="walk.all" path="%AppData%\bruno\Cache\Cache_Data"/>
+    <action command="delete" search="walk.all" path="%AppData%\bruno\Code Cache"/>
+    <action command="delete" search="walk.all" path="%AppData%\bruno\GPUCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\bruno\DawnCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\bruno\DawnGraphiteCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\bruno\DawnWebGPUCache"/>
+  </option>
+  <option id="logs">
+    <label>Bruno logs</label>
+    <description>Deletes Bruno log files.</description>
+    <action command="delete" search="walk.all" path="%AppData%\bruno\logs"/>
+  </option>
+</cleaner>

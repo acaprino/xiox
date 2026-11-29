@@ -9,6 +9,7 @@ pub mod cleaner;
 pub mod cleanup;
 pub mod dev;
 pub mod envpath;
+pub mod hibernate;
 #[cfg(test)]
 mod live_checks;
 #[cfg(test)]

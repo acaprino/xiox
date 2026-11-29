@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cleaner id="vlc" os="windows">
+  <label>VLC Media Player</label>
+  <description>Cached album artwork for VLC. Does not touch media files, playlists or preferences.</description>
+  <running type="exe" os="windows" same_user="true">vlc.exe</running>
+  <option id="art">
+    <label>VLC artwork cache</label>
+    <description>Deletes cached album and media thumbnails downloaded by VLC.</description>
+    <action command="delete" search="walk.all" path="%AppData%\vlc\art"/>
+  </option>
+</cleaner>

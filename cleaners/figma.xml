@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cleaner id="figma" os="windows">
+  <label>Figma Desktop</label>
+  <description>Application cache, logs and crash reports for Figma Desktop. Does not touch login state or local fonts.</description>
+  <running type="exe" os="windows" same_user="true">Figma.exe</running>
+  <option id="cache">
+    <label>Figma cache</label>
+    <description>Deletes Chromium cache, code cache and GPU cache.</description>
+    <action command="delete" search="walk.all" path="%AppData%\Figma\Cache\Cache_Data"/>
+    <action command="delete" search="walk.all" path="%AppData%\Figma\Code Cache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Figma\GPUCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Figma\DawnCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Figma\DawnGraphiteCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Figma\DawnWebGPUCache"/>
+  </option>
+  <option id="logs">
+    <label>Figma logs and crash reports</label>
+    <description>Deletes Figma logs and Crashpad reports.</description>
+    <action command="delete" search="walk.all" path="%AppData%\Figma\logs"/>
+    <action command="delete" search="walk.all" path="%AppData%\Figma\Crashpad\reports"/>
+  </option>
+</cleaner>

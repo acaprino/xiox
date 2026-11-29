@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Path from camoufox pkgman.py (platformdirs.user_cache_dir("camoufox")): %LocalAppData%\camoufox\camoufox\Cache. -->
+<cleaner id="camoufox" os="windows">
+  <label>Camoufox</label>
+  <description>Browser binary and runtime cache downloaded by Camoufox. Does not touch projects or scripts.</description>
+  <running type="exe" os="windows" same_user="true">camoufox.exe</running>
+  <option id="browser">
+    <label>Camoufox browser cache</label>
+    <description>Removes the Camoufox browser binary and engine files downloaded locally.</description>
+    <warning>To get it back, run `camoufox fetch` again.</warning>
+    <action command="delete" search="walk.all" path="%LocalAppData%\camoufox\camoufox\Cache"/>
+  </option>
+</cleaner>

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cleaner id="ubisoft_connect" os="windows">
+  <label>Ubisoft Connect</label>
+  <description>Cache, logs and crash dumps for Ubisoft Connect. Does not touch installed games or saves.</description>
+  <running type="exe" os="windows" same_user="true">upc.exe</running>
+  <option id="cache">
+    <label>Ubisoft Connect cache</label>
+    <description>Deletes Ubisoft Connect cache files.</description>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Ubisoft Game Launcher\cache"/>
+  </option>
+  <option id="logs">
+    <label>Ubisoft Connect logs and crashes</label>
+    <description>Deletes launcher logs and crash dumps.</description>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Ubisoft Game Launcher\logs"/>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Ubisoft Game Launcher\crashes"/>
+  </option>
+</cleaner>

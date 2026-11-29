@@ -23,7 +23,11 @@
     <action command="delete" search="walk.all" path="$$editors$$\CachedData"/>
     <action command="delete" search="walk.all" path="$$editors$$\Code Cache"/>
     <action command="delete" search="walk.all" path="$$editors$$\GPUCache"/>
+    <action command="delete" search="walk.all" path="$$editors$$\DawnCache"/>
+    <action command="delete" search="walk.all" path="$$editors$$\DawnGraphiteCache"/>
+    <action command="delete" search="walk.all" path="$$editors$$\DawnWebGPUCache"/>
     <action command="delete" search="walk.all" path="$$editors$$\CachedExtensionVSIXs"/>
+    <action command="delete" search="walk.all" path="$$editors$$\Crashpad\reports"/>
   </option>
   <option id="logs">
     <label>Editor logs</label>

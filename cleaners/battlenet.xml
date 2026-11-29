@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cleaner id="battlenet" os="windows">
+  <label>Battle.net</label>
+  <description>Cache and logs for Battle.net. Does not touch installed games or login state.</description>
+  <running type="exe" os="windows" same_user="true">Battle.net.exe</running>
+  <option id="cache">
+    <label>Battle.net cache</label>
+    <description>Deletes Battle.net local and ProgramData caches.</description>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Battle.net\Cache"/>
+    <action command="delete" search="walk.all" path="%ProgramData%\Blizzard Entertainment\Battle.net\Cache"/>
+  </option>
+  <option id="logs">
+    <label>Battle.net logs</label>
+    <description>Deletes Battle.net diagnostic logs.</description>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Battle.net\Logs"/>
+  </option>
+</cleaner>

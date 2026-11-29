@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cleaner id="minecraft" os="windows">
+  <label>Minecraft</label>
+  <description>Logs, crash reports and launcher web cache for Minecraft. Does not touch worlds, mods, saves or resource packs.</description>
+  <running type="exe" os="windows" same_user="true">Minecraft.exe</running>
+  <option id="logs">
+    <label>Minecraft logs and crash reports</label>
+    <description>Deletes game logs and crash reports.</description>
+    <action command="delete" search="walk.all" path="%AppData%\.minecraft\logs"/>
+    <action command="delete" search="walk.all" path="%AppData%\.minecraft\crash-reports"/>
+  </option>
+  <option id="web_cache">
+    <label>Minecraft launcher web cache</label>
+    <description>Deletes the Minecraft launcher embedded browser cache.</description>
+    <action command="delete" search="walk.all" path="%AppData%\.minecraft\webcache2"/>
+  </option>
+</cleaner>

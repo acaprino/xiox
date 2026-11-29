@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cleaner id="signal" os="windows">
+  <label>Signal Desktop</label>
+  <description>Application cache, logs and crash reports for Signal Desktop. Does not touch messages, attachments or keys.</description>
+  <running type="exe" os="windows" same_user="true">Signal.exe</running>
+  <option id="cache">
+    <label>Signal cache</label>
+    <description>Deletes Chromium cache, code cache and GPU cache.</description>
+    <action command="delete" search="walk.all" path="%AppData%\Signal\Cache\Cache_Data"/>
+    <action command="delete" search="walk.all" path="%AppData%\Signal\Code Cache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Signal\GPUCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Signal\DawnCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Signal\DawnGraphiteCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Signal\DawnWebGPUCache"/>
+  </option>
+  <option id="logs">
+    <label>Signal logs and crash reports</label>
+    <description>Deletes Signal Desktop logs and Crashpad reports.</description>
+    <action command="delete" search="walk.all" path="%AppData%\Signal\logs"/>
+    <action command="delete" search="walk.all" path="%AppData%\Signal\Crashpad\reports"/>
+  </option>
+</cleaner>

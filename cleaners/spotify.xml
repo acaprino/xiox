@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cleaner id="spotify" os="windows">
+  <label>Spotify</label>
+  <description>Audio streaming cache and embedded browser cache for Spotify. Does not touch playlists, login state or settings.</description>
+  <running type="exe" os="windows" same_user="true">Spotify.exe</running>
+  <option id="audio_cache">
+    <label>Spotify streaming cache</label>
+    <description>Deletes cached audio tracks and album artwork.</description>
+    <warning>Tracks are streamed again on next play; offline downloads may need to re-sync.</warning>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Spotify\Data"/>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Spotify\Storage"/>
+  </option>
+  <option id="browser_cache">
+    <label>Spotify UI cache</label>
+    <description>Deletes embedded Chromium caches used by the Spotify app.</description>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Spotify\Browser\Cache"/>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Spotify\Browser\Code Cache"/>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Spotify\Browser\GPUCache"/>
+  </option>
+</cleaner>

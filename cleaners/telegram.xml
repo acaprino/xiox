@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cleaner id="telegram" os="windows">
+  <label>Telegram Desktop</label>
+  <description>Media cache, temporary files, crash dumps and logs for Telegram Desktop. Does not touch login state or downloaded files.</description>
+  <running type="exe" os="windows" same_user="true">Telegram.exe</running>
+  <option id="cache">
+    <label>Telegram media cache</label>
+    <description>Deletes cached images, stickers and media previews.</description>
+    <warning>Media previews are re-downloaded from Telegram when opened again.</warning>
+    <action command="delete" search="walk.all" path="%AppData%\Telegram Desktop\tdata\user_data\cache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Telegram Desktop\tdata\user_data\media_cache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Telegram Desktop\tdata\temp"/>
+  </option>
+  <option id="logs">
+    <label>Telegram logs and crash dumps</label>
+    <description>Deletes Telegram Desktop log files and crash dumps.</description>
+    <action command="delete" search="walk.all" path="%AppData%\Telegram Desktop\tdata\dumps"/>
+    <action command="delete" search="file" path="%AppData%\Telegram Desktop\log.txt"/>
+  </option>
+</cleaner>

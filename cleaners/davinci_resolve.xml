@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cleaner id="davinci_resolve" os="windows">
+  <label>DaVinci Resolve</label>
+  <description>Render cache, logs and crash dumps for DaVinci Resolve. Does not touch project databases or media.</description>
+  <running type="exe" os="windows" same_user="true">Resolve.exe</running>
+  <option id="logs">
+    <label>DaVinci Resolve logs and crash logs</label>
+    <description>Deletes diagnostic logs and crash dumps.</description>
+    <action command="delete" search="walk.all" path="%AppData%\Blackmagic Design\DaVinci Resolve\Support\logs"/>
+    <action command="delete" search="walk.all" path="%AppData%\Blackmagic Design\DaVinci Resolve\Support\CrashLogs"/>
+  </option>
+  <option id="render_cache">
+    <label>DaVinci Resolve render cache</label>
+    <description>Deletes cached render clips in the default CacheClip folder.</description>
+    <warning>Cached timelines will need to render again when opened.</warning>
+    <action command="delete" search="walk.all" path="%AppData%\Blackmagic Design\DaVinci Resolve\Support\CacheClip"/>
+  </option>
+</cleaner>

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cleaner id="blender" os="windows">
+  <label>Blender</label>
+  <description>Temporary autosave files and local cache for Blender. Does not touch saved .blend projects or add-ons.</description>
+  <running type="exe" os="windows" same_user="true">blender.exe</running>
+  <option id="cache">
+    <label>Blender cache and temp files</label>
+    <description>Deletes temporary Blender folders in TEMP and the local cache.</description>
+    <warning>Temporary autosave files in TEMP will no longer be recoverable.</warning>
+    <action command="delete" search="walk.all" path="%TEMP%\blender_*"/>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Blender Foundation\Blender\Cache"/>
+  </option>
+</cleaner>

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cleaner id="sublime_text" os="windows">
+  <label>Sublime Text</label>
+  <description>Syntax caches and symbol indexes for Sublime Text. Does not touch packages, settings or open projects.</description>
+  <running type="exe" os="windows" same_user="true">sublime_text.exe</running>
+  <option id="cache">
+    <label>Sublime Text cache</label>
+    <description>Deletes compiled syntax and theme caches.</description>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Sublime Text\Cache"/>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Sublime Text 3\Cache"/>
+  </option>
+  <option id="index">
+    <label>Sublime Text symbol index</label>
+    <description>Deletes the symbol index used for Goto Definition.</description>
+    <warning>Sublime Text rebuilds the index in the background on next launch.</warning>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Sublime Text\Index"/>
+  </option>
+</cleaner>

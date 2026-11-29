@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cleaner id="github_desktop" os="windows">
+  <label>GitHub Desktop</label>
+  <description>Application cache and logs for GitHub Desktop. Does not touch repositories, credentials or settings.</description>
+  <running type="exe" os="windows" same_user="true">GitHubDesktop.exe</running>
+  <option id="cache">
+    <label>GitHub Desktop cache</label>
+    <description>Deletes Chromium cache, code cache and GPU cache.</description>
+    <action command="delete" search="walk.all" path="%AppData%\GitHub Desktop\Cache\Cache_Data"/>
+    <action command="delete" search="walk.all" path="%AppData%\GitHub Desktop\Code Cache"/>
+    <action command="delete" search="walk.all" path="%AppData%\GitHub Desktop\GPUCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\GitHub Desktop\DawnCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\GitHub Desktop\DawnGraphiteCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\GitHub Desktop\DawnWebGPUCache"/>
+  </option>
+  <option id="logs">
+    <label>GitHub Desktop logs</label>
+    <description>Deletes GitHub Desktop log files.</description>
+    <action command="delete" search="walk.all" path="%AppData%\GitHub Desktop\logs"/>
+  </option>
+</cleaner>
