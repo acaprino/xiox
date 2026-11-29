@@ -26,7 +26,7 @@ impl DevState {
             title: self.section.name().to_string(),
             subtitle: self.subtitle(),
             columns: columns(self.section),
-            bulk: self.view == View::Scanned && !busy,
+            bulk: self.view == View::Scanned && !busy && self.section != Section::Copies,
             empty: self.empty_view(rows.is_empty()),
             rows,
             notices: self.notices_view(),
@@ -65,6 +65,14 @@ impl DevState {
             (View::Empty, _, _) if busy => ("Analyzing".to_string(), String::new()),
             (View::Empty, _, _) => ("Ready".to_string(), "No analysis yet".to_string()),
             (View::Cleaned, _, _) if busy => (if self.cancelling() { "Cancelling" } else { "Cleaning" }.to_string(), String::new()),
+            (View::Scanned, Some(scan), _) if self.section == Section::Copies => {
+                let found: Vec<&xiox_project::Item> = self.copies().flat_map(|s| s.items.iter()).filter(|i| copy_item(i)).collect();
+                let size = found.iter().filter_map(|i| i.bytes).sum();
+                (
+                    "Analysis done".to_string(),
+                    format!("{} · {} · {}", plural(found.len(), "copy", "copies"), sys::fmt_size(size), fmt_elapsed(scan.elapsed_ms)),
+                )
+            }
             (View::Scanned, Some(scan), _) => {
                 let how = if scan.backend == "mft" { "sizes from the disk MFT" } else { "folders measured one by one" };
                 (
@@ -88,7 +96,7 @@ impl DevState {
     }
 
     fn nav_view(&self) -> Vec<NavItem> {
-        [(Section::Projects, "projects"), (Section::Worktrees, "worktrees"), (Section::Sessions, "sessions")]
+        [(Section::Projects, "projects"), (Section::Worktrees, "worktrees"), (Section::Copies, "copies"), (Section::Sessions, "sessions")]
             .into_iter()
             .map(|(s, id)| {
                 let picked = self
@@ -99,6 +107,7 @@ impl DevState {
                     Section::Projects => scan.projects.iter().map(|r| r.reclaimable_bytes).sum(),
                     Section::Worktrees => scan.worktrees.iter().map(|r| r.reclaimable_bytes).sum(),
                     Section::Sessions => scan.archived.iter().map(|a| a.bytes).sum(),
+                    Section::Copies => self.copies().flat_map(|s| s.items.iter()).filter(|i| copy_item(i)).filter_map(|i| i.bytes).sum(),
                 });
                 NavItem {
                     id: id.into(),
@@ -183,6 +192,7 @@ impl DevState {
             Section::Projects => "Each folder has its own box: “Recommended” is suggested for inactive projects, the others are up to you.",
             Section::Worktrees => "Worktrees are removed with git and always permanently; those with unsaved changes stay.",
             Section::Sessions => "",
+            Section::Copies => "Other copies of your repositories, and folders named after your projects. Look only: they are not cleaned from here yet.",
         }
         .into()
     }
@@ -194,6 +204,7 @@ impl DevState {
             Section::Projects => self.project_rows(scan),
             Section::Worktrees => self.worktree_rows(scan),
             Section::Sessions => self.session_rows(scan),
+            Section::Copies => self.copy_rows(),
         };
         box_headers(&mut rows, self.busy());
         rows
@@ -324,6 +335,57 @@ impl DevState {
         }
     }
 
+    /// The scans of the search for copies after the last analysis.
+    fn copies(&self) -> impl Iterator<Item = &xiox_project::ProjectScan> {
+        self.relations.iter().flat_map(|r| r.scans.iter())
+    }
+
+    /// The copies and named folders under their project, largest first; no boxes (look only).
+    fn copy_rows(&self) -> Vec<RowView> {
+        let mut rows = Vec::new();
+        let mut scans: Vec<&xiox_project::ProjectScan> = self.copies().filter(|s| s.items.iter().any(copy_item)).collect();
+        scans.sort_by_key(|s| path_key(&s.project.root));
+        for scan in scans {
+            let head = format!("{COPIES_ROW}{}", scan.project.root.display());
+            rows.push(RowView {
+                name: scan.project.name.clone(),
+                sub: scan.project.origin.clone(),
+                ..blank_row(head.clone(), RowKind::Header)
+            });
+            for item in scan.items.iter().filter(|i| copy_item(i)) {
+                let Some(path) = &item.path else { continue };
+                let state = copy_state(&item.why);
+                let size = item.bytes.map_or_else(|| "—".to_string(), sys::fmt_size);
+                let blocked = item.blocked.first().map(|b| b.reason().to_string());
+                let mut detail = vec![
+                    ("item".to_string(), folder_name(path)),
+                    ("folder".to_string(), path.display().to_string()),
+                    ("project".to_string(), scan.project.root.display().to_string()),
+                    ("state".to_string(), state.to_string()),
+                    ("size".to_string(), size.clone()),
+                    ("level".to_string(), copy_level_word(item).to_string()),
+                ];
+                if let Some(why) = &blocked {
+                    detail.push(("why".into(), why.clone()));
+                }
+                rows.push(RowView {
+                    name: folder_name(path),
+                    sub: Some(path.display().to_string()),
+                    cells: vec![state.to_string()],
+                    level: Some(project_level_view(item.level)),
+                    bytes: item.bytes,
+                    muted: blocked.is_some(),
+                    enabled: blocked.is_none(),
+                    why: blocked,
+                    detail,
+                    parent: Some(head.clone()),
+                    ..blank_row(format!("c:{}", item.key), RowKind::Item)
+                });
+            }
+        }
+        rows
+    }
+
     /// The worktrees under their main repository; those made by hand last, under their own heading, with no box.
     fn worktree_rows(&self, scan: &DevScan) -> Vec<RowView> {
         let repo = |r: &ProjectReport| r.git.main_worktree.as_deref().map_or_else(|| "—".to_string(), folder_name);
@@ -451,7 +513,10 @@ impl DevState {
                 if let Some(n) = &self.notice {
                     v.push(warn(n.clone(), Vec::new()));
                 }
-                let ordered = ordered_warnings(&scan.warnings);
+                // The warnings of the analysis, then those of the search for copies.
+                let mut warnings = scan.warnings.clone();
+                warnings.extend(self.relations.iter().flat_map(|r| r.warnings.iter().cloned()));
+                let ordered = ordered_warnings(&warnings);
                 for w in ordered.iter().take(2) {
                     let text = if w.as_str() == ANALYSIS_FAILED {
                         format!("{w} The projects and worktrees were not analyzed: press “Analyze” to try again.")
@@ -504,13 +569,16 @@ impl DevState {
                 primary: false,
             });
         }
-        v.push(ActionView {
-            id: "clean".into(),
-            label: clean_button(self.section, selected),
-            key: Some("Enter".into()),
-            enabled: self.can_clean(),
-            primary: true,
-        });
+        // Copies are looked at only: no clean button there.
+        if self.section != Section::Copies {
+            v.push(ActionView {
+                id: "clean".into(),
+                label: clean_button(self.section, selected),
+                key: Some("Enter".into()),
+                enabled: self.can_clean(),
+                primary: true,
+            });
+        }
         v
     }
 
@@ -587,7 +655,8 @@ impl DevState {
     }
 
     fn footer(&self, selected: usize, bytes: u64) -> Option<String> {
-        self.scan.as_ref().filter(|_| self.view == View::Scanned).map(|_| {
+        // Nothing can be ticked in Copies: no «Selected» line there.
+        self.scan.as_ref().filter(|_| self.view == View::Scanned && self.section != Section::Copies).map(|_| {
             format!("Selected in {}: {} · {}", self.section.name(), sys::fmt_size(bytes), selection_text(self.section, selected))
         })
     }
@@ -608,6 +677,12 @@ fn columns(s: Section) -> Vec<ColumnView> {
             col("State", ColumnKind::Cell),
             col("Size", ColumnKind::Size),
         ],
+        Section::Copies => vec![
+            col("Copy", ColumnKind::Name),
+            col("State", ColumnKind::Cell),
+            col("Level", ColumnKind::Level),
+            col("Size", ColumnKind::Size),
+        ],
         Section::Sessions => vec![
             col("Title", ColumnKind::Name),
             col("Harness", ColumnKind::Cell),
@@ -625,6 +700,42 @@ fn level_view(l: Level) -> LevelView {
         Level::Caution => LevelView::Caution,
     }
 }
+
+fn project_level_view(l: xiox_project::Level) -> LevelView {
+    match l {
+        xiox_project::Level::Recommended => LevelView::Recommended,
+        xiox_project::Level::Optional => LevelView::Optional,
+        xiox_project::Level::Caution => LevelView::Caution,
+        xiox_project::Level::Danger => LevelView::Danger,
+    }
+}
+
+/// What `Copies` lists of a scan: copies and named folders (worktrees are their own category).
+fn copy_item(item: &xiox_project::Item) -> bool {
+    matches!(item.category, xiox_project::Category::Copies | xiox_project::Category::Named)
+}
+
+/// The `State` column of a copy.
+fn copy_state(why: &xiox_project::Why) -> &'static str {
+    match why {
+        xiox_project::Why::SameRepository { has_own_work: Some(false), .. } => "no own work",
+        xiox_project::Why::SameRepository { has_own_work: Some(true), .. } => "has own work",
+        xiox_project::Why::SameRepository { has_own_work: None, .. } => "not checked",
+        _ => "matched by name only",
+    }
+}
+
+fn copy_level_word(item: &xiox_project::Item) -> &'static str {
+    match item.level {
+        xiox_project::Level::Recommended => "Recommended",
+        xiox_project::Level::Optional => "Optional",
+        xiox_project::Level::Caution => "Caution",
+        xiox_project::Level::Danger => "Danger",
+    }
+}
+
+/// The id of the sub-heading of a project in `Copies`: `h:copies:<project root>`.
+pub(super) const COPIES_ROW: &str = "h:copies:";
 
 /// The id of the sub-heading of a project in the archived sessions: `h:project:<folder>` (`none`: no project).
 pub(super) const PROJECT_ROW: &str = "h:project:";

@@ -69,6 +69,8 @@ fn level_text(l: LevelView) -> &'static str {
         LevelView::Recommended => "recommended",
         LevelView::Optional => "optional",
         LevelView::Caution => "caution",
+        // Cleanup has no danger level; the word is here for the match to be whole.
+        LevelView::Danger => "danger",
     }
 }
 

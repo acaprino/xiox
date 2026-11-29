@@ -41,6 +41,8 @@ pub enum LevelView {
     Recommended,
     Optional,
     Caution,
+    /// Risky to remove (recent activity, no git): only for what the project search lists; never ticked with the others.
+    Danger,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -359,6 +361,7 @@ pub enum RegistryIntent {
 pub enum DevCategory {
     Projects,
     Worktrees,
+    Copies,
     Sessions,
 }
 
@@ -433,7 +436,7 @@ pub(crate) fn blank_row(id: String, kind: RowKind) -> RowView {
 /// A row that the box of its category or sub-heading, and «select all», may tick: an item that can be chosen, with a
 /// box, and not at the Caution level (a free-space wipe is never one click away).
 pub(crate) fn eligible(r: &RowView) -> bool {
-    r.kind == RowKind::Item && r.enabled && r.check != Check::None && r.level != Some(LevelView::Caution)
+    r.kind == RowKind::Item && r.enabled && r.check != Check::None && !matches!(r.level, Some(LevelView::Caution | LevelView::Danger))
 }
 
 /// The box of a set of rows: on when every row it may tick is ticked, off when none is, mixed in between, none when
@@ -635,6 +638,16 @@ mod tests {
             }),
             footer: Some("f".into()),
         }
+    }
+
+    #[test]
+    fn eligible_never_takes_a_danger_row() {
+        let item = |level| RowView { check: Check::Off, enabled: true, level, ..blank_row("x".into(), RowKind::Item) };
+        assert!(eligible(&item(Some(LevelView::Recommended))));
+        assert!(eligible(&item(None)));
+        assert!(!eligible(&item(Some(LevelView::Caution))));
+        assert!(!eligible(&item(Some(LevelView::Danger))));
+        assert_eq!(serde_json::to_value(LevelView::Danger).unwrap(), json!("danger"));
     }
 
     #[test]

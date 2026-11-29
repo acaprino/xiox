@@ -151,7 +151,7 @@ fn run_rule(s: SectionId, kind: &str, intent: &Value) -> Option<Run> {
 /// A row that a group box or «select all» may change: an item or a child, enabled, with a check, and not a
 /// `caution` one (a blocked row is not enabled).
 fn eligible(r: &RowView) -> bool {
-    matches!(r.kind, RowKind::Item | RowKind::Child) && r.enabled && r.check != Check::None && r.level != Some(LevelView::Caution)
+    matches!(r.kind, RowKind::Item | RowKind::Child) && r.enabled && r.check != Check::None && !matches!(r.level, Some(LevelView::Caution | LevelView::Danger))
 }
 
 /// A row with a box over other rows: a category (`group`) or a sub-heading (`header`).

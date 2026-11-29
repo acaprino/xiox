@@ -38,6 +38,8 @@ pub use relations::{Relations, find_relations};
 pub enum Section {
     Projects,
     Worktrees,
+    /// Copies of the repositories and folders named after the projects: looked at, not cleaned yet.
+    Copies,
     Sessions,
 }
 
@@ -46,6 +48,7 @@ impl From<DevCategory> for Section {
         match c {
             DevCategory::Projects => Section::Projects,
             DevCategory::Worktrees => Section::Worktrees,
+            DevCategory::Copies => Section::Copies,
             DevCategory::Sessions => Section::Sessions,
         }
     }
@@ -56,6 +59,7 @@ impl Section {
         match self {
             Section::Projects => "Projects",
             Section::Worktrees => "Worktrees",
+            Section::Copies => "Copies",
             Section::Sessions => "Archived sessions",
         }
     }
@@ -416,6 +420,10 @@ impl DevState {
     /// e lo dice nella striscia gialla; le sessioni si ricontrollano comunque prima di cancellarle.
     /// `shortfall`: i Cestini che non bastano per il piano (`xiox_app::recycle_shortfall`).
     pub fn open_confirm_with(&mut self, now_ms: i64, shortfall: impl Fn(&CleanPlan) -> Vec<(char, u64, u64)>) {
+        if self.section == Section::Copies {
+            self.notice = Some(COPIES_LOOK_ONLY.into());
+            return;
+        }
         let Some(scan) = self.scan.clone() else { return };
         let mode = self.settings.remove_mode;
         let section = self.section;
@@ -590,6 +598,9 @@ impl DevState {
     /// refused here too.
     pub fn toggle(&mut self, row: &str) -> Result<(), String> {
         self.editable()?;
+        if row.starts_with("c:") || row.starts_with("h:copies:") {
+            return Err(COPIES_LOOK_ONLY.into());
+        }
         let scan = self.analysis()?;
         if let Some(id) = row.strip_prefix("p:") {
             let r = scan.projects.iter().find(|r| r.id == id).ok_or_else(|| unknown_row(row))?;
@@ -653,11 +664,15 @@ impl DevState {
     /// «All» / «None» of the open list: the rows the table lets you tick.
     pub fn select_all(&mut self, on: bool) -> Result<(), String> {
         self.editable()?;
+        if self.section == Section::Copies {
+            return Err(COPIES_LOOK_ONLY.into());
+        }
         let scan = self.analysis()?;
         match self.section {
             Section::Projects => select_all_artifacts(&scan.projects, &mut self.sel_artifacts, on),
             Section::Worktrees => select_reports(&scan.worktrees, &mut self.sel_worktrees, on),
             Section::Sessions => select_sessions(&scan.archived, &mut self.sel_sessions, on),
+            Section::Copies => unreachable!("refused above"),
         }
         Ok(())
     }
@@ -944,16 +959,22 @@ pub fn shortfall_text(short: &[(char, u64, u64)]) -> String {
     parts.join(" ")
 }
 
+/// Why nothing in Copies can be ticked or cleaned yet.
+pub const COPIES_LOOK_ONLY: &str = "Copies can be looked at for now; cleaning them comes in a later version.";
+
 pub fn confirm_title(section: Section) -> &'static str {
     match section {
         Section::Projects => "Clean the selected folders?",
         Section::Worktrees => "Remove the selected worktrees?",
         Section::Sessions => "Delete the selected archived sessions?",
+        // Never opened: copies are looked at only.
+        Section::Copies => "Copies",
     }
 }
 
 pub fn confirm_text(section: Section, mode: RemoveMode) -> &'static str {
     match (section, mode) {
+        (Section::Copies, _) => COPIES_LOOK_ONLY,
         (Section::Sessions, RemoveMode::Recycle) => "A copy is put in the Recycle Bin before deletion, when the file exists.",
         (Section::Sessions, RemoveMode::Permanent) => "The sessions are deleted permanently.",
         (Section::Worktrees, RemoveMode::Recycle) => {
@@ -1054,6 +1075,8 @@ pub fn section_stats(scan: &DevScan, section: Section, sa: &HashSet<String>, sw:
         Section::Projects => artifact_stats(&scan.projects, sa),
         Section::Worktrees => report_stats(&scan.worktrees, sw),
         Section::Sessions => session_stats(&scan.archived, ss),
+        // Nothing can be ticked there yet.
+        Section::Copies => (0, 0, 0),
     }
 }
 
@@ -1095,6 +1118,7 @@ pub fn section_action(scan: &DevScan, section: Section, sa: &HashSet<String>, sw
             sessions: chosen_sessions(&scan.archived, ss).map(|s| (s.agent, s.id.clone())).collect(),
             ..Default::default()
         },
+        Section::Copies => Action::default(),
     }
 }
 
@@ -1104,6 +1128,7 @@ pub fn selection_text(section: Section, n: usize) -> String {
         Section::Projects => plural(n, "folder", "folders"),
         Section::Worktrees => plural(n, "worktree", "worktrees"),
         Section::Sessions => plural(n, "session", "sessions"),
+        Section::Copies => plural(n, "copy", "copies"),
     }
 }
 
@@ -1113,6 +1138,7 @@ pub fn selected_text(section: Section, n: usize) -> String {
         Section::Projects => plural(n, "folder selected", "folders selected"),
         Section::Worktrees => plural(n, "worktree selected", "worktrees selected"),
         Section::Sessions => plural(n, "session selected", "sessions selected"),
+        Section::Copies => plural(n, "copy selected", "copies selected"),
     }
 }
 
@@ -1122,6 +1148,8 @@ pub fn clean_button(section: Section, n: usize) -> String {
         Section::Projects => "Clean",
         Section::Worktrees => "Remove",
         Section::Sessions => "Delete",
+        // No button there: copies are looked at only.
+        Section::Copies => "Remove",
     };
     if n == 0 {
         verb.into()
@@ -1373,6 +1401,7 @@ pub fn empty_text(section: Section, failed: bool) -> &'static str {
         Section::Projects => "No project found.",
         Section::Worktrees => "No worktree created by an agent.",
         Section::Sessions => "No archived session.",
+        Section::Copies => "No copies or folders named after your projects were found.",
     }
 }
 

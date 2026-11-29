@@ -1189,6 +1189,7 @@ fn shape(st: &DevState) -> &'static str {
         (View::Scanned, Section::Projects) => "projects",
         (View::Scanned, Section::Worktrees) => "worktrees",
         (View::Scanned, Section::Sessions) => "sessions",
+        (View::Scanned, Section::Copies) => "copies",
     }
 }
 
@@ -1364,4 +1365,95 @@ fn replays_the_developers_steps_of_the_shared_script() {
     }
     assert!(compared >= 20, "most of the script's intents were compared: {compared}");
     assert_eq!((landed, finished, cancelled), (2, 1, 1), "scans landed, cleanups finished, cleanups cancelled");
+}
+
+// ───────────────────────────── Copies (look only) ─────────────────────────────
+
+fn copy_listed(path: &str, why: xiox_project::Why, level: xiox_project::Level, blocked: Vec<xiox_project::Block>, bytes: u64) -> xiox_project::Item {
+    let p = PathBuf::from(path);
+    xiox_project::Item {
+        key: xiox_model::path_key(&p),
+        category: if why == xiox_project::Why::NameOnly { xiox_project::Category::Named } else { xiox_project::Category::Copies },
+        path: Some(p),
+        bytes: Some(bytes),
+        level,
+        risks: Vec::new(),
+        identity: None,
+        blocked,
+        why,
+        target: xiox_project::Target::Dir { kind: xiox_model::ArtifactKind::ProjectFolder },
+        provenance: None,
+    }
+}
+
+fn same(own: Option<bool>) -> xiox_project::Why {
+    xiox_project::Why::SameRepository { shared_root_commit: true, same_origin: true, has_own_work: own }
+}
+
+/// An analysis done, with the search for copies finding four folders under one project.
+fn with_copies() -> DevState {
+    let mut st = with_scan(DevScan { scanned_at_ms: xiox_app::now_ms(), ..Default::default() });
+    let root = PathBuf::from(r"D:\Projects\supads");
+    let items = vec![
+        copy_listed(r"D:\x\supads-copy", same(Some(false)), xiox_project::Level::Caution, vec![], 40),
+        copy_listed(r"D:\x\supads-fork", same(Some(true)), xiox_project::Level::Caution, vec![xiox_project::Block::UnsavedWork], 30),
+        copy_listed(r"D:\x\supads-odd", same(None), xiox_project::Level::Caution, vec![xiox_project::Block::UnsavedWorkUnknown], 20),
+        copy_listed(r"D:\Projects\supads-work", xiox_project::Why::NameOnly, xiox_project::Level::Danger, vec![], 10),
+    ];
+    let scan = xiox_project::ProjectScan {
+        schema: xiox_project::SCHEMA,
+        project: xiox_project::Project { name: "supads".into(), root, is_repo: true, origin: Some("github.com/a/supads".into()), worktrees: Vec::new() },
+        items,
+        branches: Vec::new(),
+        notes: Vec::new(),
+        history: None,
+        search: xiox_project::SearchMode::ParentOnly,
+        scanned_at_ms: 0,
+        elapsed_ms: 0,
+    };
+    st.relations = Some(std::sync::Arc::new(Relations { scans: vec![scan], complete: true, ..Default::default() }));
+    st.select_category(DevCategory::Copies).unwrap();
+    st
+}
+
+#[test]
+fn copies_are_listed_under_their_project_without_boxes() {
+    let v = with_copies().view(false);
+    assert_eq!(v.title, "Copies");
+    assert_eq!(v.columns.iter().map(|c| c.title.as_str()).collect::<Vec<_>>(), ["Copy", "State", "Level", "Size"]);
+    let head = &v.rows[0];
+    assert_eq!((head.kind, head.name.as_str(), head.sub.as_deref()), (RowKind::Header, "supads", Some("github.com/a/supads")));
+    assert_eq!(head.check, Check::None);
+    let rows: Vec<(&str, &str, bool)> = v.rows[1..].iter().map(|r| (r.name.as_str(), r.cells[0].as_str(), r.enabled)).collect();
+    assert_eq!(
+        rows,
+        [("supads-copy", "no own work", true), ("supads-fork", "has own work", false), ("supads-odd", "not checked", false), ("supads-work", "matched by name only", true)]
+    );
+    assert!(v.rows.iter().all(|r| r.check == Check::None), "nothing can be ticked");
+    assert_eq!(v.rows[1].sub.as_deref(), Some(r"D:\x\supads-copy"));
+    assert_eq!(v.rows[2].why.as_deref(), Some("has commits or changes the project does not have"));
+    assert_eq!(v.rows[4].level, Some(LevelView::Danger));
+    assert!(!v.bulk);
+    assert!(!v.actions.iter().any(|a| a.id == "clean"), "no clean button");
+    assert_eq!(v.footer, None);
+}
+
+#[test]
+fn copies_cannot_be_ticked_or_cleaned_yet() {
+    let mut st = with_copies();
+    let row = st.view(false).rows[1].id.clone();
+    assert_eq!(err(st.toggle(&row)), COPIES_LOOK_ONLY);
+    assert_eq!(err(st.toggle(r"h:copies:D:\Projects\supads")), COPIES_LOOK_ONLY);
+    assert_eq!(err(st.select_all(true)), COPIES_LOOK_ONLY);
+    st.open_confirm_with(xiox_app::now_ms(), |_| vec![]);
+    assert!(st.confirm.is_none());
+}
+
+#[test]
+fn the_copies_nav_item_sums_its_items() {
+    let v = with_copies().view(false);
+    let ids: Vec<&str> = v.nav.iter().map(|n| n.id.as_str()).collect();
+    assert_eq!(ids, ["projects", "worktrees", "copies", "sessions"]);
+    assert_eq!(v.nav[2].bytes, Some(100));
+    assert!(v.nav[2].active);
 }
