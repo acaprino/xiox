@@ -4733,8 +4733,10 @@ dependencies = [
  "winreg",
  "xiox-app",
  "xiox-cleaner",
+ "xiox-disktree",
  "xiox-model",
  "xiox-mukade",
+ "xiox-project",
  "xiox-rules",
  "xiox-sessions",
 ]

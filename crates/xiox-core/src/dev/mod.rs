@@ -31,6 +31,8 @@ mod tests;
 pub(crate) mod intent_tests;
 /// `DevState::view`: the section as a `SectionView`.
 mod view;
+mod relations;
+pub use relations::{Relations, find_relations};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Section {
@@ -61,6 +63,8 @@ impl Section {
 
 pub enum DevMsg {
     Step(String, f32),
+    /// What the search for worktrees and copies found; sent before the analysis it belongs to.
+    Related(Relations),
     /// Avanzamento della cancellazione di cartelle e worktree.
     Tick(Tick),
     Scanned(DevScan),
@@ -136,6 +140,8 @@ pub struct Confirm {
 
 pub struct DevState {
     settings: Settings,
+    /// The copies and named folders found after the last analysis.
+    pub(crate) relations: Option<Arc<Relations>>,
     settings_err: Option<String>,
     section: Section,
     pub(crate) view: View,
@@ -225,6 +231,7 @@ impl DevState {
         DevState {
             settings,
             settings_err: None,
+            relations: None,
             section,
             view: View::Empty,
             scan: None,
@@ -271,6 +278,7 @@ impl DevState {
 
     pub fn drop_data(&mut self) {
         self.scan = None;
+        self.relations = None;
         self.sel_artifacts = HashSet::new();
         self.sel_worktrees = Vec::new();
         self.sel_sessions = Vec::new();
@@ -301,6 +309,7 @@ impl DevState {
                     self.progress = p;
                 }
                 DevMsg::Tick(t) => self.tick = Some(t),
+                DevMsg::Related(r) => self.relations = Some(Arc::new(r)),
                 DevMsg::Scanned(scan) => {
                     self.set_scan(scan);
                     done = true;
@@ -836,6 +845,8 @@ pub fn session_agent_id(a: Agent) -> &'static str {
 pub fn real_scan(settings: Settings, admin: bool, outbox: Outbox<DevMsg>) {
     let step = |t: &str, p: f32| outbox.send(DevMsg::Step(t.to_string(), p));
     let scan = xiox_app::run_scan(&settings, admin, &step);
+    let related = find_relations(&scan, &settings, &step);
+    outbox.send(DevMsg::Related(related));
     outbox.send(DevMsg::Scanned(scan));
 }
 
