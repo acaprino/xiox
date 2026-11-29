@@ -1324,6 +1324,7 @@ pub fn tick_text(t: &Tick) -> String {
 /// `--only-root`: solo la cartella data, niente sessioni né altri dischi.
 pub fn only_root_settings(mut s: Settings, dir: PathBuf) -> Settings {
     s.session_projects = false;
+    s.only_root = Some(dir.clone());
     s.roots = vec![dir];
     s.scan_roots = true;
     s.all_drives = false;

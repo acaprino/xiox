@@ -878,6 +878,8 @@ fn only_root_keeps_everything_in_memory() {
     let s = only_root_settings(xiox_app::default_settings(), dir.clone());
     assert!(!s.session_projects && s.scan_roots && !s.all_drives);
     assert_eq!(s.roots, vec![dir.clone()]);
+    assert_eq!(s.only_root.as_deref(), Some(dir.as_path()));
+    assert!(serde_json::to_value(&s).unwrap().get("onlyRoot").is_none(), "never written to pref.json");
     let mut st = DevState::only_root(dir, Section::Projects);
     assert!(!st.persist);
     st.settings.inactive_days = 3;

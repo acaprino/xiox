@@ -688,6 +688,7 @@ fn settings_walking(roots: Vec<PathBuf>) -> Settings {
         remove_mode: RemoveMode::Recycle,
         all_drives: false,
         layout: ProjectLayout::Tree,
+        only_root: None,
     }
 }
 
@@ -1114,4 +1115,25 @@ fn a_panicking_listing_becomes_a_warning_and_no_sessions() {
 
     let fine = guarded_listing(Agent::Pi, Loaded::default);
     assert!(fine.items.is_empty() && fine.warnings.is_empty());
+}
+
+/// The repositories of the disk index: the folders that hold a `.git` folder, each once, in path order.
+#[test]
+fn repo_roots_come_from_the_git_folders_of_the_index() {
+    struct Gits(Vec<PathBuf>);
+    impl DirIndex for Gits {
+        fn backend_name(&self) -> &'static str {
+            "fake"
+        }
+        fn size_of(&self, _dir: &Path) -> Option<SizeInfo> {
+            None
+        }
+        fn find_dirs_named(&self, names: &[&str], _roots: &[PathBuf]) -> Vec<IndexedDir> {
+            assert_eq!(names, [".git"]);
+            self.0.iter().map(|p| IndexedDir { path: p.clone(), size: SizeInfo::default() }).collect()
+        }
+    }
+    let index = Gits(vec![PathBuf::from(r"D:\b\.git"), PathBuf::from(r"D:\a\x\.git"), PathBuf::from(r"d:\B\.git")]);
+    let roots = repo_roots_from(&index, &[PathBuf::from(r"D:\")]);
+    assert_eq!(roots, vec![PathBuf::from(r"D:\a\x"), PathBuf::from(r"D:\b")]);
 }

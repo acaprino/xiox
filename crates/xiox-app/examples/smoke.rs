@@ -37,6 +37,7 @@ fn main() {
         remove_mode: RemoveMode::Recycle,
         all_drives: false,
         layout: ProjectLayout::Tree,
+        only_root: None,
     };
 
     let (sessions, _) = xiox_app::load_sessions(Some(xiox_app::cache_dir()));

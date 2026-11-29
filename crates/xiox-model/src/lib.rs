@@ -617,6 +617,9 @@ pub struct Settings {
     /// How the desktop lists the projects. A file written before it existed reads as the tree.
     #[serde(default)]
     pub layout: ProjectLayout,
+    /// `--only-root <folder>`: Developers looks only inside this folder. Never written to the settings file.
+    #[serde(skip)]
+    pub only_root: Option<PathBuf>,
 }
 
 /// How the desktop lists the projects: in the folders they sit in, or as one list with their full paths.
