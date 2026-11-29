@@ -146,6 +146,8 @@ rem --- Common subroutines -----------------------------------------------------
 if not exist "%INSTALL%\" mkdir "%INSTALL%" || goto :sub_fail
 set "SHOWN="
 :install_wait
+rem The tray program of the installed copy has no window to close: it is asked to end.
+if exist "%INSTALL%\xiox-sentinel.exe" "%INSTALL%\xiox-sentinel.exe" --quit
 set "RUNNING=0"
 for /f "usebackq delims=" %%N in (`powershell -NoProfile -NonInteractive -Command "$d = [IO.Path]::GetFullPath('%INSTALL%') + '\'; @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($d, [StringComparison]::OrdinalIgnoreCase) }).Count"`) do set "RUNNING=%%N"
 if "%RUNNING%"=="0" goto :install_copy

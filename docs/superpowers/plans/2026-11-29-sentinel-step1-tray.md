@@ -168,3 +168,15 @@ mockmodel.test.ts}`.
 2. `Open Xiox` dalla tray: una sola richiesta di conferma. Con la finestra aperta: nessuna.
 3. `Start with Windows` acceso: la voce `Run` c'è; spento il primo interruttore: sparisce.
 4. La sentinella non è elevata (colonna "Con privilegi elevati" di Gestione attività: No).
+5. Se dopo la chiusura non compare l'icona: avviare `xiox-sentinel.exe` da una shell senza diritti. Se
+   compare, è il passaggio da Explorer a non funzionare (ripiego: la sentinella come punto d'ingresso).
+6. La richiesta di conferma aperta dalla tray prende il primo piano, e la finestra già aperta viene
+   davanti (non lampeggia soltanto).
+
+## Da provare alla prima release
+
+- La disinstallazione chiude la sentinella e toglie la voce `Run`.
+- Un aggiornamento con Xiox aperto non chiede il riavvio per file in uso.
+- La copia portabile scaricata: a ogni avvio della sentinella Windows può mostrare l'avviso di
+  sicurezza finché lo zip non è sbloccato.
+- `installer.iss` va riportato uguale in Shinatama, Mukade e Muro.

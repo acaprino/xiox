@@ -173,18 +173,14 @@ fn main() {
             None
         }
     };
-    // The tray program: started so that closing the window leaves its icon.
+    // The tray program: started with the window, so that closing the window leaves its icon. Not started again at the
+    // close: `Quit` in the tray holds until Xiox is opened again, and an installer that closes the window finds none back.
     let other_account = !fake && xiox_core::sys::profile_mismatch().is_some();
     let sentinel = sentinel::Sentinel::new(sentinel::enabled(fake, only_root.is_some(), other_account));
-    let on_close = sentinel.clone();
     tauri::Builder::default()
         .plugin(plugin())
         .plugin(tauri_plugin_dialog::init())
-        .on_window_event(move |window, event| {
-            // Closing the window leaves the icon in the notification area, also after `Quit` was chosen there.
-            if let WindowEvent::CloseRequested { .. } = event {
-                on_close.ensure_running();
-            }
+        .on_window_event(|window, event| {
             // A folder dropped on the window is offered to Developers (`dropped`).
             if let WindowEvent::DragDrop(drag) = event
                 && let Some(window) = window.app_handle().get_webview_window(window.label())

@@ -42,7 +42,7 @@ brings the first one to the front (and restores it if it was minimized) and exit
 **The tray.** Closing the window closes it and leaves an icon by the clock, held by a small second
 program, `xiox-sentinel.exe`, which has no window and no administrator rights. A click on the icon
 brings the open window forward, or starts Xiox again (Windows asks for the administrator, as at any
-start); its menu has `Open Xiox` and `Quit`. `Settings` → `Sentinel` has `Keep Xiox in the tray`
+start); its menu has `Open Xiox` and `Quit` (the icon is then gone until Xiox is opened again). `Settings` → `Sentinel` has `Keep Xiox in the tray`
 (on by default; off, closing the window leaves nothing running) and `Start with Windows` (off by
 default: the icon appears at sign-in, with no prompt). The portable copy and an installed one each
 have their own; a window started with `--only-root`, or with another account's administrator
