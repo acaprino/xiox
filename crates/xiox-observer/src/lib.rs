@@ -6,7 +6,7 @@ mod measure;
 mod state;
 
 pub use measure::{Measured, measure_bytes};
-pub use state::{AttentionKind, Event, ItemView, Observer, PARTIAL_BACK_OFF_MS, Params, Report, Totals};
+pub use state::{AttentionKind, Baseline, Event, ItemView, Observer, PARTIAL_BACK_OFF_MS, Params, Report, Totals};
 
 #[cfg(test)]
 mod tests;
