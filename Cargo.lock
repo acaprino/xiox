@@ -4843,10 +4843,17 @@ dependencies = [
 name = "xiox-sentinel"
 version = "0.5.3"
 dependencies = [
+ "serde",
+ "serde_json",
+ "tempfile",
  "windows-sys 0.61.2",
  "winreg",
  "xiox-app",
+ "xiox-disktree",
+ "xiox-git",
  "xiox-model",
+ "xiox-observer",
+ "xiox-project",
 ]
 
 [[package]]

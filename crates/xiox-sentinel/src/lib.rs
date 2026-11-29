@@ -1,8 +1,31 @@
 //! The decisions of the tray program (`xiox-sentinel`), apart from Windows so that they can be tested. The program
 //! itself is `main.rs` and `win.rs`.
 
+pub mod check;
+pub mod disks;
+pub mod schedule;
+pub mod state;
+
 use std::path::Path;
-use xiox_model::SentinelSettings;
+use xiox_model::{Alert, SentinelSettings};
+
+/// A size as the notices say it.
+pub fn size(bytes: u64) -> String {
+    let gb = bytes as f64 / f64::from(1u32 << 30);
+    if gb >= 1.0 { format!("{gb:.1} GB") } else { format!("{:.0} MB", gb * 1024.0) }
+}
+
+/// The title and text of one notification for `alerts` (Windows keeps 63 and 255 characters).
+pub fn summary(alerts: &[Alert]) -> (String, String) {
+    let clip = |s: &str, max: usize| s.chars().take(max).collect::<String>();
+    match alerts {
+        [one] => (clip(&one.title, 63), clip(&one.text, 255)),
+        many => {
+            let texts: Vec<&str> = many.iter().map(|a| a.text.as_str()).collect();
+            (format!("{} notices", many.len()), clip(&texts.join("\n"), 255))
+        }
+    }
+}
 
 /// The sentinel never runs raised: it starts programs and lives in a folder its user can write. With UAC switched off
 /// there is no unraised program to be (nor a prompt to skip), so it runs.
@@ -51,6 +74,17 @@ mod tests {
         assert!(may_run(false, true));
         assert!(may_run(false, false));
         assert!(may_run(true, false), "UAC off: everything runs so");
+    }
+
+    #[test]
+    fn the_summary_of_many_alerts_fits_a_notification() {
+        let alert = |n: usize| Alert { at_ms: 0, title: "t".repeat(80), text: format!("{n}{}", "x".repeat(100)) };
+        let (title, text) = summary(&[alert(1)]);
+        assert_eq!((title.len(), text.len()), (63, 101));
+        let (title, text) = summary(&[alert(1), alert(2), alert(3)]);
+        assert_eq!(title, "3 notices");
+        assert_eq!(text.len(), 255);
+        assert!(text.starts_with("1x"));
     }
 
     #[test]
