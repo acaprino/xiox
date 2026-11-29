@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::view::*;
+use xiox_model::LEAST_COPY_SHARE;
 
 const CHOSEN: &str = "to the Recycle Bin";
 const PERMANENT: &str = "permanently";
@@ -67,7 +68,7 @@ impl DevState {
             (View::Empty, _, _) => ("Ready".to_string(), "No analysis yet".to_string()),
             (View::Cleaned, _, _) if busy => (if self.cancelling() { "Cancelling" } else { "Cleaning" }.to_string(), String::new()),
             (View::Scanned, Some(scan), _) if self.section == Section::Copies => {
-                let found: Vec<&xiox_project::Item> = self.copies().flat_map(|s| s.items.iter()).filter(|i| copy_item(i)).collect();
+                let found: Vec<&xiox_project::Item> = self.copies().flat_map(|s| s.items.iter()).filter(|i| self.copy_item(i)).collect();
                 let size = found.iter().filter_map(|i| i.bytes).sum();
                 (
                     "Analysis done".to_string(),
@@ -109,7 +110,7 @@ impl DevState {
                     Section::Projects => scan.projects.iter().map(|r| r.reclaimable_bytes).sum(),
                     Section::Worktrees => scan.worktrees.iter().map(|r| r.reclaimable_bytes).sum(),
                     Section::Sessions => scan.archived.iter().map(|a| a.bytes).sum(),
-                    Section::Copies => self.copies().flat_map(|s| s.items.iter()).filter(|i| copy_item(i)).filter_map(|i| i.bytes).sum(),
+                    Section::Copies => self.copies().flat_map(|s| s.items.iter()).filter(|i| self.copy_item(i)).filter_map(|i| i.bytes).sum(),
                 });
                 NavItem {
                     id: id.into(),
@@ -146,6 +147,14 @@ impl DevState {
                 value: s.inactive_days,
                 min: 1,
                 max: 365,
+                enabled,
+            },
+            OptionView::Number {
+                id: "copyShare".into(),
+                label: "Copies without git: same files, at least (%)".into(),
+                value: self.copy_share(),
+                min: LEAST_COPY_SHARE,
+                max: 100,
                 enabled,
             },
             OptionView::Choice {
@@ -194,7 +203,7 @@ impl DevState {
             Section::Projects => "Each folder has its own box: “Recommended” is suggested for inactive projects, the others are up to you.",
             Section::Worktrees => "Worktrees are removed with git and always permanently; those with unsaved changes stay.",
             Section::Sessions => "",
-            Section::Copies => "Other copies of your repositories, and folders named after your projects. Look only: they are not cleaned from here yet.",
+            Section::Copies => "Other copies of your repositories: clones, and folders without git that hold the same files. Look only: they are not cleaned from here yet.",
         }
         .into()
     }
@@ -351,10 +360,24 @@ impl DevState {
         self.relations.iter().flat_map(|r| r.scans.iter())
     }
 
-    /// The copies and named folders under their project, largest first; no boxes (look only).
+    /// What `Copies` lists of a scan: the repositories that are the same, and the folders without git with at least the
+    /// chosen share of files in the project's history (worktrees are their own category; a name alone is nothing).
+    fn copy_item(&self, item: &xiox_project::Item) -> bool {
+        match item.why {
+            xiox_project::Why::SameContent { sampled, found } => found * 100 >= self.copy_share() * sampled,
+            _ => item.category == xiox_project::Category::Copies,
+        }
+    }
+
+    /// The share asked for, whatever the settings file holds.
+    fn copy_share(&self) -> u32 {
+        self.settings.copy_share.clamp(LEAST_COPY_SHARE, 100)
+    }
+
+    /// The copies under their project, largest first; no boxes (look only).
     fn copy_rows(&self) -> Vec<RowView> {
         let mut rows = Vec::new();
-        let mut scans: Vec<&xiox_project::ProjectScan> = self.copies().filter(|s| s.items.iter().any(copy_item)).collect();
+        let mut scans: Vec<&xiox_project::ProjectScan> = self.copies().filter(|s| s.items.iter().any(|i| self.copy_item(i))).collect();
         scans.sort_by_key(|s| path_key(&s.project.root));
         for scan in scans {
             let head = format!("{COPIES_ROW}{}", scan.project.root.display());
@@ -363,7 +386,7 @@ impl DevState {
                 sub: scan.project.origin.clone(),
                 ..blank_row(head.clone(), RowKind::Header)
             });
-            for item in scan.items.iter().filter(|i| copy_item(i)) {
+            for item in scan.items.iter().filter(|i| self.copy_item(i)) {
                 let Some(path) = &item.path else { continue };
                 let state = copy_state(&item.why);
                 let size = item.bytes.map_or_else(|| "—".to_string(), sys::fmt_size);
@@ -372,17 +395,20 @@ impl DevState {
                     ("item".to_string(), folder_name(path)),
                     ("folder".to_string(), path.display().to_string()),
                     ("project".to_string(), scan.project.root.display().to_string()),
-                    ("state".to_string(), state.to_string()),
+                    ("state".to_string(), state.clone()),
                     ("size".to_string(), size.clone()),
                     ("level".to_string(), copy_level_word(item).to_string()),
                 ];
+                if let xiox_project::Why::SameContent { sampled, found } = item.why {
+                    detail.push(("compared".into(), format!("{found} of {sampled} files are in the project's history")));
+                }
                 if let Some(why) = &blocked {
                     detail.push(("why".into(), why.clone()));
                 }
                 rows.push(RowView {
                     name: folder_name(path),
                     sub: Some(path.display().to_string()),
-                    cells: vec![state.to_string()],
+                    cells: vec![state],
                     level: Some(project_level_view(item.level)),
                     bytes: item.bytes,
                     muted: blocked.is_some(),
@@ -720,18 +746,14 @@ fn project_level_view(l: xiox_project::Level) -> LevelView {
     }
 }
 
-/// What `Copies` lists of a scan: copies and named folders (worktrees are their own category).
-fn copy_item(item: &xiox_project::Item) -> bool {
-    matches!(item.category, xiox_project::Category::Copies | xiox_project::Category::Named)
-}
-
 /// The `State` column of a copy.
-fn copy_state(why: &xiox_project::Why) -> &'static str {
+fn copy_state(why: &xiox_project::Why) -> String {
     match why {
-        xiox_project::Why::SameRepository { has_own_work: Some(false), .. } => "no own work",
-        xiox_project::Why::SameRepository { has_own_work: Some(true), .. } => "has own work",
-        xiox_project::Why::SameRepository { has_own_work: None, .. } => "not checked",
-        _ => "matched by name only",
+        xiox_project::Why::SameContent { sampled, found } => format!("{}% the same files", found * 100 / (*sampled).max(1)),
+        xiox_project::Why::SameRepository { has_own_work: Some(false), .. } => "no own work".into(),
+        xiox_project::Why::SameRepository { has_own_work: Some(true), .. } => "has own work".into(),
+        xiox_project::Why::SameRepository { has_own_work: None, .. } => "not checked".into(),
+        _ => String::new(),
     }
 }
 

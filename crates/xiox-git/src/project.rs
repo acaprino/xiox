@@ -4,8 +4,9 @@
 //! Same rules as the rest of the crate: every call goes through `git()` (timeout, no console
 //! window, literal pathspecs) and a failure is an empty / `None` answer, never a panic.
 
-use crate::{git, git_magic, main_worktree, unquote_c};
+use crate::{TIMEOUT, git, git_magic, in_repo, main_worktree, run_cmd_with, unquote_c};
 use xiox_model::normalize_path;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 /// One entry of `git worktree list --porcelain`.
@@ -290,6 +291,20 @@ pub fn work_tips(repo: &Path) -> Option<Vec<String>> {
     Some(tips)
 }
 
+/// Which of `ids` (full blob names) are in `repo`'s object database, in whatever commit. Nothing is fetched: a partial
+/// clone (its missing objects are on a server) is not asked, so `None`, as when git cannot answer.
+pub fn blobs_held(repo: &Path, ids: &[String]) -> Option<HashSet<String>> {
+    let partial = git(repo, &["config", "--get-regexp", r"^(remote\..*\.promisor|extensions\.partialclone)$"])?;
+    // 1: no such key.
+    if partial.code != Some(1) {
+        return None;
+    }
+    let mut ask = in_repo(repo, &["cat-file", "--batch-check=%(objectname) %(objecttype)", "--buffer"]);
+    ask.env("GIT_NO_LAZY_FETCH", "1");
+    let out = run_cmd_with(ask, Some((ids.join("\n") + "\n").into_bytes()), TIMEOUT).filter(|o| o.ok)?;
+    Some(out.text().lines().filter_map(|l| l.strip_suffix(" blob")).map(str::to_string).collect())
+}
+
 /// How many tips go on one command line (a Windows command line holds about 32 000 characters).
 const TIPS_PER_CALL: usize = 200;
 
@@ -372,6 +387,25 @@ mod tests {
     use crate::tests::{Tmp, commit_file, g, init, write};
     use xiox_model::path_key;
     use std::fs;
+
+    #[test]
+    fn blobs_held_are_those_of_any_commit_and_a_partial_clone_is_not_asked() {
+        let t = Tmp::new();
+        let repo = t.sub("repo");
+        init(&repo);
+        commit_file(&repo, "a.txt", "before");
+        let before = g(&repo, &["hash-object", "a.txt"]);
+        commit_file(&repo, "a.txt", "after");
+        let commit = g(&repo, &["rev-parse", "HEAD"]);
+        let unknown = "0123456789abcdef0123456789abcdef01234567".to_string();
+        // Far more than a pipe holds: git answers while it is still being asked.
+        let mut ids = vec![before.clone(), commit, unknown.clone()];
+        ids.extend(std::iter::repeat_n(unknown, 5000));
+        assert_eq!(blobs_held(&repo, &ids), Some(HashSet::from([before.clone()])), "a commit is no blob");
+        assert_eq!(blobs_held(&t.sub("plain"), std::slice::from_ref(&before)), None);
+        g(&repo, &["config", "remote.origin.promisor", "true"]);
+        assert_eq!(blobs_held(&repo, &[before]), None);
+    }
 
     #[test]
     fn main_root_from_subfolder_and_from_linked_worktree() {

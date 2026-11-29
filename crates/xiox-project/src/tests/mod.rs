@@ -1,5 +1,6 @@
 mod clean;
 mod gitref;
+mod content;
 mod fixtures;
 mod history;
 mod identity;

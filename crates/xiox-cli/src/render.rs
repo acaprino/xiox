@@ -120,6 +120,7 @@ fn why_text(why: &Why) -> String {
             format!("copy of the repository: {identity}, {work}")
         }
         Why::NameOnly => "matched by name only".to_string(),
+        Why::SameContent { sampled, found } => format!("{found} of {sampled} files compared are in the repository's history"),
         // The sessions and the date come from the item's provenance: see `reason_text`.
         Why::SessionFolder { strength, .. } => match strength {
             Strength::Created => "made by a session",

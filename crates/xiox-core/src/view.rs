@@ -432,6 +432,7 @@ pub enum DevIntent {
     Toggle { row: String },
     SelectAll { on: bool },
     SetInactiveDays { days: u32 },
+    SetCopyShare { percent: u32 },
     SetRemoveMode { mode: RemoveModeView },
     SetLayout { layout: xiox_model::ProjectLayout },
     SetScanRoots { on: bool },
@@ -794,6 +795,8 @@ mod tests {
         assert_eq!(intent, DevIntent::SelectRoot { index: None });
         let intent: DevIntent = serde_json::from_value(json!({ "kind": "setInactiveDays", "days": 90 })).unwrap();
         assert_eq!(intent, DevIntent::SetInactiveDays { days: 90 });
+        let intent: DevIntent = serde_json::from_value(json!({ "kind": "setCopyShare", "percent": 60 })).unwrap();
+        assert_eq!(intent, DevIntent::SetCopyShare { percent: 60 });
         assert_eq!(serde_json::to_value(DevIntent::OpenConfirm).unwrap(), json!({ "kind": "openConfirm" }));
         assert_eq!(serde_json::to_value(RegistryIntent::Fix { backup: true }).unwrap(), json!({ "kind": "fix", "backup": true }));
         assert_eq!(serde_json::to_value(CleanupIntent::SetOnlyOld { on: true }).unwrap(), json!({ "kind": "setOnlyOld", "on": true }));

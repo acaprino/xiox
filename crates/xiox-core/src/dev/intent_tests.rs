@@ -520,6 +520,7 @@ fn nothing_changes_while_busy_or_with_the_dialog_open() {
         ("toggle", st.toggle("p:a")),
         ("select_all", st.select_all(true)),
         ("set_inactive_days", st.set_inactive_days(10)),
+        ("set_copy_share", st.set_copy_share(50)),
         ("set_remove_mode", st.set_remove_mode(RemoveMode::Permanent)),
         ("set_scan_roots", st.set_scan_roots(!scan_roots)),
         ("select_root", st.select_root(Some(0))),
@@ -548,6 +549,7 @@ fn nothing_changes_while_busy_or_with_the_dialog_open() {
         ("toggle", st.toggle("p:a")),
         ("select_all", st.select_all(true)),
         ("set_inactive_days", st.set_inactive_days(10)),
+        ("set_copy_share", st.set_copy_share(50)),
         ("set_remove_mode", st.set_remove_mode(RemoveMode::Permanent)),
         ("set_scan_roots", st.set_scan_roots(!scan_roots)),
         ("select_root", st.select_root(Some(0))),
@@ -584,6 +586,11 @@ fn settings_intents_clamp_dedupe_and_stay_in_memory_with_only_root() {
     assert_eq!(st.settings.inactive_days, 365);
     st.set_inactive_days(45).unwrap();
     assert_eq!(st.settings.inactive_days, 45);
+    assert_eq!(st.settings.copy_share, 80, "the default");
+    st.set_copy_share(0).unwrap();
+    assert_eq!(st.settings.copy_share, 30);
+    st.set_copy_share(999).unwrap();
+    assert_eq!(st.settings.copy_share, 100);
     st.set_remove_mode(RemoveMode::Permanent).unwrap();
     assert_eq!(st.settings.remove_mode, RemoveMode::Permanent);
     st.set_scan_roots(false).unwrap();
@@ -1249,6 +1256,7 @@ fn apply(st: &mut DevState, intent: DevIntent) -> Result<(), String> {
         DevIntent::Toggle { row } => st.toggle(&row),
         DevIntent::SelectAll { on } => st.select_all(on),
         DevIntent::SetInactiveDays { days } => st.set_inactive_days(days),
+        DevIntent::SetCopyShare { percent } => st.set_copy_share(percent),
         DevIntent::SetRemoveMode { mode } => st.set_remove_mode(mode.into()),
         DevIntent::SetLayout { layout } => st.set_layout(layout),
         DevIntent::SetScanRoots { on } => st.set_scan_roots(on),
@@ -1375,7 +1383,7 @@ fn copy_listed(path: &str, why: xiox_project::Why, level: xiox_project::Level, b
     let p = PathBuf::from(path);
     xiox_project::Item {
         key: xiox_model::path_key(&p),
-        category: if why == xiox_project::Why::NameOnly { xiox_project::Category::Named } else { xiox_project::Category::Copies },
+        category: if matches!(why, xiox_project::Why::SameRepository { .. }) { xiox_project::Category::Copies } else { xiox_project::Category::Named },
         path: Some(p),
         bytes: Some(bytes),
         level,
@@ -1392,7 +1400,7 @@ fn same(own: Option<bool>) -> xiox_project::Why {
     xiox_project::Why::SameRepository { shared_root_commit: true, same_origin: true, has_own_work: own }
 }
 
-/// An analysis done, with the search for copies finding four folders under one project.
+/// An analysis done, with the search for copies finding four folders under one project, and one that only has its name.
 fn with_copies() -> DevState {
     let mut st = with_scan(DevScan { scanned_at_ms: xiox_app::now_ms(), ..Default::default() });
     let root = PathBuf::from(r"D:\Projects\supads");
@@ -1400,7 +1408,14 @@ fn with_copies() -> DevState {
         copy_listed(r"D:\x\supads-copy", same(Some(false)), xiox_project::Level::Caution, vec![], 40),
         copy_listed(r"D:\x\supads-fork", same(Some(true)), xiox_project::Level::Caution, vec![xiox_project::Block::UnsavedWork], 30),
         copy_listed(r"D:\x\supads-odd", same(None), xiox_project::Level::Caution, vec![xiox_project::Block::UnsavedWorkUnknown], 20),
-        copy_listed(r"D:\Projects\supads-work", xiox_project::Why::NameOnly, xiox_project::Level::Danger, vec![], 10),
+        copy_listed(
+            r"D:\Projects\supads-work",
+            xiox_project::Why::SameContent { sampled: 128, found: 125 },
+            xiox_project::Level::Danger,
+            vec![],
+            10,
+        ),
+        copy_listed(r"D:\Projects\supads-ads", xiox_project::Why::NameOnly, xiox_project::Level::Danger, vec![], 1000),
     ];
     let scan = xiox_project::ProjectScan {
         schema: xiox_project::SCHEMA,
@@ -1429,7 +1444,7 @@ fn copies_are_listed_under_their_project_without_boxes() {
     let rows: Vec<(&str, &str, bool)> = v.rows[1..].iter().map(|r| (r.name.as_str(), r.cells[0].as_str(), r.enabled)).collect();
     assert_eq!(
         rows,
-        [("supads-copy", "no own work", true), ("supads-fork", "has own work", false), ("supads-odd", "not checked", false), ("supads-work", "matched by name only", true)]
+        [("supads-copy", "no own work", true), ("supads-fork", "has own work", false), ("supads-odd", "not checked", false), ("supads-work", "97% the same files", true)]
     );
     assert!(v.rows.iter().all(|r| r.check == Check::None), "nothing can be ticked");
     assert_eq!(v.rows[1].sub.as_deref(), Some(r"D:\x\supads-copy"));
@@ -1438,6 +1453,20 @@ fn copies_are_listed_under_their_project_without_boxes() {
     assert!(!v.bulk);
     assert!(!v.actions.iter().any(|a| a.id == "clean"), "no clean button");
     assert_eq!(v.footer, None);
+}
+
+#[test]
+fn the_share_asked_for_changes_the_list_at_once() {
+    let mut st = with_copies();
+    let names = |st: &DevState| st.view(false).rows[1..].iter().map(|r| r.name.clone()).collect::<Vec<_>>();
+    assert!(st.view(false).options.iter().any(|o| matches!(o, OptionView::Number { id, value: 80, min: 30, max: 100, enabled: true, .. } if id == "copyShare")));
+    let detail = st.view(false).rows[4].detail.clone();
+    assert!(detail.contains(&("compared".to_string(), "125 of 128 files are in the project's history".to_string())), "{detail:?}");
+    st.settings.copy_share = 98;
+    assert_eq!(names(&st), ["supads-copy", "supads-fork", "supads-odd"], "97.6 % is under 98 %");
+    assert_eq!(st.view(false).nav[2].bytes, Some(90));
+    st.settings.copy_share = 0;
+    assert_eq!(names(&st), ["supads-copy", "supads-fork", "supads-odd", "supads-work"], "a name alone is never a copy");
 }
 
 #[test]

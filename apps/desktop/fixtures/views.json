@@ -31869,7 +31869,7 @@
           }
         ],
         "title": "Copies",
-        "subtitle": "Other copies of your repositories, and folders named after your projects. Look only: they are not cleaned from here yet.",
+        "subtitle": "Other copies of your repositories: clones, and folders without git that hold the same files. Look only: they are not cleaned from here yet.",
         "columns": [
           {
             "title": "Copy",
@@ -32009,7 +32009,7 @@
             "sub": "D:\\Projects\\shop-old",
             "level": "danger",
             "cells": [
-              "matched by name only"
+              "97% the same files"
             ],
             "bytes": 41943040,
             "sizeText": null,
@@ -32026,7 +32026,7 @@
               ],
               [
                 "state",
-                "matched by name only"
+                "97% the same files"
               ],
               [
                 "level",

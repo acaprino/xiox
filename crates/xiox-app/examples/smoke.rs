@@ -37,6 +37,7 @@ fn main() {
         remove_mode: RemoveMode::Recycle,
         all_drives: false,
         layout: ProjectLayout::Tree,
+        copy_share: xiox_model::DEFAULT_COPY_SHARE,
         only_root: None,
     };
 

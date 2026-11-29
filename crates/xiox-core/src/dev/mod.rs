@@ -38,7 +38,7 @@ pub use relations::{Relations, find_relations};
 pub enum Section {
     Projects,
     Worktrees,
-    /// Copies of the repositories and folders named after the projects: looked at, not cleaned yet.
+    /// Copies of the repositories, with or without git: looked at, not cleaned yet.
     Copies,
     Sessions,
 }
@@ -144,7 +144,7 @@ pub struct Confirm {
 
 pub struct DevState {
     settings: Settings,
-    /// The copies and named folders found after the last analysis.
+    /// The copies found after the last analysis.
     pub(crate) relations: Option<Arc<Relations>>,
     settings_err: Option<String>,
     section: Section,
@@ -683,6 +683,14 @@ impl DevState {
     pub fn set_inactive_days(&mut self, days: u32) -> Result<(), String> {
         self.editable()?;
         self.settings.inactive_days = days.clamp(1, 365);
+        self.save();
+        Ok(())
+    }
+
+    /// From which share of the same files a folder without git is a copy: it changes the list at once.
+    pub fn set_copy_share(&mut self, percent: u32) -> Result<(), String> {
+        self.editable()?;
+        self.settings.copy_share = percent.clamp(xiox_model::LEAST_COPY_SHARE, 100);
         self.save();
         Ok(())
     }
@@ -1400,7 +1408,7 @@ pub fn empty_text(section: Section, failed: bool) -> &'static str {
         Section::Projects => "No project found.",
         Section::Worktrees => "No worktree created by an agent.",
         Section::Sessions => "No archived session.",
-        Section::Copies => "No copies or folders named after your projects were found.",
+        Section::Copies => "No copies of your projects were found.",
     }
 }
 

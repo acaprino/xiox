@@ -10,6 +10,7 @@
 
 mod clean;
 mod container;
+mod content;
 mod gitref;
 mod hint;
 mod history;
@@ -31,6 +32,7 @@ pub use clean::{
     CleanOutcome, CleanRequest, Chosen, Confirmation, Method, Outcome, OutcomeItem, SelectError, clean, clean_in,
     clean_without_sessions, method_of, recycle_shortfall, select,
 };
+pub use content::{ContentCopy, content_copies, plain_folders_beside};
 pub use xiox_git::normalize_remote;
 pub use hint::{is_recommended, is_top_level, too_shallow};
 pub use history::{
@@ -157,6 +159,8 @@ pub enum Why {
     LinkedWorktree { branch: Option<String>, head: Option<String>, own_commits: Option<u32> },
     SameRepository { shared_root_commit: bool, same_origin: bool, has_own_work: Option<bool> },
     NameOnly,
+    /// A folder without git: `found` of its `sampled` files are in the repository's history.
+    SameContent { sampled: u32, found: u32 },
     LogFile { ignored: bool },
     ArchivedSession { agent: Agent, title: Option<String> },
     /// A folder that agent sessions made or used, found in the session history.

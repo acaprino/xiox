@@ -17,6 +17,11 @@ pub const APP_DIR: &str = "Xiox";
 
 pub const DEFAULT_INACTIVE_DAYS: u32 = 14;
 
+/// The share (per cent) of a folder's files that makes it a copy of a project: the default, and the least that can be
+/// asked for.
+pub const DEFAULT_COPY_SHARE: u32 = 80;
+pub const LEAST_COPY_SHARE: u32 = 30;
+
 // ───────────────────────────── errors / helpers ─────────────────────────────
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -673,9 +678,16 @@ pub struct Settings {
     /// How the desktop lists the projects. A file written before it existed reads as the tree.
     #[serde(default)]
     pub layout: ProjectLayout,
+    /// From this share (per cent) of files in a project's history a folder without git is listed as a copy of it.
+    #[serde(default = "default_copy_share")]
+    pub copy_share: u32,
     /// `--only-root <folder>`: Developers looks only inside this folder. Never written to the settings file.
     #[serde(skip)]
     pub only_root: Option<PathBuf>,
+}
+
+fn default_copy_share() -> u32 {
+    DEFAULT_COPY_SHARE
 }
 
 /// How the desktop lists the projects: in the folders they sit in, or as one list with their full paths.

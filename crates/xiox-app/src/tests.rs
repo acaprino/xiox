@@ -688,6 +688,7 @@ fn settings_walking(roots: Vec<PathBuf>) -> Settings {
         remove_mode: RemoveMode::Recycle,
         all_drives: false,
         layout: ProjectLayout::Tree,
+        copy_share: xiox_model::DEFAULT_COPY_SHARE,
         only_root: None,
     }
 }
@@ -989,6 +990,7 @@ fn a_developers_section_without_a_new_field_keeps_the_others() {
     assert_eq!(back.inactive_days, 12, "the saved value, not the old file's");
     assert_eq!(back.roots, vec![PathBuf::from(r"D:\Work")]);
     assert_eq!(back.all_drives, default_settings().all_drives, "the missing field takes its default");
+    assert_eq!(back.copy_share, 80);
     store.write(prefs::DEVELOPERS, &serde_json::json!({ "inactiveDays": "not a number" })).unwrap();
     assert_eq!(load_settings_from(&store, &legacy).inactive_days, default_settings().inactive_days, "unreadable: the defaults, never the old file");
 }

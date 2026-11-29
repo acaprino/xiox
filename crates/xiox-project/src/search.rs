@@ -356,7 +356,7 @@ pub(crate) fn item_for(opts: &Options, env: &Env, dir: &Path, category: Category
     let mut blocked = match &why {
         Why::SameRepository { has_own_work: Some(true), .. } => vec![Block::UnsavedWork],
         Why::SameRepository { has_own_work: None, .. } => vec![Block::UnsavedWorkUnknown],
-        Why::NameOnly => named_blocks(dir, false),
+        Why::NameOnly | Why::SameContent { .. } => named_blocks(dir, false),
         Why::SessionFolder { .. } => named_blocks(dir, true),
         _ => Vec::new(),
     };

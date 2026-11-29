@@ -50,6 +50,8 @@ test('actions, buttons and options map to their section\'s intent', () => {
   assert.equal(optionIntent('registry', toggle('cat:x'), true), null);
   assert.equal(optionIntent('registry', toggle('cat:'), true), null);
   assert.deepEqual(optionIntent('developers', number('inactiveDays'), 45), { kind: 'setInactiveDays', days: 45 });
+  assert.deepEqual(optionIntent('developers', number('copyShare'), 60), { kind: 'setCopyShare', percent: 60 });
+  assert.equal(optionIntent('developers', number('copyShare'), 'x'), null);
   assert.equal(optionIntent('developers', number('inactiveDays'), Number.NaN), null);
   assert.equal(optionIntent('developers', number('inactiveDays'), 'x'), null);
   const removeMode = choice('removeMode');

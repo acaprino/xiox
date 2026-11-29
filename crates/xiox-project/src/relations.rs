@@ -1,12 +1,13 @@
-//! The worktrees, the copies and the folders named after one repository, and nothing else: no builds, logs, sessions,
-//! history or branches. What the desktop asks of every repository of the PC, with the copies the repository index
-//! found handed in as `known`: the search itself only looks beside the repository (`ParentOnly`), so a scan made this
-//! way is checked again by [`crate::clean`] without walking the disks.
+//! The worktrees and the copies of one repository, and nothing else: no builds, logs, sessions, history or branches. What
+//! the desktop asks of every repository of the PC, with the copies the repository index found handed in as `known` and
+//! those without git, told by their content, as `content`: the search itself only looks beside the repository
+//! (`ParentOnly`). A folder is never listed here for its name.
 
 use crate::history::{HistoryInput, RiskContext, assess};
 use crate::owned::{sort_items, worktrees};
 use crate::resolve::resolve_full;
-use crate::{Category, Env, Error, Note, Options, ProjectScan, RepoIndex, SCHEMA, SessionHealth};
+use crate::search::{is_git_repo, item_for, verify_dirs, walk_candidates};
+use crate::{Category, ContentCopy, Env, Error, Note, Options, ProjectScan, RepoIndex, SCHEMA, SearchMode, SessionHealth, Why};
 use xiox_model::path_key;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -20,14 +21,15 @@ pub struct RelationsInput<'a> {
     pub now_ms: i64,
     /// The repository index of the PC: the identities of the candidates come from it, git is not asked again.
     pub index: Option<&'a RepoIndex>,
+    /// The folders without git that hold a repository's files, of every repository: this one's are listed.
+    pub content: &'a [ContentCopy],
     /// List the repository's linked worktrees too (about a dozen git calls and a measure for each).
     pub worktrees: bool,
 }
 
-/// The `Worktrees`, `Copies` and `Named` items of the repository that holds `path`, each with the level and blocks the
-/// command line gives it. `known` are folders found some other way (the other members of the repository's group in the
-/// index): they are verified like the folders found beside it. The scan says `ParentOnly` and has no history, so
-/// `select` and `clean` take it as they take any other.
+/// The `Worktrees` and `Copies` items of the repository that holds `path`, and its copies without git (`Named`), each with
+/// the level and blocks the command line gives it. `known` are folders found some other way (the other members of the
+/// repository's group in the index): they are verified like the repositories found beside it.
 pub fn analyze_relations(path: &Path, known: &[PathBuf], input: &RelationsInput) -> Result<ProjectScan, Error> {
     let started = Instant::now();
     let (project, entries) = resolve_full(path)?;
@@ -49,9 +51,18 @@ pub fn analyze_relations(path: &Path, known: &[PathBuf], input: &RelationsInput)
     let opts = Options { drives: false, measure: true, admin: false, history: false };
     // No engine reports: a live session in a worktree is seen from the session records alone.
     let mut items = if input.worktrees { worktrees(&project, &entries, &[], &env, &opts, &mut notes) } else { Vec::new() };
-    let found = crate::search::search(&project, &opts, &env, known, input.index);
-    items.extend(found.items);
-    notes.extend(found.notes);
+    let beside: Vec<(PathBuf, usize)> = project.root.parent().map(|p| (p.to_path_buf(), 1)).into_iter().collect();
+    let mut dirs: Vec<PathBuf> = walk_candidates(&project, &beside).into_iter().filter(|d| is_git_repo(d)).collect();
+    dirs.extend(known.iter().cloned());
+    let mut seen = HashSet::new();
+    dirs.retain(|d| seen.insert(path_key(d)));
+    // A repository that only has the project's name is another project.
+    items.extend(verify_dirs(&project, &opts, &env, &dirs, input.index).into_iter().filter(|i| i.category == Category::Copies));
+    let key = path_key(&project.root);
+    for copy in input.content.iter().filter(|c| path_key(&c.repo) == key) {
+        let why = Why::SameContent { sampled: copy.sampled, found: copy.found };
+        items.push(item_for(&opts, &env, &copy.folder, Category::Named, why));
+    }
     let none = HashSet::new();
     assess(&mut items, &RiskContext { partial: false, unchecked: &none, now_ms: input.now_ms });
     sort_items(&mut items);
@@ -62,7 +73,7 @@ pub fn analyze_relations(path: &Path, known: &[PathBuf], input: &RelationsInput)
         branches: Vec::new(),
         notes,
         history: None,
-        search: found.mode,
+        search: SearchMode::ParentOnly,
         scanned_at_ms: input.now_ms,
         elapsed_ms: started.elapsed().as_millis() as u64,
     })

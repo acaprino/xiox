@@ -1,14 +1,17 @@
-//! After Analyze: the copies and the folders named after its projects, anywhere on the PC (look only, plan 2a).
+//! After Analyze: the copies of its projects: repositories anywhere on the PC, and folders without git beside the projects
+//! (look only, plan 2a).
 //!
 //! Every repository the scan saw (or, without the disk index, the bounded walk finds) gets its identity once, at most
 //! [`xiox_project::GIT_AT_ONCE`] git processes at a time, those of the projects first, within [`IDENTITIES_LIMIT`]; then the
-//! projects, within [`PROJECTS_LIMIT`]. Only the repositories of Analyze's projects are expanded into copies and named folders. Nothing here can stop Analyze: an error or a panic
-//! becomes a warning.
+//! folders without git are compared with the projects' histories, within [`CONTENT_LIMIT`]; then the projects, within
+//! [`PROJECTS_LIMIT`]. Only the repositories of Analyze's projects are expanded into copies. Nothing here can stop Analyze:
+//! an error or a panic becomes a warning.
 
 use xiox_app::DevScan;
 use xiox_model::{ProjectReport, Settings, normalize_path, path_key};
 use xiox_project::{
-    ProjectScan, RelationsInput, RepoIndex, analyze_relations, config_origin, keep_once, key_within, normalize_remote, repositories_under,
+    ProjectScan, RelationsInput, RepoIndex, analyze_relations, config_origin, content_copies, keep_once, key_within, may_read_repository,
+    normalize_remote, plain_folders_beside, repositories_under,
 };
 use std::collections::{HashMap, HashSet};
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -21,8 +24,12 @@ use std::time::{Duration, Instant};
 pub const IDENTITIES_LIMIT: Duration = Duration::from_secs(45);
 /// How long looking at the projects may take, after that (a project started is finished).
 pub const PROJECTS_LIMIT: Duration = Duration::from_secs(90);
+/// How long reading the folders without git may take, and how long asking the projects' histories about them.
+pub const CONTENT_LIMIT: Duration = Duration::from_secs(30);
 /// The warning when [`IDENTITIES_LIMIT`] was reached.
 pub const STOPPED: &str = "Worktrees and copies: reading the repositories stopped after 45 s; copies far from your projects may be missing.";
+/// The warning when the folders without git were not all compared.
+pub const CONTENT_STOPPED: &str = "Copies without git: not every folder was compared in time; some copies may be missing.";
 /// The warning when the search itself failed.
 pub const FAILED: &str = "Worktrees and copies could not be looked for: internal error.";
 
@@ -31,7 +38,7 @@ pub const FAILED: &str = "Worktrees and copies could not be looked for: internal
 pub struct Relations {
     pub scans: Vec<ProjectScan>,
     pub warnings: Vec<String>,
-    /// Every repository got its identity and every project was looked at in time.
+    /// Every repository got its identity, every folder was compared and every project was looked at in time.
     pub complete: bool,
     pub elapsed_ms: u64,
     /// The repositories of Analyze's projects, and how many of them were looked at.
@@ -39,7 +46,7 @@ pub struct Relations {
     pub looked: usize,
 }
 
-/// The copies and named folders of the projects of `scan`. Never panics: a failure is a warning.
+/// The copies of the projects of `scan`. Never panics: a failure is a warning.
 pub fn find_relations(scan: &DevScan, settings: &Settings, step: &dyn Fn(&str, f32)) -> Relations {
     find_relations_within(scan, settings, step, IDENTITIES_LIMIT, PROJECTS_LIMIT)
 }
@@ -76,7 +83,7 @@ fn session_repositories(sessions: &[xiox_app::Preloaded], inside_only: &dyn Fn(&
     }
     repositories
         .into_iter()
-        .filter(|(key, (top, _))| home.as_ref() != Some(key) && inside_only(top) && xiox_project::may_read_repository(top))
+        .filter(|(key, (top, _))| home.as_ref() != Some(key) && inside_only(top) && may_read_repository(top))
         .map(|(_, found)| found)
         .collect()
 }
@@ -140,7 +147,16 @@ fn find(scan: &DevScan, settings: &Settings, step: &dyn Fn(&str, f32), identitie
         references.insert(path_key(&index.repos[index.reference(&ours, &at)].root));
     }
 
-    // 5. The relations of each project's repository, a few at a time, with a time of their own: reading the
+    // 5. The folders without git beside the projects, by what they hold.
+    step("Comparing the folders without git…", 0.92);
+    let (content, content_complete) = catch_unwind(AssertUnwindSafe(|| {
+        let folders: Vec<PathBuf> = plain_folders_beside(&tops).into_iter().filter(|f| inside_only(f)).collect();
+        let readable: Vec<PathBuf> = tops.iter().filter(|t| may_read_repository(t)).cloned().collect();
+        content_copies(&folders, &readable, CONTENT_LIMIT)
+    }))
+    .unwrap_or_default();
+
+    // 6. The relations of each project's repository, a few at a time, with a time of their own: reading the
     // identities never leaves the projects with none.
     let deadline = Instant::now() + projects;
     let input = RelationsInput {
@@ -148,6 +164,7 @@ fn find(scan: &DevScan, settings: &Settings, step: &dyn Fn(&str, f32), identitie
         sessions_failed: scan.sessions_failed,
         now_ms: xiox_app::now_ms(),
         index: Some(&index),
+        content: &content,
         // The window's Worktrees list is the engine's still: nothing here would show them.
         worktrees: false,
     };
@@ -193,6 +210,9 @@ fn find(scan: &DevScan, settings: &Settings, step: &dyn Fn(&str, f32), identitie
     if !index_complete {
         warnings.push(STOPPED.to_string());
     }
+    if !content_complete {
+        warnings.push(CONTENT_STOPPED.to_string());
+    }
     if looked < tops.len() {
         warnings.push(format!("Worktrees and copies: {} of {} projects were not looked at in time.", tops.len() - looked, tops.len()));
     }
@@ -204,14 +224,12 @@ fn find(scan: &DevScan, settings: &Settings, step: &dyn Fn(&str, f32), identitie
         }
     }
 
-    // 6. Each folder once; a named folder that is a repository is another project, not one of these; with
-    // `--only-root`, nothing outside the folder (the search looks beside each repository).
+    // 7. Each folder once; with `--only-root`, nothing outside the folder (the search looks beside each repository).
     keep_once(&mut scans, &references);
     for s in &mut scans {
         s.items.retain(|i| i.path.as_ref().is_none_or(|p| inside_only(p)));
-        s.items.retain(|i| i.category != xiox_project::Category::Named || !i.path.as_ref().is_some_and(|p| p.join(".git").exists()));
     }
-    let complete = index_complete && looked == tops.len();
+    let complete = index_complete && content_complete && looked == tops.len();
     Relations { scans, warnings, complete, elapsed_ms: 0, projects: tops.len(), looked }
 }
 
@@ -328,8 +346,25 @@ mod tests {
             remove_mode: xiox_model::RemoveMode::Recycle,
             all_drives: false,
             layout: xiox_model::ProjectLayout::Tree,
+            copy_share: xiox_model::DEFAULT_COPY_SHARE,
             only_root: None,
         }
+    }
+
+    /// A folder without git that holds the files `proj` had in an old version of it.
+    fn old_version(proj: &Path, dir: &Path) -> PathBuf {
+        for root in [proj, dir] {
+            fs::create_dir_all(root.join("src")).unwrap();
+            for n in 0..10 {
+                fs::write(root.join("src").join(format!("{n}.txt")), format!("file number {n}\n").repeat(8)).unwrap();
+            }
+        }
+        git(proj, &["add", "-A"]);
+        git(proj, &["commit", "-q", "-m", "old version"]);
+        fs::remove_dir_all(proj.join("src")).unwrap();
+        git(proj, &["add", "-A"]);
+        git(proj, &["commit", "-q", "-m", "rewritten"]);
+        canon(dir)
     }
 
     fn items(rel: &Relations, cat: Category) -> Vec<PathBuf> {
@@ -384,19 +419,24 @@ mod tests {
     }
 
     #[test]
-    fn a_named_folder_that_is_a_repository_is_not_listed() {
+    fn a_folder_is_listed_for_what_it_holds_never_for_its_name() {
         let t = tempfile::tempdir().unwrap();
         let base = canon(t.path());
         let proj = repo(&base.join("Projects").join("proj"));
         let tools = repo(&base.join("Projects").join("proj-tools"));
-        let old = base.join("Projects").join("proj-old");
-        fs::create_dir_all(&old).unwrap();
+        let ads = base.join("Projects").join("proj-ads");
+        fs::create_dir_all(&ads).unwrap();
+        for n in 0..20 {
+            fs::write(ads.join(format!("{n}.txt")), format!("campaign {n}\n").repeat(8)).unwrap();
+        }
+        let old = old_version(&proj, &base.join("Projects").join("another name"));
         let scan = DevScan { projects: vec![project(&proj, 1)], repo_roots: vec![tools.clone()], ..DevScan::default() };
 
         let rel = find_relations(&scan, &settings_walking_nothing(), &|_, _| {});
         let named = items(&rel, Category::Named);
         assert!(!named.contains(&tools) && !items(&rel, Category::Copies).contains(&tools), "{:?}", rel.scans);
-        assert_eq!(named, vec![canon(&old)], "a plain folder named after the project is listed");
+        assert_eq!(named, vec![old], "{:?}", rel.warnings);
+        assert!(rel.complete && rel.warnings.is_empty(), "{:?}", rel.warnings);
     }
 
     #[test]
@@ -462,13 +502,12 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let base = canon(t.path());
         let proj = repo(&base.join("Projects").join("proj"));
-        let old = base.join("Projects").join("proj-work-0.3.5");
-        fs::create_dir_all(&old).unwrap();
+        let old = old_version(&proj, &base.join("Projects").join("proj-work-0.3.5"));
         let scan = DevScan { projects: vec![project(&proj, 1)], ..DevScan::default() };
 
         // No time at all for the identities, as when the disk index holds more repositories than can be read.
         let rel = find_relations_within(&scan, &settings_walking_nothing(), &|_, _| {}, Duration::ZERO, PROJECTS_LIMIT);
-        assert_eq!(items(&rel, Category::Named), vec![canon(&old)], "{:?}", rel.warnings);
+        assert_eq!(items(&rel, Category::Named), vec![old], "{:?}", rel.warnings);
         assert_eq!((rel.projects, rel.looked), (1, 1));
         assert!(!rel.complete);
     }
@@ -478,9 +517,8 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let base = canon(t.path());
         let proj = repo(&base.join("Projects").join("proj"));
+        let old = old_version(&proj, &base.join("Projects").join("proj-work-0.3.5"));
         fs::create_dir_all(proj.join("src")).unwrap();
-        let old = base.join("Projects").join("proj-work-0.3.5");
-        fs::create_dir_all(&old).unwrap();
         let record = xiox_model::SessionRecord {
             agent: xiox_model::Agent::Claude,
             session_id: Some("s1".into()),
@@ -499,7 +537,7 @@ mod tests {
         let settings = Settings { session_projects: true, ..settings_walking_nothing() };
 
         let rel = find_relations(&scan, &settings, &|_, _| {});
-        assert_eq!(items(&rel, Category::Named), vec![canon(&old)], "{:?}", rel.warnings);
+        assert_eq!(items(&rel, Category::Named), vec![old], "{:?}", rel.warnings);
         let off = find_relations(&scan, &settings_walking_nothing(), &|_, _| {});
         assert!(off.scans.is_empty(), "session projects switched off");
     }

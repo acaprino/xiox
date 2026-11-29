@@ -185,18 +185,24 @@ fn is_cloud_name(p: &Path) -> bool {
     })
 }
 
-/// A folder the cloud client keeps only as a placeholder (Windows cloud-files attributes).
-#[cfg(windows)]
+/// A folder the cloud client keeps only as a placeholder.
 fn is_cloud_placeholder(p: &Path) -> bool {
+    std::fs::metadata(p).is_ok_and(|m| is_online_only(&m))
+}
+
+/// A file or folder the cloud client keeps only as a placeholder (Windows cloud-files attributes): reading it downloads
+/// it.
+#[cfg(windows)]
+pub fn is_online_only(meta: &std::fs::Metadata) -> bool {
     use std::os::windows::fs::MetadataExt;
     const OFFLINE: u32 = 0x1000;
     const RECALL_ON_OPEN: u32 = 0x4_0000;
     const RECALL_ON_DATA_ACCESS: u32 = 0x40_0000;
-    std::fs::metadata(p).is_ok_and(|m| m.file_attributes() & (OFFLINE | RECALL_ON_OPEN | RECALL_ON_DATA_ACCESS) != 0)
+    meta.file_attributes() & (OFFLINE | RECALL_ON_OPEN | RECALL_ON_DATA_ACCESS) != 0
 }
 
 #[cfg(not(windows))]
-fn is_cloud_placeholder(_p: &Path) -> bool {
+pub fn is_online_only(_meta: &std::fs::Metadata) -> bool {
     false
 }
 

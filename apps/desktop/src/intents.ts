@@ -44,6 +44,7 @@ export function optionIntent(s: SectionId, o: OptionView, value: boolean | numbe
     if (m && o.kind === 'toggle') return { kind: 'toggleCategory', index: Number(m[1]) };
   } else {
     if (o.id === 'inactiveDays' && o.kind === 'number' && typeof value === 'number' && Number.isFinite(value)) return { kind: 'setInactiveDays', days: value };
+    if (o.id === 'copyShare' && o.kind === 'number' && typeof value === 'number' && Number.isFinite(value)) return { kind: 'setCopyShare', percent: value };
     if (o.id === 'removeMode' && o.kind === 'choice' && (value === 'recycle' || value === 'permanent')) return { kind: 'setRemoveMode', mode: value };
     if (o.id === 'layout' && o.kind === 'choice' && (value === 'tree' || value === 'flat')) return { kind: 'setLayout', layout: value };
     if (o.id === 'scanRoots' && o.kind === 'toggle' && typeof value === 'boolean') return { kind: 'setScanRoots', on: value };

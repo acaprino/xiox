@@ -331,6 +331,7 @@ those agents worked in; you can add more folders to look through.
 | Option | Meaning |
 |---|---|
 | `Days of inactivity` | how long a project must have been untouched to be suggested for cleaning (1 to 365, default 14) |
+| `Copies without git: same files, at least (%)` | from which share of files in a project's history a folder without git is listed in `Copies` (30 to 100, default 80); it changes the list at once |
 | `Deletion` | `To the Recycle Bin (recoverable)` (default) or `Permanently` |
 | `Also analyze these folders` | also look through the folders in the list below |
 | `Extra folders` | the folders you add with `Add folder…` (a folder picker opens) and take away with `Remove` (select one first) |
@@ -358,7 +359,7 @@ come back.
 |---|---|---|---|
 | `Projects` | `Project · folder`, `Last use`, `Level`, `Size` | a project, with its build and dependency folders under it | `Clean 2 folders` |
 | `Worktrees` | `Worktree`, `Repository`, `State`, `Size` | a git worktree created by an agent | `Remove 2 worktrees` |
-| `Copies` | `Copy`, `State`, `Level`, `Size` | another copy of a project's repository, or a folder named after it | none yet: look only |
+| `Copies` | `Copy`, `State`, `Level`, `Size` | another copy of a project's repository, or a folder without git that holds its files | none yet: look only |
 | `Archived sessions` | `Title`, `Harness`, `Project`, `Date`, `Size` | one archived agent session | `Delete 2 sessions` |
 
 The category entries show how many items are ticked and the size the analysis found (`Copies` the size
@@ -399,15 +400,21 @@ removed from here)`: they have no box and are information only.
 
 **Copies.** After the analysis Xiox looks for the other copies of your repositories (those of the projects listed, and
 those the agents' sessions worked in, also when they have nothing to clean),
-anywhere on the PC, and for folders named after a project next to it (`supads-work-0.3.5` beside
-`supads`). A copy is a repository with the same first commit or the same `origin`. They sit under their
+anywhere on the PC, and for folders without git next to your projects that hold the same files
+(`supads-work-0.3.5` beside `supads`). A copy is a repository with the same first commit or the same `origin`, or a
+folder at least 80% of whose files are in a project's history (the percentage is in `Options`). They sit under their
 project (the most recently used one when two of your projects are copies of each other), each with its
 full path. `State` says `no own work` (clean, and everything in it is in the project too), `has own work`
-(uncommitted changes or commits the project does not have), `not checked` (git could not tell) or
-`matched by name only`; `Level` is `Caution`, or `Danger` for a folder used or changed in the last 24
-hours or named folder without git. **For now they can only be looked at**: there are no boxes and no
-clean button there; cleaning them comes in a later version (the command line, `xiox clean --include`,
-already can).
+(uncommitted changes or commits the project does not have), `not checked` (git could not tell) or, for a folder
+without git, the share of the same files (`97% the same files`); `Level` is `Caution`, or `Danger` for a folder used or
+changed in the last 24 hours or without git. **For now they can only be looked at**: there are no boxes and no
+clean button there; cleaning the repositories among them is in the command line (`xiox clean --include`).
+
+A folder without git is told by what it holds, never by its name: Xiox takes 128 of its files (64 B to 1 MB, always the
+same ones; not dependencies, build output or nested repositories) and asks git whether any version of a project ever had
+them, whatever their names and places. Old and moved versions are found; the copies of a project without git, and
+folders with fewer than 8 such files, are not. A partial clone is not asked (nothing is downloaded). This takes at most
+30 seconds to read and 30 to ask.
 
 The repositories of your projects and those beside them are read first, then those whose configuration names the same
 origin as a project (or a project's folder, as a local clone does), then every other. The search asks git about every repository it finds (those the disk index saw when Xiox runs as

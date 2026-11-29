@@ -1,4 +1,4 @@
-//! `analyze_relations` (worktrees, copies and named folders of one repository) and `keep_once`.
+//! `analyze_relations` (worktrees and copies of one repository) and `keep_once`.
 
 use super::fixtures::*;
 use crate::*;
@@ -7,8 +7,8 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::PathBuf;
 
-/// base/proj (a repository with a plain `target` folder), a worktree far from it, a clone elsewhere, and a folder named
-/// after it beside it.
+/// base/proj (a repository with a plain `target` folder), a worktree far from it, a clone elsewhere, and beside it a folder
+/// without git named after it.
 struct World {
     _t: tempfile::TempDir,
     proj: PathBuf,
@@ -31,22 +31,38 @@ fn world() -> World {
 
 fn input() -> RelationsInput<'static> {
     // The clock of the fixtures, two days ahead: nothing made by the test is recent activity.
-    RelationsInput { sessions: &[], sessions_failed: false, now_ms: env().now_ms, index: None, worktrees: true }
+    RelationsInput { sessions: &[], sessions_failed: false, now_ms: env().now_ms, index: None, content: &[], worktrees: true }
 }
 
 #[test]
-fn relations_list_worktrees_copies_and_named_folders_and_nothing_else() {
+fn relations_list_worktrees_and_copies_and_nothing_else() {
     let w = world();
-    let scan = analyze_relations(&w.proj, &[w.copy.clone()], &input()).unwrap();
+    let content = [
+        ContentCopy { folder: w.old.clone(), repo: w.proj.clone(), sampled: 20, found: 18 },
+        ContentCopy { folder: w.wt.clone(), repo: w.copy.clone(), sampled: 20, found: 20 },
+    ];
+    let scan = analyze_relations(&w.proj, &[w.copy.clone()], &RelationsInput { content: &content, ..input() }).unwrap();
     let cats: HashSet<Category> = scan.items.iter().map(|i| i.category).collect();
     assert_eq!(cats, HashSet::from([Category::Worktrees, Category::Copies, Category::Named]), "{:?}", scan.items);
     let has = |cat: Category, p: &PathBuf| scan.items.iter().any(|i| i.category == cat && i.path.as_ref() == Some(p));
     assert!(has(Category::Worktrees, &w.wt), "a worktree outside the folder: {:?}", scan.items);
     assert!(has(Category::Copies, &w.copy), "a copy far away, given as known: {:?}", scan.items);
-    assert!(has(Category::Named, &w.old), "a folder named after it, beside it: {:?}", scan.items);
+    let named: Vec<&Item> = scan.items.iter().filter(|i| i.category == Category::Named).collect();
+    assert_eq!(named.len(), 1, "this repository's only: {named:?}");
+    assert_eq!((named[0].path.as_ref(), &named[0].why), (Some(&w.old), &Why::SameContent { sampled: 20, found: 18 }));
+    assert!(named[0].risks.contains(&Risk::NoGit) && named[0].level == Level::Danger, "nothing keeps what only it holds: {named:?}");
     assert_eq!(scan.search, SearchMode::ParentOnly);
     assert!(scan.history.is_none());
     assert!(scan.branches.is_empty());
+}
+
+#[test]
+fn a_folder_is_not_listed_for_its_name() {
+    let w = world();
+    let tools = repo(&w.proj.with_file_name("proj-tools"));
+    let scan = analyze_relations(&w.proj, &[], &input()).unwrap();
+    let listed: Vec<&PathBuf> = scan.items.iter().filter_map(|i| i.path.as_ref()).collect();
+    assert!(!listed.contains(&&w.old) && !listed.contains(&&tools), "{:?}", scan.items);
 }
 
 #[test]
@@ -54,7 +70,7 @@ fn a_relations_scan_round_trips_through_select_and_clean_dry_run() {
     let w = world();
     // The real clock, the one `clean` checks again with: the copy made a moment ago is recent activity, so `danger`, and
     // it goes only with its own confirmation, as the desktop will ask for it.
-    let input = RelationsInput { sessions: &[], sessions_failed: false, now_ms: xiox_app::now_ms(), index: None, worktrees: true };
+    let input = RelationsInput { sessions: &[], sessions_failed: false, now_ms: xiox_app::now_ms(), index: None, content: &[], worktrees: true };
     let scan = analyze_relations(&w.proj, &[w.copy.clone()], &input).unwrap();
     let listed = scan.items.iter().find(|i| i.path.as_ref() == Some(&w.copy)).unwrap();
     assert_eq!(listed.level, Level::Danger, "{listed:?}");
@@ -67,27 +83,26 @@ fn a_relations_scan_round_trips_through_select_and_clean_dry_run() {
 }
 
 #[test]
-fn a_relations_scan_round_trips_for_a_caution_copy_a_confirmed_named_folder_and_a_worktree() {
+fn a_relations_scan_round_trips_for_a_caution_copy_and_a_worktree() {
     let w = world();
     // Three days old: no recent activity with the real clock that `clean` checks again with.
     let old = xiox_app::now_ms() - 3 * 24 * 60 * 60 * 1000;
-    for dir in [&w.copy, &w.old, &w.wt] {
+    for dir in [&w.copy, &w.wt] {
         set_times(dir, None, old);
     }
-    let input = RelationsInput { sessions: &[], sessions_failed: false, now_ms: xiox_app::now_ms(), index: None, worktrees: true };
+    let input = RelationsInput { sessions: &[], sessions_failed: false, now_ms: xiox_app::now_ms(), index: None, content: &[], worktrees: true };
     let scan = analyze_relations(&w.proj, &[w.copy.clone()], &input).unwrap();
     let level = |p: &PathBuf| scan.items.iter().find(|i| i.path.as_ref() == Some(p)).unwrap().level;
-    // A folder known only by its name and without git is always danger (no git): it goes with its own confirmation.
-    assert_eq!((level(&w.copy), level(&w.old), level(&w.wt)), (Level::Caution, Level::Danger, Level::Recommended));
+    assert_eq!((level(&w.copy), level(&w.wt)), (Level::Caution, Level::Recommended));
     let req = CleanRequest {
         categories: vec![],
-        include: vec![w.copy.clone(), w.old.clone(), w.wt.clone()],
-        confirm_danger: vec![w.old.clone()],
+        include: vec![w.copy.clone(), w.wt.clone()],
+        confirm_danger: vec![],
         mode: RemoveMode::Recycle,
     };
     let chosen = select(&scan, &req).unwrap();
     let out = clean_without_sessions(&scan, &chosen, RemoveMode::Recycle, true, &[]);
-    for p in [&w.copy, &w.old, &w.wt] {
+    for p in [&w.copy, &w.wt] {
         let item = out.items.iter().find(|o| o.path.as_ref() == Some(p)).unwrap();
         assert!(matches!(item.outcome, Outcome::Removed { .. }), "{} was not taken: {:?}", p.display(), item.outcome);
         assert!(p.exists(), "a dry run removes nothing");
@@ -102,7 +117,7 @@ fn the_index_identity_wins_over_asking_git() {
     let copy = index.repos.iter_mut().find(|r| r.root == w.copy).unwrap();
     copy.root_commits = vec!["not-the-same".into()];
     copy.origin = None;
-    let input = RelationsInput { sessions: &[], sessions_failed: false, now_ms: env().now_ms, index: Some(&index), worktrees: true };
+    let input = RelationsInput { sessions: &[], sessions_failed: false, now_ms: env().now_ms, index: Some(&index), content: &[], worktrees: true };
     let scan = analyze_relations(&w.proj, &[w.copy.clone()], &input).unwrap();
     assert!(!scan.items.iter().any(|i| i.category == Category::Copies && i.path.as_ref() == Some(&w.copy)), "{:?}", scan.items);
 }
@@ -112,7 +127,7 @@ fn a_candidate_the_index_does_not_hold_is_not_a_copy() {
     let w = world();
     // The index knows the project only: the copy, even given as known, is not asked about.
     let index = RepoIndex::build(&[w.proj.clone()]);
-    let input = RelationsInput { sessions: &[], sessions_failed: false, now_ms: env().now_ms, index: Some(&index), worktrees: false };
+    let input = RelationsInput { sessions: &[], sessions_failed: false, now_ms: env().now_ms, index: Some(&index), content: &[], worktrees: false };
     let scan = analyze_relations(&w.proj, &[w.copy.clone()], &input).unwrap();
     assert!(!scan.items.iter().any(|i| i.category == Category::Copies), "{:?}", scan.items);
     assert!(!scan.items.iter().any(|i| i.category == Category::Worktrees), "worktrees only when asked: {:?}", scan.items);
