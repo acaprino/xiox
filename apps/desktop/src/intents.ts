@@ -64,7 +64,7 @@ export function toggleIntent(_s: SectionId, row: string): AnyIntent {
  * one list and its bar 2 only scrolls to one (the page's own business, no intent).
  */
 export function selectIntent(s: SectionId, nav: string): AnyIntent | null {
-  if (s === 'developers' && (nav === 'projects' || nav === 'worktrees' || nav === 'sessions')) return { kind: 'select', category: nav };
+  if (s === 'developers' && (nav === 'projects' || nav === 'worktrees' || nav === 'copies' || nav === 'sessions')) return { kind: 'select', category: nav };
   return null;
 }
 

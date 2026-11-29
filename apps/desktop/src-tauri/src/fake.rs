@@ -60,11 +60,11 @@ fn analyzed(s: SectionId) -> &'static [&'static str] {
     match s {
         SectionId::Cleanup => &["analyzed", "interrupted"],
         SectionId::Registry => &["analyzed"],
-        SectionId::Developers => &["projects", "worktrees", "sessions"],
+        SectionId::Developers => &["projects", "worktrees", "copies", "sessions"],
     }
 }
 
-const DEV_CATEGORIES: [&str; 3] = ["projects", "worktrees", "sessions"];
+const DEV_CATEGORIES: [&str; 4] = ["projects", "worktrees", "copies", "sessions"];
 
 /// The state a busy state lands on after its ticks; `None`: the state is not busy.
 fn lands(s: SectionId, state: &str) -> Option<&'static str> {
@@ -611,7 +611,7 @@ mod tests {
         (SectionId::Registry, &["idle", "scanning", "analyzed", "backup", "fixing", "fixed"]),
         (
             SectionId::Developers,
-            &["idle", "analyzing", "projects", "worktrees", "sessions", "confirm", "shortfall", "cleaning", "report", "cancelled"],
+            &["idle", "analyzing", "projects", "worktrees", "copies", "sessions", "confirm", "shortfall", "cleaning", "report", "cancelled"],
         ),
     ];
 

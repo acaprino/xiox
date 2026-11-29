@@ -127,7 +127,7 @@ const INITIAL: Record<SectionId, string> = { cleanup: 'idle', registry: 'idle', 
 const HOME: Record<SectionId, string> = { cleanup: 'analyzed', registry: 'analyzed', developers: 'projects' };
 const ANALYZED: Record<SectionId, readonly string[]> = {
   cleanup: ['analyzed', 'interrupted'], registry: ['analyzed'],
-  developers: ['projects', 'worktrees', 'sessions'],
+  developers: ['projects', 'worktrees', 'copies', 'sessions'],
 };
 /** What the Save as text… command writes (Rust names the real file; the page never sees a path). */
 const SAVED = 'Report saved.';
@@ -147,7 +147,7 @@ const CANCEL_TO: Partial<Record<SectionId, Record<string, string | null>>> = {
 };
 const OPEN_KIND: Record<SectionId, string> = { cleanup: 'openConfirm', registry: 'openFix', developers: 'openConfirm' };
 const DIALOG: Record<SectionId, string> = { cleanup: 'confirm', registry: 'backup', developers: 'confirm' };
-const DEV_CATEGORIES = ['projects', 'worktrees', 'sessions'];
+const DEV_CATEGORIES = ['projects', 'worktrees', 'copies', 'sessions'];
 const TICKS = 3;
 
 /** What it takes to run: the dialog state, the dialog button and the busy state it starts; null when the intent is not a run. */

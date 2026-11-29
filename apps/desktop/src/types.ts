@@ -3,7 +3,7 @@
 
 export type SectionId = 'cleanup' | 'registry' | 'developers';
 export type Tone = 'info' | 'ok' | 'warn' | 'error';
-export type LevelView = 'recommended' | 'optional' | 'caution';
+export type LevelView = 'recommended' | 'optional' | 'caution' | 'danger';
 export type Check = 'on' | 'off' | 'mixed' | 'none';
 /** `group` is a category header of a list that shows its categories one after another: it carries the category's own check box, count and size. `header` is a plain sub-heading. */
 export type RowKind = 'item' | 'header' | 'child' | 'group';
@@ -64,7 +64,7 @@ export type RegistryIntent =
   | { kind: 'toggleCategory'; index: number } | { kind: 'toggle'; row: string } | { kind: 'selectAll'; on: boolean }
   | { kind: 'scan' } | { kind: 'openFix' } | { kind: 'fix'; backup: boolean } | { kind: 'closeDialog' };
 export type DevIntent =
-  | { kind: 'select'; category: 'projects' | 'worktrees' | 'sessions' } | { kind: 'toggle'; row: string } | { kind: 'selectAll'; on: boolean }
+  | { kind: 'select'; category: 'projects' | 'worktrees' | 'copies' | 'sessions' } | { kind: 'toggle'; row: string } | { kind: 'selectAll'; on: boolean }
   | { kind: 'setInactiveDays'; days: number } | { kind: 'setRemoveMode'; mode: 'recycle' | 'permanent' } | { kind: 'setLayout'; layout: 'tree' | 'flat' }
   | { kind: 'setScanRoots'; on: boolean }
   | { kind: 'selectRoot'; index: number | null } | { kind: 'removeRoot' } | { kind: 'analyze' } | { kind: 'openConfirm' }

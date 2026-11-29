@@ -19,7 +19,7 @@ const sizeText = (row: RowView): string => (row.bytes !== null ? formatBytes(row
 
 /** The level as a badge: recommended is a success, caution a warning, optional the plain badge. */
 function Level({ level }: { level: NonNullable<RowView['level']> }) {
-  const tone = level === 'recommended' ? 'success' : level === 'caution' ? 'warning' : undefined;
+  const tone = level === 'recommended' ? 'success' : level === 'caution' ? 'warning' : level === 'danger' ? 'danger' : undefined;
   return <Badge tone={tone} variant={tone === undefined ? 'secondary' : undefined}>{level.charAt(0).toUpperCase() + level.slice(1)}</Badge>;
 }
 

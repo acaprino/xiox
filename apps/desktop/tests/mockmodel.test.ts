@@ -12,7 +12,7 @@ const HOME: Record<SectionId, string> = { cleanup: 'analyzed', registry: 'analyz
 const STATES: Record<SectionId, string[]> = {
   cleanup: ['idle', 'analyzing', 'analyzed', 'confirm', 'cleaning', 'report', 'cancelled'],
   registry: ['idle', 'scanning', 'analyzed', 'backup', 'fixing', 'fixed'],
-  developers: ['idle', 'analyzing', 'projects', 'worktrees', 'sessions', 'confirm', 'shortfall', 'cleaning', 'report', 'cancelled'],
+  developers: ['idle', 'analyzing', 'projects', 'worktrees', 'copies', 'sessions', 'confirm', 'shortfall', 'cleaning', 'report', 'cancelled'],
 };
 
 function checks(view: SectionView): Record<string, string> {

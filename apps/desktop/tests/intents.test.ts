@@ -81,6 +81,7 @@ test('rows, categories, search and bulk selection map to their section\'s intent
   assert.deepEqual(selectIntent('developers', 'worktrees'), { kind: 'select', category: 'worktrees' });
   assert.deepEqual(selectIntent('developers', 'projects'), { kind: 'select', category: 'projects' });
   assert.deepEqual(selectIntent('developers', 'sessions'), { kind: 'select', category: 'sessions' });
+  assert.deepEqual(selectIntent('developers', 'copies'), { kind: 'select', category: 'copies' });
   assert.equal(selectIntent('developers', 'cat:browser'), null);
   assert.equal(selectIntent('registry', 'x'), null);
 

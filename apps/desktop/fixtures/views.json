@@ -30515,6 +30515,13 @@
             "active": false
           },
           {
+            "id": "copies",
+            "name": "Copies",
+            "note": null,
+            "bytes": null,
+            "active": false
+          },
+          {
             "id": "sessions",
             "name": "Archived sessions",
             "note": null,
@@ -30671,6 +30678,13 @@
             "active": false
           },
           {
+            "id": "copies",
+            "name": "Copies",
+            "note": null,
+            "bytes": null,
+            "active": false
+          },
+          {
             "id": "sessions",
             "name": "Archived sessions",
             "note": null,
@@ -30820,6 +30834,13 @@
             "name": "Worktrees",
             "note": "2 worktrees selected",
             "bytes": 834666496,
+            "active": false
+          },
+          {
+            "id": "copies",
+            "name": "Copies",
+            "note": null,
+            "bytes": 220200960,
             "active": false
           },
           {
@@ -31362,6 +31383,13 @@
             "active": true
           },
           {
+            "id": "copies",
+            "name": "Copies",
+            "note": null,
+            "bytes": 220200960,
+            "active": false
+          },
+          {
             "id": "sessions",
             "name": "Archived sessions",
             "note": "2 sessions selected",
@@ -31678,6 +31706,342 @@
         "report": null,
         "footer": "Selected in Worktrees: 756.0 MB · 2 worktrees"
       },
+      "copies": {
+        "section": "developers",
+        "rev": 1,
+        "job": null,
+        "status": {
+          "badge": "Analysis done",
+          "text": "4 copies · 210 MB · 2 min 35 s"
+        },
+        "nav": [
+          {
+            "id": "projects",
+            "name": "Projects",
+            "note": null,
+            "bytes": 11381663334,
+            "active": false
+          },
+          {
+            "id": "worktrees",
+            "name": "Worktrees",
+            "note": null,
+            "bytes": 834666496,
+            "active": false
+          },
+          {
+            "id": "copies",
+            "name": "Copies",
+            "note": null,
+            "bytes": 220200960,
+            "active": true
+          },
+          {
+            "id": "sessions",
+            "name": "Archived sessions",
+            "note": null,
+            "bytes": 189748365,
+            "active": false
+          }
+        ],
+        "options": [
+          {
+            "kind": "choice",
+            "id": "layout",
+            "label": "Layout",
+            "value": "tree",
+            "enabled": true,
+            "choices": [
+              {
+                "id": "tree",
+                "label": "Tree"
+              },
+              {
+                "id": "flat",
+                "label": "Flat"
+              }
+            ]
+          },
+          {
+            "kind": "number",
+            "id": "inactiveDays",
+            "label": "Days of inactivity",
+            "value": 30,
+            "min": 1,
+            "max": 365,
+            "enabled": true
+          },
+          {
+            "kind": "choice",
+            "id": "removeMode",
+            "label": "Deletion",
+            "value": "recycle",
+            "enabled": true,
+            "choices": [
+              {
+                "id": "recycle",
+                "label": "To the Recycle Bin (recoverable)"
+              },
+              {
+                "id": "permanent",
+                "label": "Permanently"
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "text": "The Recycle Bin frees no space until you empty it. “Recycle Bin” in Cleanup empties it.",
+            "tone": "info",
+            "hint": null
+          },
+          {
+            "kind": "toggle",
+            "id": "scanRoots",
+            "label": "Also analyze these folders",
+            "on": true,
+            "enabled": true,
+            "hint": null
+          },
+          {
+            "kind": "list",
+            "id": "roots",
+            "label": "Extra folders",
+            "items": [
+              "D:\\Projects",
+              "D:\\Work"
+            ],
+            "selected": 0,
+            "enabled": true,
+            "addLabel": "Add folder…",
+            "removeLabel": "Remove",
+            "empty": "No folders."
+          }
+        ],
+        "title": "Copies",
+        "subtitle": "Other copies of your repositories, and folders named after your projects. Look only: they are not cleaned from here yet.",
+        "columns": [
+          {
+            "title": "Copy",
+            "kind": "name"
+          },
+          {
+            "title": "State",
+            "kind": "cell"
+          },
+          {
+            "title": "Level",
+            "kind": "level"
+          },
+          {
+            "title": "Size",
+            "kind": "size"
+          }
+        ],
+        "rows": [
+          {
+            "id": "h:copies:D:\\Projects\\acme-api",
+            "kind": "header",
+            "parent": null,
+            "check": "none",
+            "enabled": false,
+            "name": "acme-api",
+            "sub": "github.com/acme/api",
+            "level": null,
+            "cells": [],
+            "bytes": null,
+            "sizeText": null,
+            "muted": false,
+            "why": null,
+            "detail": [],
+            "lines": []
+          },
+          {
+            "id": "c:d:\\work\\acme-api-copy",
+            "kind": "item",
+            "parent": "h:copies:D:\\Projects\\acme-api",
+            "check": "none",
+            "enabled": true,
+            "name": "acme-api-copy",
+            "sub": "D:\\Work\\acme-api-copy",
+            "level": "caution",
+            "cells": [
+              "no own work"
+            ],
+            "bytes": 104857600,
+            "sizeText": null,
+            "muted": false,
+            "why": null,
+            "detail": [
+              [
+                "item",
+                "acme-api-copy"
+              ],
+              [
+                "folder",
+                "D:\\Work\\acme-api-copy"
+              ],
+              [
+                "state",
+                "no own work"
+              ],
+              [
+                "level",
+                "Caution"
+              ]
+            ],
+            "lines": []
+          },
+          {
+            "id": "c:d:\\work\\acme-fork",
+            "kind": "item",
+            "parent": "h:copies:D:\\Projects\\acme-api",
+            "check": "none",
+            "enabled": false,
+            "name": "acme-fork",
+            "sub": "D:\\Work\\acme-fork",
+            "level": "caution",
+            "cells": [
+              "has own work"
+            ],
+            "bytes": 52428800,
+            "sizeText": null,
+            "muted": true,
+            "why": "has commits or changes the project does not have",
+            "detail": [
+              [
+                "item",
+                "acme-fork"
+              ],
+              [
+                "folder",
+                "D:\\Work\\acme-fork"
+              ],
+              [
+                "state",
+                "has own work"
+              ],
+              [
+                "level",
+                "Caution"
+              ],
+              [
+                "why",
+                "has commits or changes the project does not have"
+              ]
+            ],
+            "lines": []
+          },
+          {
+            "id": "h:copies:D:\\Projects\\shop",
+            "kind": "header",
+            "parent": null,
+            "check": "none",
+            "enabled": false,
+            "name": "shop",
+            "sub": null,
+            "level": null,
+            "cells": [],
+            "bytes": null,
+            "sizeText": null,
+            "muted": false,
+            "why": null,
+            "detail": [],
+            "lines": []
+          },
+          {
+            "id": "c:d:\\projects\\shop-old",
+            "kind": "item",
+            "parent": "h:copies:D:\\Projects\\shop",
+            "check": "none",
+            "enabled": true,
+            "name": "shop-old",
+            "sub": "D:\\Projects\\shop-old",
+            "level": "danger",
+            "cells": [
+              "matched by name only"
+            ],
+            "bytes": 41943040,
+            "sizeText": null,
+            "muted": false,
+            "why": null,
+            "detail": [
+              [
+                "item",
+                "shop-old"
+              ],
+              [
+                "folder",
+                "D:\\Projects\\shop-old"
+              ],
+              [
+                "state",
+                "matched by name only"
+              ],
+              [
+                "level",
+                "Danger"
+              ]
+            ],
+            "lines": []
+          },
+          {
+            "id": "c:d:\\temp\\shop-clone",
+            "kind": "item",
+            "parent": "h:copies:D:\\Projects\\shop",
+            "check": "none",
+            "enabled": false,
+            "name": "shop-clone",
+            "sub": "D:\\Temp\\shop-clone",
+            "level": "caution",
+            "cells": [
+              "not checked"
+            ],
+            "bytes": 20971520,
+            "sizeText": null,
+            "muted": true,
+            "why": "could not be checked for unsaved work",
+            "detail": [
+              [
+                "item",
+                "shop-clone"
+              ],
+              [
+                "folder",
+                "D:\\Temp\\shop-clone"
+              ],
+              [
+                "state",
+                "not checked"
+              ],
+              [
+                "level",
+                "Caution"
+              ],
+              [
+                "why",
+                "could not be checked for unsaved work"
+              ]
+            ],
+            "lines": []
+          }
+        ],
+        "bulk": false,
+        "empty": null,
+        "notices": [],
+        "actions": [
+          {
+            "id": "analyze",
+            "label": "Analyze",
+            "key": "a",
+            "enabled": true,
+            "primary": false
+          }
+        ],
+        "search": null,
+        "dialog": null,
+        "report": null,
+        "footer": null
+      },
       "sessions": {
         "section": "developers",
         "rev": 1,
@@ -31699,6 +32063,13 @@
             "name": "Worktrees",
             "note": "2 worktrees selected",
             "bytes": 834666496,
+            "active": false
+          },
+          {
+            "id": "copies",
+            "name": "Copies",
+            "note": null,
+            "bytes": 220200960,
             "active": false
           },
           {
@@ -32197,6 +32568,13 @@
             "name": "Worktrees",
             "note": "2 worktrees selected",
             "bytes": 834666496,
+            "active": false
+          },
+          {
+            "id": "copies",
+            "name": "Copies",
+            "note": null,
+            "bytes": 220200960,
             "active": false
           },
           {
@@ -32782,6 +33160,13 @@
             "name": "Worktrees",
             "note": "2 worktrees selected",
             "bytes": 834666496,
+            "active": false
+          },
+          {
+            "id": "copies",
+            "name": "Copies",
+            "note": null,
+            "bytes": 220200960,
             "active": false
           },
           {
@@ -33375,6 +33760,13 @@
             "active": false
           },
           {
+            "id": "copies",
+            "name": "Copies",
+            "note": null,
+            "bytes": 220200960,
+            "active": false
+          },
+          {
             "id": "sessions",
             "name": "Archived sessions",
             "note": "2 sessions selected",
@@ -33528,6 +33920,13 @@
             "name": "Worktrees",
             "note": "2 worktrees selected",
             "bytes": 834666496,
+            "active": false
+          },
+          {
+            "id": "copies",
+            "name": "Copies",
+            "note": null,
+            "bytes": 220200960,
             "active": false
           },
           {
@@ -33707,6 +34106,13 @@
           {
             "id": "worktrees",
             "name": "Worktrees",
+            "note": null,
+            "bytes": null,
+            "active": false
+          },
+          {
+            "id": "copies",
+            "name": "Copies",
             "note": null,
             "bytes": null,
             "active": false
