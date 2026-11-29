@@ -822,7 +822,7 @@ fn dev_view_lists_sections_rows_and_the_clean_button() {
     assert!(v.status.text.ends_with("folders measured one by one"), "{}", v.status.text);
     assert!(v.job.is_none());
 
-    // The three lists, the open one marked, the picks and totals of each.
+    // The four lists, the open one marked, the picks and totals of each (nothing found by the search for copies here).
     let nav: Vec<(&str, bool, Option<&str>, Option<u64>)> =
         v.nav.iter().map(|n| (n.id.as_str(), n.active, n.note.as_deref(), n.bytes)).collect();
     assert_eq!(
@@ -830,6 +830,7 @@ fn dev_view_lists_sections_rows_and_the_clean_button() {
         vec![
             ("projects", true, Some("1 folder selected"), Some(150)),
             ("worktrees", false, None, Some(30)),
+            ("copies", false, None, Some(0)),
             ("sessions", false, None, Some(4)),
         ]
     );
