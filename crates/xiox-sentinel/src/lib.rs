@@ -3,6 +3,7 @@
 
 pub mod check;
 pub mod disks;
+pub mod jobs;
 pub mod schedule;
 pub mod state;
 

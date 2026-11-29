@@ -227,6 +227,11 @@ fn in_repo(root: &Path, args: &[&str]) -> Command {
     c
 }
 
+/// The author date of the last commit on `HEAD`, in milliseconds; `None` without one.
+pub fn last_commit_ms(root: &Path) -> Option<i64> {
+    git(root, &["log", "-1", "--format=%at"]).filter(|o| o.ok).and_then(|o| o.text().parse::<i64>().ok()).and_then(|s| s.checked_mul(1000))
+}
+
 pub(crate) fn git(root: &Path, args: &[&str]) -> Option<Out> {
     run_cmd(in_repo(root, args), TIMEOUT)
 }

@@ -7,6 +7,7 @@ use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HWND, INVALID_HANDLE_VALUE, LPARAM, LRESULT, POINT, WAIT_OBJECT_0, WPARAM};
 use windows_sys::Win32::Security::{GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation};
@@ -16,10 +17,13 @@ use windows_sys::Win32::System::Threading::{
     CreateEventW, CreateMutexW, GetCurrentProcess, OpenMutexW, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
     SYNCHRONIZATION_SYNCHRONIZE, SetEvent, WaitForSingleObject,
 };
-use windows_sys::Win32::UI::Shell::{ExtractIconExW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW, Shell_NotifyIconW, ShellExecuteW};
+use windows_sys::Win32::UI::Shell::{
+    ExtractIconExW, NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_INFO, NIM_ADD, NIM_DELETE, NIM_MODIFY, NIN_BALLOONUSERCLICK, NOTIFYICONDATAW,
+    Shell_NotifyIconW, ShellExecuteW,
+};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AllowSetForegroundWindow, AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow, DispatchMessageW, FindWindowW,
-    GetCursorPos, GetMessageW, HICON, IDI_APPLICATION, LoadIconW, MF_STRING, MSG, PostMessageW, PostQuitMessage, RegisterClassW, RegisterWindowMessageW,
+    GetCursorPos, GetMessageW, HICON, IDI_APPLICATION, LoadIconW, MF_CHECKED, MF_STRING, MSG, PostMessageW, PostQuitMessage, RegisterClassW, RegisterWindowMessageW,
     SW_SHOWNORMAL, SetForegroundWindow, SetTimer, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, WM_APP, WM_CLOSE,
     WM_CONTEXTMENU, WM_DESTROY, WM_ENDSESSION, WM_LBUTTONUP, WM_NULL, WM_QUERYENDSESSION, WM_RBUTTONUP, WM_TIMER, WNDCLASSW, WS_OVERLAPPED,
 };
@@ -28,12 +32,16 @@ use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_SET_VAL
 use xiox_app::prefs::Store;
 use xiox_app::tray::{Names, SENTINEL_EXE, SentinelSettings, WINDOW_EXE, load};
 use xiox_model::path_key;
-use xiox_sentinel::{RunKey, run_key_change};
+use xiox_model::Alert;
+use xiox_sentinel::{RunKey, run_key_change, summary};
 
 /// The tray icon's message to the hidden window.
 const WM_TRAY: u32 = WM_APP + 1;
 const OPEN: usize = 1;
 const QUIT: usize = 2;
+const PAUSE: usize = 3;
+/// The watcher's message: new notices are waiting.
+const WM_ALERTS: u32 = WM_APP + 2;
 /// How often the settings are read again.
 const TICK_MS: u32 = 5_000;
 /// How long an open window has to take the request to come to the front.
@@ -51,6 +59,9 @@ struct Tray {
     icon: HICON,
     raise: HANDLE,
     taskbar_created: u32,
+    /// `Pause watching`, until the next start.
+    paused: Arc<AtomicBool>,
+    waiting: Arc<Mutex<Vec<Alert>>>,
 }
 
 thread_local! {
@@ -163,7 +174,14 @@ pub fn run(dir: &Path, names: &Names) {
             icon = LoadIconW(null_mut(), IDI_APPLICATION);
         }
         let taskbar = wide("TaskbarCreated");
-        let tray = Tray { dir: dir.to_path_buf(), icon, raise, taskbar_created: RegisterWindowMessageW(taskbar.as_ptr()) };
+        let tray = Tray {
+            dir: dir.to_path_buf(),
+            icon,
+            raise,
+            taskbar_created: RegisterWindowMessageW(taskbar.as_ptr()),
+            paused: Arc::default(),
+            waiting: Arc::default(),
+        };
         TRAY.with(|t| {
             let _ = t.set(tray.clone());
         });
@@ -185,6 +203,12 @@ pub fn run(dir: &Path, names: &Names) {
         tray.add(window);
         apply_run_key(load(&Store::beside_exe()), dir);
         SetTimer(window, 1, TICK_MS, None);
+        let (waiting, handle) = (tray.waiting.clone(), window as usize);
+        crate::watch::start(dir, tray.paused.clone(), move |new| {
+            waiting.lock().unwrap_or_else(|e| e.into_inner()).extend(new);
+            // The window lives as long as the message loop; once it is gone the post only fails.
+            PostMessageW(handle as HWND, WM_ALERTS, 0, 0);
+        });
         let mut msg: MSG = std::mem::zeroed();
         while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
             TranslateMessage(&msg);
@@ -214,6 +238,28 @@ impl Tray {
         unsafe { Shell_NotifyIconW(NIM_ADD, &self.data(window)) };
     }
 
+    /// Shows the waiting notices as one Windows notification.
+    fn notify(&self, window: HWND) {
+        let new = std::mem::take(&mut *self.waiting.lock().unwrap_or_else(|e| e.into_inner()));
+        if new.is_empty() {
+            return;
+        }
+        let (title, text) = summary(&new);
+        let mut data = self.data(window);
+        data.uFlags |= NIF_INFO;
+        data.dwInfoFlags = NIIF_INFO;
+        let fill = |slot: &mut [u16], value: &str| {
+            let room = slot.len() - 1;
+            for (place, c) in slot.iter_mut().zip(value.encode_utf16().take(room).chain(Some(0))) {
+                *place = c;
+            }
+        };
+        fill(&mut data.szInfoTitle, &title);
+        fill(&mut data.szInfo, &text);
+        // SAFETY: `data` is complete and lives for the call.
+        unsafe { Shell_NotifyIconW(NIM_MODIFY, &data) };
+    }
+
     fn remove(&self, window: HWND) {
         // SAFETY: as above.
         unsafe { Shell_NotifyIconW(NIM_DELETE, &self.data(window)) };
@@ -233,7 +279,9 @@ impl Tray {
     }
 
     fn menu(&self, window: HWND) {
-        let (open, quit) = (wide("Open Xiox"), wide("Quit"));
+        let (open, pause, quit) = (wide("Open Xiox"), wide("Pause watching"), wide("Quit"));
+        let watching = load(&Store::beside_exe()).watches();
+        let checked = if self.paused.load(Ordering::SeqCst) { MF_CHECKED } else { 0 };
         // SAFETY: the menu is made, shown and destroyed here; the strings outlive it.
         let choice = unsafe {
             let menu = CreatePopupMenu();
@@ -241,6 +289,9 @@ impl Tray {
                 return;
             }
             AppendMenuW(menu, MF_STRING, OPEN, open.as_ptr());
+            if watching {
+                AppendMenuW(menu, MF_STRING | checked, PAUSE, pause.as_ptr());
+            }
             AppendMenuW(menu, MF_STRING, QUIT, quit.as_ptr());
             let mut at = POINT { x: 0, y: 0 };
             GetCursorPos(&mut at);
@@ -253,6 +304,9 @@ impl Tray {
         };
         match choice {
             OPEN => self.open(),
+            PAUSE => {
+                self.paused.fetch_xor(true, Ordering::SeqCst);
+            }
             // SAFETY: our own window.
             QUIT => unsafe {
                 DestroyWindow(window);
@@ -277,8 +331,9 @@ unsafe extern "system" fn wndproc(window: HWND, msg: u32, wparam: WPARAM, lparam
         return unsafe { DefWindowProcW(window, msg, wparam, lparam) };
     };
     match msg {
+        WM_ALERTS => tray.notify(window),
         WM_TRAY => match (lparam as u32) & 0xffff {
-            WM_LBUTTONUP => tray.open(),
+            WM_LBUTTONUP | NIN_BALLOONUSERCLICK => tray.open(),
             WM_RBUTTONUP | WM_CONTEXTMENU => tray.menu(window),
             _ => {}
         },
