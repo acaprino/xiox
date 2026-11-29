@@ -1,6 +1,7 @@
 # La sentinella di Xiox: tray, osservatore e pulizia automatica
 
-Data: 2026-11-29. Stato: bozza, in revisione. Dimensione: progetto.
+Data: 2026-11-29. Stato: rivisto da un lettore nuovo, in attesa dell'approvazione del proprietario.
+Dimensione: progetto.
 
 ## Cosa vuole il proprietario
 
@@ -88,15 +89,19 @@ Quanto segue sono scelte di Claude, tranne dove è scritto che le ha fatte il pr
 
 ### 2. Impostazioni (Settings → Sentinel)
 
+Un interruttore principale e tre che dipendono da lui. La sentinella esiste solo se il principale è
+acceso, e quando gira ha sempre la sua icona (quindi `Quit`): nessun processo invisibile.
+
 | Interruttore | Di fabbrica | Effetto |
 |---|---|---|
-| `Keep Xiox in the tray` | acceso | chiusa la finestra, il suo processo termina e resta l'icona |
+| `Keep Xiox in the tray` (principale) | acceso | chiusa la finestra, il suo processo termina e resta l'icona |
 | `Start with Windows` | spento | voce `HKCU\...\Run` della sentinella, nessuna conferma |
 | `Watch for growth` | spento | l'osservatore |
 | `Clean automatically` | spento | la pulizia periodica |
 
-Con tutto spento non resta in esecuzione nulla. Chiudere la finestra durante un'analisi o una pulizia
-segue le regole di oggi (la sentinella non cambia nulla del lavoro in corso).
+Spento il principale, chiudere la finestra chiude Xiox, gli altri tre sono disabilitati, la voce di
+avvio si toglie e la sentinella termina. Chiudere la finestra durante un'analisi o una pulizia segue
+le regole di oggi (la sentinella non cambia nulla del lavoro in corso).
 
 ### 3. Osservatore
 
@@ -105,7 +110,10 @@ segue le regole di oggi (la sentinella non cambia nulla del lavoro in corso).
 - avviso quando il libero scende sotto il minore tra 10% del disco e 20 GB;
 - avviso quando l'occupato cresce di almeno 10 GB in 24 ore.
 
-**Progetti** usati negli ultimi 7 giorni (sessioni degli agenti o commit):
+**Progetti.** I candidati sono quelli che Developers conosce senza cercare sui dischi: le cartelle
+delle sessioni degli agenti, più le cartelle aggiuntive di Developers se la loro ricerca è accesa. Un
+repository su cui si lavora solo a mano, fuori da quelle cartelle, non è sorvegliato. Tra i candidati
+si sorvegliano quelli usati negli ultimi 7 giorni (sessione o ultimo commit):
 
 - una sola analisi alla volta, almeno 5 minuti tra due analisi, ogni progetto al massimo una volta
   l'ora, priorità bassa; la memoria di un'analisi si restituisce alla fine (un processo figlio è il
@@ -128,15 +136,21 @@ percorsi da cancellare, comandi da eseguire o impostazioni che allarghino ciò c
 
 - Un elenco proprio di voci, **vuoto di fabbrica**, scelto in Settings → Sentinel. Le spunte della
   pagina Cleanup non contano.
-- Si possono scegliere solo voci spedite con Xiox (categorie di sistema, azioni native, regole
-  incluse), di livello `Recommended` o `Optional`, che non richiedono l'amministratore.
+- Si possono scegliere solo voci di **file** spedite con Xiox (categorie di sistema e regole incluse;
+  le azioni native restano fuori), di livello `Recommended` o `Optional`.
+- **Si cancella solo dentro il profilo dell'utente**, controllando ogni percorso al momento della
+  cancellazione, qualunque cosa dica la voce: l'indicazione "richiede l'amministratore" non basta
+  (alcune voci senza di essa puntano anche in `Windows` o `ProgramData`, e le regole incluse non ce
+  l'hanno). Ciò che sta fuori si salta e non conta come errore; una voce senza nulla nel profilo non
+  si può scegliere.
 - **Mai** le voci `Caution`.
+- **Mai** i cookie, qualunque sia il loro livello: la pulizia a tempo non deve far uscire dai siti.
 - **Mai** le regole Winapp2: si aggiornano da sole e cambierebbero ciò che si cancella.
 - **Mai** il Cestino: Developers ci mette le cancellazioni recuperabili e le cartelle `danger`;
   svuotarlo a tempo le renderebbe definitive.
 - File temporanei solo se più vecchi di 24 ore, sempre.
-- Stessi blocchi del percorso a mano (programma aperto: voce saltata), stessa lista dei cookie da
-  conservare, prima l'analisi e poi la cancellazione di ciò che l'analisi ha trovato, stesso codice.
+- Stessi blocchi del percorso a mano (programma aperto: voce saltata), prima l'analisi e poi la
+  cancellazione di ciò che l'analisi ha trovato, stesso codice.
 - Se un aggiornamento di Xiox aggiunge un avvertimento a una voce scelta, la voce esce dall'elenco e
   l'utente è avvisato.
 - Quando: ogni giorno, settimana (di fabbrica) o mese; se il PC era spento, alla prima occasione, non
@@ -158,8 +172,8 @@ percorsi da cancellare, comandi da eseguire o impostazioni che allarghino ciò c
 ## Verifica
 
 - Test (CI) sulle decisioni pure: soglie e riarmo, voci ammesse alla pulizia automatica (mai
-  `Caution`, Winapp2, amministratore, Cestino), quando tocca una pulizia, budget della coda dei
-  progetti.
+  `Caution`, cookie, Winapp2, Cestino, né un percorso fuori dal profilo), interruttori (principale e
+  dipendenti), quando tocca una pulizia, budget della coda dei progetti.
 - Sulla macchina vera, da provare prima di dire che funziona: la notifica compare da un eseguibile
   non firmato; `Open Xiox` con la finestra aperta non chiede una seconda conferma; dopo la chiusura
   non resta alcun processo elevato; la memoria della sentinella a riposo (misurata, non promessa).
