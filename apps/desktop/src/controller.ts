@@ -182,8 +182,8 @@ export class Controller {
     this.relaid();
   }
 
-  /** The inspector on the details of the focused row, or on the section's options; the same one again closes it. */
-  toggleInspector(kind: 'details' | 'options'): void {
+  /** The inspector on the details of the focused row, the section's options or the analysis' warnings; the same one again closes it. */
+  toggleInspector(kind: 'details' | 'options' | 'warnings'): void {
     this.ui.inspector = this.ui.inspector === kind ? null : kind;
     this.changed();
   }

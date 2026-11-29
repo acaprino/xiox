@@ -466,7 +466,6 @@ fn a_failed_analysis_is_not_an_empty_one() {
     assert_eq!(empty_text(Section::Projects, false), "No project found.");
     let failed = DevScan { warnings: vec!["altro".into(), ANALYSIS_FAILED.into()], ..Default::default() };
     assert!(analysis_failed(&failed));
-    assert_eq!(ordered_warnings(&failed.warnings), vec![ANALYSIS_FAILED, "altro"]);
     for s in [Section::Projects, Section::Worktrees] {
         assert!(empty_text(s, true).contains("failed"), "{s:?}");
     }

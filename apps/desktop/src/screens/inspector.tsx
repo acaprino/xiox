@@ -29,10 +29,12 @@ function Details({ row }: { row: RowView }) {
 }
 
 export function SectionInspector({ c, view, row }: { c: Controller; view: SectionView; row: RowView | null }) {
-  const kind = c.ui.inspector;
+  // The warnings panel has nothing to show once its list is empty (a new analysis, another section).
+  const kind = c.ui.inspector === 'warnings' && view.warnings.length === 0 ? null : c.ui.inspector;
   const options = panelOptions(view);
   return (
-    <Inspector title={kind === 'options' ? 'Options' : 'Details'} open={kind !== null} onOpenChange={(open) => { if (!open) c.closeInspector(); }}>
+    <Inspector title={kind === 'options' ? 'Options' : kind === 'warnings' ? 'Warnings' : 'Details'} open={kind !== null} onOpenChange={(open) => { if (!open) c.closeInspector(); }}>
+      {kind === 'warnings' ? <TextList items={view.warnings.map((line, at) => <Text key={`${at}:${line}`} pre>{line}</Text>)} /> : null}
       {kind === 'details' ? (
         row === null
           ? <Text variant="muted">Select a row to see its details: paths, files in use, why.</Text>

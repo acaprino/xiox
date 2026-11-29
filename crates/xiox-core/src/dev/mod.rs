@@ -1387,13 +1387,6 @@ pub fn analysis_failed(scan: &DevScan) -> bool {
     scan.warnings.iter().any(|w| w == ANALYSIS_FAILED)
 }
 
-/// Il fallimento dell'analisi prima degli altri avvisi.
-pub fn ordered_warnings(warnings: &[String]) -> Vec<&String> {
-    let (mut first, rest): (Vec<&String>, Vec<&String>) = warnings.iter().partition(|w| w.as_str() == ANALYSIS_FAILED);
-    first.extend(rest);
-    first
-}
-
 /// Cosa dire in una sezione vuota: dopo un'analisi fallita le liste vuote non significano «niente».
 pub fn empty_text(section: Section, failed: bool) -> &'static str {
     match section {

@@ -46,6 +46,20 @@ function Categories({ c, view, state }: { c: Controller; view: SectionView; stat
   );
 }
 
+/** The warnings of the analysis: a row under the categories (it stays, as an icon, on the rail) that opens them aside. */
+function Warnings({ c, view, state }: { c: Controller; view: SectionView; state: SidebarState }) {
+  return (
+    <SidebarGroup>
+      <NavItem
+        icon={<Icon name="alert" />}
+        aria-pressed={c.ui.inspector === 'warnings'}
+        end={<Count value={view.warnings.length} label="warnings" />}
+        onClick={() => { state.onOpenChange(false); c.toggleInspector('warnings'); }}
+      >Warnings</NavItem>
+    </SidebarGroup>
+  );
+}
+
 /** The kinds of issue Registry looks for: a row whose check is beside it; the whole row ticks it. */
 function Kinds({ c, view }: { c: Controller; view: SectionView }) {
   const kinds = view.options.filter((o): o is Extract<OptionView, { kind: 'toggle' }> => o.kind === 'toggle');
@@ -95,6 +109,7 @@ export function SectionSidebar({ c, state }: { c: Controller; state: SidebarStat
   return (
     <Sidebar aria-label={title} header={head(title, count)} {...state}>
       {view.nav.length > 0 ? <Categories c={c} view={view} state={state} /> : null}
+      {view.warnings.length > 0 ? <Warnings c={c} view={view} state={state} /> : null}
       {kinds ? <Kinds c={c} view={view} /> : null}
     </Sidebar>
   );

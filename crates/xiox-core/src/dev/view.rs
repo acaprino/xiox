@@ -30,6 +30,7 @@ impl DevState {
             empty: self.empty_view(rows.is_empty()),
             rows,
             notices: self.notices_view(),
+            warnings: self.warnings_view(),
             actions: self.actions_view(selected),
             search: None,
             dialog: self.dialog_view(),
@@ -513,6 +514,16 @@ impl DevState {
         }
     }
 
+    /// The warnings of the analysis on screen and of the search for copies, for the sidebar. The failure of the
+    /// analysis itself is not here: it stays over the list.
+    fn warnings_view(&self) -> Vec<String> {
+        let Some(scan) = self.scan.as_ref().filter(|_| self.view == View::Scanned) else { return Vec::new() };
+        let mut warnings = scan.warnings.clone();
+        warnings.extend(self.relations.iter().flat_map(|r| r.warnings.iter().cloned()));
+        warnings.retain(|w| w.as_str() != ANALYSIS_FAILED);
+        warnings
+    }
+
     fn notices_view(&self) -> Vec<NoticeView> {
         let warn = |text: String, more: Vec<String>| NoticeView { tone: Tone::Warn, text, more };
         let error = |text: String| NoticeView { tone: Tone::Error, text, more: Vec::new() };
@@ -522,23 +533,9 @@ impl DevState {
                 if let Some(n) = &self.notice {
                     v.push(warn(n.clone(), Vec::new()));
                 }
-                // The warnings of the analysis, then those of the search for copies.
-                let mut warnings = scan.warnings.clone();
-                warnings.extend(self.relations.iter().flat_map(|r| r.warnings.iter().cloned()));
-                let ordered = ordered_warnings(&warnings);
-                for w in ordered.iter().take(2) {
-                    let text = if w.as_str() == ANALYSIS_FAILED {
-                        format!("{w} The projects and worktrees were not analyzed: press “Analyze” to try again.")
-                    } else {
-                        w.to_string()
-                    };
-                    v.push(warn(text, Vec::new()));
-                }
-                // Past two, the rest hide behind the second one.
-                if ordered.len() > 2 {
-                    if let Some(last) = v.last_mut() {
-                        last.more = ordered[2..].iter().map(|w| w.to_string()).collect();
-                    }
+                // Over the list: what answers an action, and an analysis that failed. The rest is in the sidebar.
+                if analysis_failed(scan) {
+                    v.push(warn(format!("{ANALYSIS_FAILED} The projects and worktrees were not analyzed: press “Analyze” to try again."), Vec::new()));
                 }
             }
             (View::Cleaned, _, Some(c)) if !self.busy() => {

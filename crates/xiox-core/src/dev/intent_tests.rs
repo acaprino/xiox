@@ -1070,18 +1070,18 @@ fn dev_view_report_notes_for_an_empty_or_interrupted_cleanup() {
 }
 
 #[test]
-fn dev_view_notices_order_the_warnings_and_keep_the_failure_first() {
+fn warnings_go_to_the_sidebar_and_only_the_failure_and_answers_stay_over_the_list() {
     let mut scan = three_sections();
     scan.warnings = vec!["uno".into(), xiox_app::ANALYSIS_FAILED.to_string(), "tre".into(), "quattro".into()];
     let mut st = with_scan(scan);
     st.notice = Some("un avviso".into());
+    st.relations = Some(std::sync::Arc::new(Relations { warnings: vec!["copie".into()], complete: true, ..Default::default() }));
     let v = st.view(false);
-    assert_eq!(v.notices.len(), 3);
+    assert_eq!(v.warnings, ["uno", "tre", "quattro", "copie"], "every warning of the analysis and of the search, in order");
+    assert_eq!(v.notices.len(), 2);
     assert_eq!((v.notices[0].tone, v.notices[0].text.as_str()), (Tone::Warn, "un avviso"));
     let failed = format!("{} The projects and worktrees were not analyzed: press “Analyze” to try again.", xiox_app::ANALYSIS_FAILED);
-    assert_eq!((v.notices[1].tone, v.notices[1].text.as_str(), v.notices[1].more.len()), (Tone::Warn, failed.as_str(), 0));
-    assert_eq!((v.notices[2].tone, v.notices[2].text.as_str()), (Tone::Warn, "uno"));
-    assert_eq!(v.notices[2].more, vec!["tre".to_string(), "quattro".to_string()], "past two, the rest hide in `more`");
+    assert_eq!((v.notices[1].tone, v.notices[1].text.as_str()), (Tone::Warn, failed.as_str()));
     // A failed analysis explains an empty list.
     let mut st = with_scan(DevScan { warnings: vec![xiox_app::ANALYSIS_FAILED.to_string()], scanned_at_ms: xiox_app::now_ms(), ..Default::default() });
     let v = st.view(false);

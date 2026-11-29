@@ -2745,6 +2745,7 @@
         "bulk": true,
         "empty": null,
         "notices": [],
+        "warnings": [],
         "actions": [
           {
             "id": "analyze",
@@ -5505,6 +5506,7 @@
         "bulk": false,
         "empty": null,
         "notices": [],
+        "warnings": [],
         "actions": [
           {
             "id": "analyze",
@@ -8910,6 +8912,7 @@
         "bulk": true,
         "empty": null,
         "notices": [],
+        "warnings": [],
         "actions": [
           {
             "id": "analyze",
@@ -12297,6 +12300,7 @@
             "more": []
           }
         ],
+        "warnings": [],
         "actions": [
           {
             "id": "analyze",
@@ -15698,6 +15702,7 @@
         "bulk": true,
         "empty": null,
         "notices": [],
+        "warnings": [],
         "actions": [
           {
             "id": "analyze",
@@ -18494,6 +18499,7 @@
         "bulk": false,
         "empty": null,
         "notices": [],
+        "warnings": [],
         "actions": [
           {
             "id": "analyze",
@@ -21859,6 +21865,7 @@
         "bulk": false,
         "empty": null,
         "notices": [],
+        "warnings": [],
         "actions": [
           {
             "id": "analyze",
@@ -22114,6 +22121,7 @@
         "bulk": false,
         "empty": null,
         "notices": [],
+        "warnings": [],
         "actions": [
           {
             "id": "analyze",
@@ -22310,6 +22318,7 @@
           "text": "Press “Find issues” to find entries that point to files or programs that no longer exist."
         },
         "notices": [],
+        "warnings": [],
         "actions": [
           {
             "id": "scan",
@@ -22459,6 +22468,7 @@
           "text": "This takes a moment."
         },
         "notices": [],
+        "warnings": [],
         "actions": [
           {
             "id": "scan",
@@ -24069,6 +24079,7 @@
         "bulk": true,
         "empty": null,
         "notices": [],
+        "warnings": [],
         "actions": [
           {
             "id": "scan",
@@ -25679,6 +25690,7 @@
         "bulk": true,
         "empty": null,
         "notices": [],
+        "warnings": [],
         "actions": [
           {
             "id": "scan",
@@ -27328,6 +27340,7 @@
         "bulk": false,
         "empty": null,
         "notices": [],
+        "warnings": [],
         "actions": [
           {
             "id": "scan",
@@ -28882,6 +28895,7 @@
             ]
           }
         ],
+        "warnings": [],
         "actions": [
           {
             "id": "scan",
@@ -30468,6 +30482,7 @@
             ]
           }
         ],
+        "warnings": [],
         "actions": [
           {
             "id": "scan",
@@ -30629,6 +30644,7 @@
           "text": "Press “Analyze”: the projects come from the Claude Code, Codex, OpenCode and Pi sessions."
         },
         "notices": [],
+        "warnings": [],
         "actions": [
           {
             "id": "analyze",
@@ -30792,6 +30808,7 @@
           "text": "The analysis can take a minute: meanwhile you can use the other sections."
         },
         "notices": [],
+        "warnings": [],
         "actions": [
           {
             "id": "analyze",
@@ -31329,14 +31346,11 @@
         ],
         "bulk": true,
         "empty": null,
-        "notices": [
-          {
-            "tone": "warn",
-            "text": "OpenCode sessions could not be read: some projects may be missing.",
-            "more": [
-              "Pi: no session folder was found."
-            ]
-          }
+        "notices": [],
+        "warnings": [
+          "OpenCode sessions could not be read: some projects may be missing.",
+          "Pi: no session folder was found.",
+          "cannot read D:\\Projects\\graph-wiki-gen\\.tmp\\pytest-br-0856626ac166440fbe2cce7beae6a28b: Access is denied. (os error 5)"
         ],
         "actions": [
           {
@@ -31685,6 +31699,7 @@
         "bulk": true,
         "empty": null,
         "notices": [],
+        "warnings": [],
         "actions": [
           {
             "id": "analyze",
@@ -32028,6 +32043,7 @@
         "bulk": false,
         "empty": null,
         "notices": [],
+        "warnings": [],
         "actions": [
           {
             "id": "analyze",
@@ -32526,6 +32542,7 @@
         "bulk": true,
         "empty": null,
         "notices": [],
+        "warnings": [],
         "actions": [
           {
             "id": "analyze",
@@ -33063,14 +33080,11 @@
         ],
         "bulk": true,
         "empty": null,
-        "notices": [
-          {
-            "tone": "warn",
-            "text": "OpenCode sessions could not be read: some projects may be missing.",
-            "more": [
-              "Pi: no session folder was found."
-            ]
-          }
+        "notices": [],
+        "warnings": [
+          "OpenCode sessions could not be read: some projects may be missing.",
+          "Pi: no session folder was found.",
+          "cannot read D:\\Projects\\graph-wiki-gen\\.tmp\\pytest-br-0856626ac166440fbe2cce7beae6a28b: Access is denied. (os error 5)"
         ],
         "actions": [
           {
@@ -33655,14 +33669,11 @@
         ],
         "bulk": true,
         "empty": null,
-        "notices": [
-          {
-            "tone": "warn",
-            "text": "OpenCode sessions could not be read: some projects may be missing.",
-            "more": [
-              "Pi: no session folder was found."
-            ]
-          }
+        "notices": [],
+        "warnings": [
+          "OpenCode sessions could not be read: some projects may be missing.",
+          "Pi: no session folder was found.",
+          "cannot read D:\\Projects\\graph-wiki-gen\\.tmp\\pytest-br-0856626ac166440fbe2cce7beae6a28b: Access is denied. (os error 5)"
         ],
         "actions": [
           {
@@ -33871,6 +33882,7 @@
         "bulk": false,
         "empty": null,
         "notices": [],
+        "warnings": [],
         "actions": [
           {
             "id": "analyze",
@@ -34034,6 +34046,7 @@
         "bulk": false,
         "empty": null,
         "notices": [],
+        "warnings": [],
         "actions": [
           {
             "id": "analyze",
@@ -34222,6 +34235,7 @@
         "bulk": false,
         "empty": null,
         "notices": [],
+        "warnings": [],
         "actions": [
           {
             "id": "analyze",

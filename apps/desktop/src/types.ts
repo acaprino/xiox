@@ -51,7 +51,7 @@ export interface SectionView {
   section: SectionId; rev: number; job: JobView | null; status: StatusView;
   nav: NavItem[]; options: OptionView[]; title: string; subtitle: string;
   columns: ColumnView[]; rows: RowView[]; bulk: boolean; empty: EmptyView | null;
-  notices: NoticeView[]; actions: ActionView[]; search: SearchView | null;
+  notices: NoticeView[]; warnings: string[]; actions: ActionView[]; search: SearchView | null;
   dialog: DialogView | null; report: ReportView | null; footer: string | null;
 }
 export interface CmdError { kind: 'refused' | 'failed'; message: string }

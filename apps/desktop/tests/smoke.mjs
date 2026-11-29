@@ -60,7 +60,7 @@ async function fit(page, label) {
       const r = dialog.getBoundingClientRect();
       if (r.left < -0.5 || r.top < -0.5 || r.right > innerWidth + 0.5 || r.bottom > innerHeight + 0.5) found.push('a dialog sticks out of the window');
     }
-    for (const region of document.querySelectorAll('main, [data-slot=panel-body], [data-slot=table-container]')) {
+    for (const region of document.querySelectorAll('main, [data-slot=panel-body], [data-slot=inspector-body], [data-slot=table-container]')) {
       if (region.scrollWidth > region.clientWidth + 1 && getComputedStyle(region).overflowX === 'visible') found.push(`${region.tagName.toLowerCase()} overflows sideways`);
     }
     return found;
@@ -277,6 +277,16 @@ try {
     await settle(page);
     expect(await page.getByRole('row', { name: /node_modules/ }).count() >= 1, 'the caret did not show the folders of the project');
     await fit(page, 'developers expanded');
+    // The analysis' warnings are not over the list: a row of the sidebar opens them aside, and closes them.
+    const warned = page.getByText(/OpenCode sessions could not be read/);
+    expect(await warned.count() === 0, 'a warning of the analysis shows over the list');
+    const warnings = page.getByRole('button', { name: /^Warnings/ });
+    await warnings.click();
+    await warned.first().waitFor({ timeout: 3000 }).catch(() => failures.push('the warnings did not open aside'));
+    await fit(page, 'developers warnings');
+    await page.screenshot({ path: `${out}developers-warnings.png` });
+    await warnings.click();
+    await settle(page);
     await clear(page);
     await page.getByRole('button', { name: /^Worktrees/ }).click();
     await settle(page);

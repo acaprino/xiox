@@ -315,6 +315,8 @@ pub struct SectionView {
     #[serde(deserialize_with = "required")]
     pub empty: Option<EmptyView>,
     pub notices: Vec<NoticeView>,
+    /// The warnings of an analysis, one line each: the page lists them aside (the sidebar), not over the list.
+    pub warnings: Vec<String>,
     pub actions: Vec<ActionView>,
     #[serde(deserialize_with = "required")]
     pub search: Option<SearchView>,
@@ -603,6 +605,7 @@ mod tests {
             bulk: true,
             empty: Some(EmptyView { title: "t".into(), text: "x".into() }),
             notices: vec![NoticeView { tone: Tone::Info, text: "n".into(), more: vec!["m".into()] }],
+            warnings: vec!["w".into()],
             actions: vec![ActionView { id: "analyze".into(), label: "Analyze".into(), key: Some("a".into()), enabled: true, primary: false }],
             search: Some(SearchView { placeholder: "Search".into(), value: String::new() }),
             dialog: Some(DialogView {

@@ -386,6 +386,11 @@ administrator, otherwise those within three folders of the drives and of your ho
 time and for at most 60 seconds; if it stops there, a warning says some copies may be missing. A `.git`
 folder git would refuse costs nothing. With `--only-root` it looks only inside that folder.
 
+**Warnings.** What the analysis could not read or finish (unreadable folders, a session store it
+could not open, the search for copies stopped early) is not shown over the list: a `Warnings` row under
+the categories counts the lines and opens them beside the list. Errors, answers to what you just did and
+a failed project analysis stay over the list.
+
 **Archived sessions.** The sessions the agents have archived: title, which agent, which project,
 date and size (`database row only` for a session that lives in a database). They start unticked.
 A session that is open in a running agent is greyed out (*In use by a running Claude Code

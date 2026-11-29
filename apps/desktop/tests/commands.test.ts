@@ -13,7 +13,7 @@ const action = (id: string, key: string | null, enabled: boolean, label = id): A
 function viewWith(section: SectionId, ...actions: ActionView[]): SectionView {
   return {
     section, rev: 1, job: null, status: { badge: 'Ready', text: '' }, nav: [], options: [], title: '', subtitle: '',
-    columns: [], rows: [], bulk: false, empty: null, notices: [], actions, search: null, dialog: null, report: null, footer: null,
+    columns: [], rows: [], bulk: false, empty: null, notices: [], warnings: [], actions, search: null, dialog: null, report: null, footer: null,
   };
 }
 const fixture = JSON.parse(readFileSync(new URL('../fixtures/views.json', import.meta.url), 'utf8')) as { views: Record<SectionId, Record<string, SectionView>> };

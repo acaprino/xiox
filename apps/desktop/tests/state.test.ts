@@ -15,7 +15,7 @@ const header = (id: string): RowView => row(id, { kind: 'header', check: 'none' 
 function view(section: SectionId, rev: number, rows: RowView[] = []): SectionView {
   return {
     section, rev, job: null, status: { badge: 'b', text: 't' }, nav: [], options: [], title: 'T', subtitle: '',
-    columns: [], rows, bulk: false, empty: null, notices: [], actions: [], search: null, dialog: null, report: null, footer: null,
+    columns: [], rows, bulk: false, empty: null, notices: [], warnings: [], actions: [], search: null, dialog: null, report: null, footer: null,
   };
 }
 

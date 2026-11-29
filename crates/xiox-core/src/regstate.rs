@@ -306,6 +306,7 @@ impl RegistryState {
             empty: self.empty_view(rows.is_empty()),
             rows,
             notices: self.notices_view(),
+            warnings: Vec::new(),
             actions: vec![
                 ActionView {
                     id: "scan".into(),
