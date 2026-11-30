@@ -6,7 +6,7 @@ use crate::model::{Cleaner, Env};
 
 /// Nome e testo di ogni cleaner inglobato. Il gruppo con cui compare
 /// nell'elenco lo dà [`group_of`] dal nome.
-const CLEANERS: [(&str, &str); 125] = [
+const CLEANERS: [(&str, &str); 126] = [
     ("ai_claude_code", include_str!("../../../cleaners/ai_claude_code.xml")),
     ("ai_codex", include_str!("../../../cleaners/ai_codex.xml")),
     ("ai_gemini_cli", include_str!("../../../cleaners/ai_gemini_cli.xml")),
@@ -91,6 +91,7 @@ const CLEANERS: [(&str, &str); 125] = [
     ("arc_browser", include_str!("../../../cleaners/arc_browser.xml")),
     ("zen_browser", include_str!("../../../cleaners/zen_browser.xml")),
     ("adobe_cache", include_str!("../../../cleaners/adobe_cache.xml")),
+    ("artcraft", include_str!("../../../cleaners/artcraft.xml")),
     ("battlenet", include_str!("../../../cleaners/battlenet.xml")),
     ("bitwarden", include_str!("../../../cleaners/bitwarden.xml")),
     ("blender", include_str!("../../../cleaners/blender.xml")),
@@ -142,6 +143,7 @@ fn group_of(name: &str) -> Option<&'static str> {
         "windows_extra" => Some("Windows"),
         "safari" | "arc_browser" | "zen_browser" => Some("Browser"),
         "adobe_cache"
+        | "artcraft"
         | "battlenet"
         | "bitwarden"
         | "blender"
@@ -246,7 +248,7 @@ mod tests {
     fn all_embedded_cleaners_parse() {
         let (cleaners, warnings) = load();
         assert_eq!(cleaners.len(), CLEANERS.len());
-        assert_eq!(cleaners.len(), 125);
+        assert_eq!(cleaners.len(), 126);
         assert!(warnings.is_empty(), "avvisi: {warnings:?}");
         for c in &cleaners {
             let want = group_of(&c.id).unwrap_or("Development & AI");
