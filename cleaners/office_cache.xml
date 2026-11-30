@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cleaner id="office_cache" os="windows">
+  <label>Microsoft Office cache</label>
+  <description>Office Document Cache and web add-in cache for Microsoft 365 (Word, Excel, PowerPoint). Does not touch saved documents or settings.</description>
+  <running type="exe" os="windows" same_user="true">WINWORD.EXE</running>
+  <running type="exe" os="windows" same_user="true">EXCEL.EXE</running>
+  <running type="exe" os="windows" same_user="true">POWERPNT.EXE</running>
+  <option id="file_cache">
+    <label>Office Document Cache</label>
+    <description>Deletes local synchronization cache files stored in OfficeFileCache.</description>
+    <warning>Close all Office apps and wait for OneDrive sync to finish before cleaning.</warning>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Microsoft\Office\16.0\OfficeFileCache"/>
+  </option>
+  <option id="wef">
+    <label>Office web add-in cache</label>
+    <description>Deletes cached web add-in resources in the Wef folder.</description>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Microsoft\Office\16.0\Wef"/>
+  </option>
+</cleaner>

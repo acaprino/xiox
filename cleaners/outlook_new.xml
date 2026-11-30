@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cleaner id="outlook_new" os="windows">
+  <label>Outlook (New)</label>
+  <description>WebView cache and logs for the new Microsoft Outlook for Windows. Does not touch accounts or emails on the server.</description>
+  <running type="exe" os="windows" same_user="true">olk.exe</running>
+  <option id="cache">
+    <label>Outlook (New) WebView cache</label>
+    <description>Deletes WebView browser cache, code cache and GPU cache used by New Outlook.</description>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Microsoft\Olk\EBWebView\Default\Cache\Cache_Data"/>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Microsoft\Olk\EBWebView\Default\Code Cache"/>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Microsoft\Olk\EBWebView\Default\GPUCache"/>
+  </option>
+  <option id="logs">
+    <label>Outlook (New) logs</label>
+    <description>Deletes New Outlook diagnostic logs.</description>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Microsoft\Olk\logs"/>
+  </option>
+</cleaner>

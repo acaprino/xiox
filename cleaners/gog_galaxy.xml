@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cleaner id="gog_galaxy" os="windows">
+  <label>GOG Galaxy</label>
+  <description>Web cache, local cache and logs for GOG Galaxy. Does not touch installed games, saves or library databases.</description>
+  <running type="exe" os="windows" same_user="true">GalaxyClient.exe</running>
+  <option id="cache">
+    <label>GOG Galaxy cache</label>
+    <description>Deletes GOG Galaxy local cache and webcache folders.</description>
+    <action command="delete" search="walk.all" path="%LocalAppData%\GOG.com\Galaxy\Cache"/>
+    <action command="delete" search="walk.all" path="%ProgramData%\GOG.com\Galaxy\webcache"/>
+  </option>
+  <option id="logs">
+    <label>GOG Galaxy logs</label>
+    <description>Deletes GOG Galaxy client logs.</description>
+    <action command="delete" search="walk.all" path="%ProgramData%\GOG.com\Galaxy\logs"/>
+  </option>
+</cleaner>

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cleaner id="plex" os="windows">
+  <label>Plex Media Server</label>
+  <description>Photo transcoder cache, plugin caches, logs and crash reports for Plex Media Server. Does not touch media libraries, metadata or databases.</description>
+  <running type="exe" os="windows" same_user="true">Plex Media Server.exe</running>
+  <option id="cache">
+    <label>Plex transcoder and plugin caches</label>
+    <description>Deletes cached transcoded thumbnails and plugin HTTP caches.</description>
+    <warning>Thumbnails are regenerated on demand when browsing libraries.</warning>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Plex Media Server\Cache\PhotoTranscoder"/>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Plex Media Server\Plug-in Support\Caches"/>
+  </option>
+  <option id="logs">
+    <label>Plex logs and crash reports</label>
+    <description>Deletes Plex Media Server logs and crash dumps.</description>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Plex Media Server\Logs"/>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Plex Media Server\Crash Reports"/>
+  </option>
+</cleaner>

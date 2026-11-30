@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cleaner id="miro" os="windows">
+  <label>Miro</label>
+  <description>Application cache and logs for Miro Desktop. Does not touch login state or settings.</description>
+  <running type="exe" os="windows" same_user="true">Miro.exe</running>
+  <option id="cache">
+    <label>Miro cache</label>
+    <description>Deletes Chromium cache, code cache and GPU cache.</description>
+    <action command="delete" search="walk.all" path="%AppData%\Miro\Cache\Cache_Data"/>
+    <action command="delete" search="walk.all" path="%AppData%\Miro\Code Cache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Miro\GPUCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Miro\DawnCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Miro\DawnGraphiteCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Miro\DawnWebGPUCache"/>
+  </option>
+  <option id="logs">
+    <label>Miro logs</label>
+    <description>Deletes Miro Desktop log files.</description>
+    <action command="delete" search="walk.all" path="%AppData%\Miro\logs"/>
+  </option>
+</cleaner>

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cleaner id="loom" os="windows">
+  <label>Loom</label>
+  <description>Application cache and logs for Loom Desktop. Does not touch recordings or login state.</description>
+  <running type="exe" os="windows" same_user="true">Loom.exe</running>
+  <option id="cache">
+    <label>Loom cache</label>
+    <description>Deletes Chromium cache, code cache and GPU cache.</description>
+    <action command="delete" search="walk.all" path="%AppData%\Loom\Cache\Cache_Data"/>
+    <action command="delete" search="walk.all" path="%AppData%\Loom\Code Cache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Loom\GPUCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Loom\DawnCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Loom\DawnGraphiteCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Loom\DawnWebGPUCache"/>
+  </option>
+  <option id="logs">
+    <label>Loom logs</label>
+    <description>Deletes Loom Desktop log files.</description>
+    <action command="delete" search="walk.all" path="%AppData%\Loom\logs"/>
+  </option>
+</cleaner>

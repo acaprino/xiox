@@ -6,7 +6,7 @@ use crate::model::{Cleaner, Env};
 
 /// Nome e testo di ogni cleaner inglobato. Il gruppo con cui compare
 /// nell'elenco lo dà [`group_of`] dal nome.
-const CLEANERS: [(&str, &str); 113] = [
+const CLEANERS: [(&str, &str); 125] = [
     ("ai_claude_code", include_str!("../../../cleaners/ai_claude_code.xml")),
     ("ai_codex", include_str!("../../../cleaners/ai_codex.xml")),
     ("ai_gemini_cli", include_str!("../../../cleaners/ai_gemini_cli.xml")),
@@ -94,6 +94,9 @@ const CLEANERS: [(&str, &str); 113] = [
     ("battlenet", include_str!("../../../cleaners/battlenet.xml")),
     ("bitwarden", include_str!("../../../cleaners/bitwarden.xml")),
     ("blender", include_str!("../../../cleaners/blender.xml")),
+    ("canva", include_str!("../../../cleaners/canva.xml")),
+    ("capcut", include_str!("../../../cleaners/capcut.xml")),
+    ("clickup", include_str!("../../../cleaners/clickup.xml")),
     ("davinci_resolve", include_str!("../../../cleaners/davinci_resolve.xml")),
     ("discord", include_str!("../../../cleaners/discord.xml")),
     ("dropbox", include_str!("../../../cleaners/dropbox.xml")),
@@ -101,14 +104,22 @@ const CLEANERS: [(&str, &str); 113] = [
     ("epic_games", include_str!("../../../cleaners/epic_games.xml")),
     ("figma", include_str!("../../../cleaners/figma.xml")),
     ("gimp", include_str!("../../../cleaners/gimp.xml")),
+    ("gog_galaxy", include_str!("../../../cleaners/gog_galaxy.xml")),
     ("google_drive", include_str!("../../../cleaners/google_drive.xml")),
     ("linear", include_str!("../../../cleaners/linear.xml")),
     ("logseq", include_str!("../../../cleaners/logseq.xml")),
+    ("loom", include_str!("../../../cleaners/loom.xml")),
     ("minecraft", include_str!("../../../cleaners/minecraft.xml")),
+    ("miro", include_str!("../../../cleaners/miro.xml")),
     ("notion", include_str!("../../../cleaners/notion.xml")),
     ("obs_studio", include_str!("../../../cleaners/obs_studio.xml")),
     ("obsidian", include_str!("../../../cleaners/obsidian.xml")),
+    ("office_cache", include_str!("../../../cleaners/office_cache.xml")),
     ("onedrive", include_str!("../../../cleaners/onedrive.xml")),
+    ("outlook_new", include_str!("../../../cleaners/outlook_new.xml")),
+    ("plex", include_str!("../../../cleaners/plex.xml")),
+    ("riot_client", include_str!("../../../cleaners/riot_client.xml")),
+    ("roblox", include_str!("../../../cleaners/roblox.xml")),
     ("signal", include_str!("../../../cleaners/signal.xml")),
     ("slack", include_str!("../../../cleaners/slack.xml")),
     ("spark_desktop", include_str!("../../../cleaners/spark_desktop.xml")),
@@ -117,6 +128,7 @@ const CLEANERS: [(&str, &str); 113] = [
     ("teams", include_str!("../../../cleaners/teams.xml")),
     ("telegram", include_str!("../../../cleaners/telegram.xml")),
     ("thunderbird", include_str!("../../../cleaners/thunderbird.xml")),
+    ("todoist", include_str!("../../../cleaners/todoist.xml")),
     ("ubisoft_connect", include_str!("../../../cleaners/ubisoft_connect.xml")),
     ("vlc", include_str!("../../../cleaners/vlc.xml")),
     ("zoom", include_str!("../../../cleaners/zoom.xml")),
@@ -133,6 +145,9 @@ fn group_of(name: &str) -> Option<&'static str> {
         | "battlenet"
         | "bitwarden"
         | "blender"
+        | "canva"
+        | "capcut"
+        | "clickup"
         | "davinci_resolve"
         | "discord"
         | "dropbox"
@@ -140,14 +155,22 @@ fn group_of(name: &str) -> Option<&'static str> {
         | "epic_games"
         | "figma"
         | "gimp"
+        | "gog_galaxy"
         | "google_drive"
         | "linear"
         | "logseq"
+        | "loom"
         | "minecraft"
+        | "miro"
         | "notion"
         | "obs_studio"
         | "obsidian"
+        | "office_cache"
         | "onedrive"
+        | "outlook_new"
+        | "plex"
+        | "riot_client"
+        | "roblox"
         | "signal"
         | "slack"
         | "spark_desktop"
@@ -156,6 +179,7 @@ fn group_of(name: &str) -> Option<&'static str> {
         | "teams"
         | "telegram"
         | "thunderbird"
+        | "todoist"
         | "ubisoft_connect"
         | "vlc"
         | "zoom" => Some("Apps"),
@@ -222,7 +246,7 @@ mod tests {
     fn all_embedded_cleaners_parse() {
         let (cleaners, warnings) = load();
         assert_eq!(cleaners.len(), CLEANERS.len());
-        assert_eq!(cleaners.len(), 113);
+        assert_eq!(cleaners.len(), 125);
         assert!(warnings.is_empty(), "avvisi: {warnings:?}");
         for c in &cleaners {
             let want = group_of(&c.id).unwrap_or("Development & AI");
