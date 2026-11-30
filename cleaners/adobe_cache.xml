@@ -32,6 +32,7 @@
   <option id="acrobat_updaters">
     <label>Adobe Acrobat updater packages</label>
     <description>Deletes old Acrobat update packages left behind in Adobe ARM.</description>
+    <warning>Pending Acrobat updates will be downloaded again if needed.</warning>
     <action command="delete" search="walk.all" path="%LocalAppData%\Adobe\ARM\Acrobat_*"/>
   </option>
   <option id="logs">

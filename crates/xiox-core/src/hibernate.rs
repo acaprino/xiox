@@ -294,7 +294,9 @@ mod win {
             if out.status.success() {
                 return Ok(());
             }
-            let detail = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            let detail = if !stderr.is_empty() { stderr } else { stdout };
             if !detail.is_empty() {
                 Err(detail)
             } else {

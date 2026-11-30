@@ -6,7 +6,7 @@ use crate::model::{Cleaner, Env};
 
 /// Nome e testo di ogni cleaner inglobato. Il gruppo con cui compare
 /// nell'elenco lo dà [`group_of`] dal nome.
-const CLEANERS: [(&str, &str); 126] = [
+const CLEANERS: [(&str, &str); 124] = [
     ("ai_claude_code", include_str!("../../../cleaners/ai_claude_code.xml")),
     ("ai_codex", include_str!("../../../cleaners/ai_codex.xml")),
     ("ai_gemini_cli", include_str!("../../../cleaners/ai_gemini_cli.xml")),
@@ -19,8 +19,6 @@ const CLEANERS: [(&str, &str); 126] = [
     ("bbag_pip", include_str!("../../../cleaners/bbag_pip.xml")),
     ("bbag_shader", include_str!("../../../cleaners/bbag_shader.xml")),
     ("android", include_str!("../../../cleaners/android.xml")),
-    ("aws_cli", include_str!("../../../cleaners/aws_cli.xml")),
-    ("azure_cli", include_str!("../../../cleaners/azure_cli.xml")),
     ("bazel", include_str!("../../../cleaners/bazel.xml")),
     ("bruno", include_str!("../../../cleaners/bruno.xml")),
     ("bun", include_str!("../../../cleaners/bun.xml")),
@@ -248,7 +246,7 @@ mod tests {
     fn all_embedded_cleaners_parse() {
         let (cleaners, warnings) = load();
         assert_eq!(cleaners.len(), CLEANERS.len());
-        assert_eq!(cleaners.len(), 126);
+        assert_eq!(cleaners.len(), 124);
         assert!(warnings.is_empty(), "avvisi: {warnings:?}");
         for c in &cleaners {
             let want = group_of(&c.id).unwrap_or("Development & AI");
@@ -292,6 +290,40 @@ mod tests {
             let low = t.to_lowercase();
             for bad in ["cartella", "rimuove", "elimina", "riscaric", "cache di ", "pulisci", "chiudi "] {
                 assert!(!low.contains(bad), "«{bad}» in «{t}»");
+            }
+        }
+    }
+
+    #[test]
+    fn no_embedded_action_is_blocked_by_guard() {
+        let env = Env(HashMap::from([
+            ("userprofile".to_string(), r"C:\Users\t".to_string()),
+            ("localappdata".to_string(), r"C:\Users\t\AppData\Local".to_string()),
+            ("temp".to_string(), r"C:\Users\t\AppData\Local\Temp".to_string()),
+            ("username".to_string(), "t".to_string()),
+            ("appdata".to_string(), r"C:\Users\t\AppData\Roaming".to_string()),
+            ("programdata".to_string(), r"C:\ProgramData".to_string()),
+            ("programfiles".to_string(), r"C:\Program Files".to_string()),
+            ("systemdrive".to_string(), "C:".to_string()),
+        ]));
+        let guard = crate::guard::Guard::new(&env);
+        let (cleaners, _) = embedded(&env);
+        for c in &cleaners {
+            for o in &c.options {
+                for a in &o.actions {
+                    if let crate::model::Action::Files { path, .. } = a {
+                        for expanded in crate::expand::expand(path, &env) {
+                            assert!(
+                                guard.protected(&expanded).is_none(),
+                                "{}/{} blocked by guard: {} ({:?})",
+                                c.id,
+                                o.id,
+                                expanded.display(),
+                                guard.protected(&expanded)
+                            );
+                        }
+                    }
+                }
             }
         }
     }

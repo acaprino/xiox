@@ -92,7 +92,7 @@ pub fn analyze(lxss: &dyn Lxss, fs: &dyn Files) -> NativeFound {
         match fs.stat(&vhdx) {
             FileState::File(bytes) => {
                 out.detail.push(format!(
-                    "{name} — {} ({})",
+                    "{name} — {} (current size: {}; compaction reclaims unused space)",
                     vhdx.display(),
                     crate::sys::fmt_size(bytes)
                 ));
@@ -323,7 +323,15 @@ mod win {
             if out.status.success() {
                 return Ok(());
             }
-            let msg = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            let stdout = String::from_utf8_lossy(&out.stdout)
+                .lines()
+                .rev()
+                .find(|l| !l.trim().is_empty())
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            let msg = if !stderr.is_empty() { stderr } else { stdout };
             Err(if msg.is_empty() {
                 format!(
                     "exit code {}",
@@ -347,7 +355,13 @@ mod win {
                 "select vdisk file=\"{}\"\r\nattach vdisk readonly\r\ncompact vdisk\r\ndetach vdisk\r\n",
                 vhdx.display()
             );
-            std::fs::write(&script_path, script).map_err(|e| e.to_string())?;
+            // UTF-16 LE with BOM so diskpart.exe handles non-ASCII Windows usernames reliably.
+            let mut bytes = Vec::with_capacity(2 + script.len() * 2);
+            bytes.extend_from_slice(&[0xFF, 0xFE]);
+            for unit in script.encode_utf16() {
+                bytes.extend_from_slice(&unit.to_le_bytes());
+            }
+            std::fs::write(&script_path, bytes).map_err(|e| e.to_string())?;
             let _guard = TempFile(script_path.clone());
             let out = std::process::Command::new(&exe)
                 .args(["/s", &script_path.to_string_lossy()])
@@ -359,7 +373,15 @@ mod win {
             if out.status.success() {
                 return Ok(());
             }
-            let msg = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            let stdout = String::from_utf8_lossy(&out.stdout)
+                .lines()
+                .rev()
+                .find(|l| !l.trim().is_empty())
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            let msg = if !stderr.is_empty() { stderr } else { stdout };
             Err(if msg.is_empty() {
                 format!(
                     "exit code {}",
