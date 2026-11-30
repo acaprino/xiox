@@ -27,3 +27,4 @@ pub mod sysclean;
 pub mod winold;
 pub mod view;
 pub mod wipe;
+pub mod wsl;

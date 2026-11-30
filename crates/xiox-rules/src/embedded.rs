@@ -6,7 +6,7 @@ use crate::model::{Cleaner, Env};
 
 /// Nome e testo di ogni cleaner inglobato. Il gruppo con cui compare
 /// nell'elenco lo dà [`group_of`] dal nome.
-const CLEANERS: [(&str, &str); 112] = [
+const CLEANERS: [(&str, &str); 113] = [
     ("ai_claude_code", include_str!("../../../cleaners/ai_claude_code.xml")),
     ("ai_codex", include_str!("../../../cleaners/ai_codex.xml")),
     ("ai_gemini_cli", include_str!("../../../cleaners/ai_gemini_cli.xml")),
@@ -111,6 +111,7 @@ const CLEANERS: [(&str, &str); 112] = [
     ("onedrive", include_str!("../../../cleaners/onedrive.xml")),
     ("signal", include_str!("../../../cleaners/signal.xml")),
     ("slack", include_str!("../../../cleaners/slack.xml")),
+    ("spark_desktop", include_str!("../../../cleaners/spark_desktop.xml")),
     ("spotify", include_str!("../../../cleaners/spotify.xml")),
     ("steam", include_str!("../../../cleaners/steam.xml")),
     ("teams", include_str!("../../../cleaners/teams.xml")),
@@ -149,6 +150,7 @@ fn group_of(name: &str) -> Option<&'static str> {
         | "onedrive"
         | "signal"
         | "slack"
+        | "spark_desktop"
         | "spotify"
         | "steam"
         | "teams"
@@ -220,7 +222,7 @@ mod tests {
     fn all_embedded_cleaners_parse() {
         let (cleaners, warnings) = load();
         assert_eq!(cleaners.len(), CLEANERS.len());
-        assert_eq!(cleaners.len(), 112);
+        assert_eq!(cleaners.len(), 113);
         assert!(warnings.is_empty(), "avvisi: {warnings:?}");
         for c in &cleaners {
             let want = group_of(&c.id).unwrap_or("Development & AI");
