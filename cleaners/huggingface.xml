@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Percorsi dalla documentazione di huggingface_hub (variabili d'ambiente) e di datasets (cache). Il token (token, stored_tokens) sta in HF_HOME e non si tocca: si colpiscono solo hub, datasets, xet e assets. -->
+<cleaner id="huggingface" os="windows">
+  <label>Hugging Face</label>
+  <description>Local Hugging Face models, datasets and caches. Does not touch the access token or saved tokens.</description>
+  <var id="hub">
+    <value>%HF_HUB_CACHE%</value>
+    <value>%HF_HOME%\hub</value>
+    <value>%UserProfile%\.cache\huggingface\hub</value>
+  </var>
+  <var id="datasets">
+    <value>%HF_HOME%\datasets</value>
+    <value>%UserProfile%\.cache\huggingface\datasets</value>
+  </var>
+  <var id="xet">
+    <value>%HF_HOME%\xet</value>
+    <value>%UserProfile%\.cache\huggingface\xet</value>
+  </var>
+  <var id="assets">
+    <value>%HF_HOME%\assets</value>
+    <value>%UserProfile%\.cache\huggingface\assets</value>
+  </var>
+  <option id="hub">
+    <label>Downloaded models and repositories (hub)</label>
+    <description>Removes the hub cache: models, datasets and spaces downloaded from the site.</description>
+    <warning>Re-downloaded on next use. Large models can weigh tens of GB.</warning>
+    <action command="delete" search="walk.all" path="$$hub$$"/>
+  </option>
+  <option id="datasets">
+    <label>Converted datasets (datasets)</label>
+    <description>Removes the datasets library cache (Arrow files and indexes).</description>
+    <warning>Re-downloaded and rebuilt on next use; the conversion can take time.</warning>
+    <action command="delete" search="walk.all" path="$$datasets$$"/>
+  </option>
+  <option id="xet">
+    <label>Xet cache</label>
+    <description>Removes the Xet shard cache and temporary upload data.</description>
+    <warning>Rebuilt on the next file transfer.</warning>
+    <action command="delete" search="walk.all" path="$$xet$$"/>
+  </option>
+  <option id="assets">
+    <label>Library assets (assets)</label>
+    <description>Removes the preprocessed data, downloaded files and logs created by libraries that use Hugging Face.</description>
+    <warning>Recreated the next time the libraries are used.</warning>
+    <action command="delete" search="walk.all" path="$$assets$$"/>
+  </option>
+</cleaner>

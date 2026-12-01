@@ -1,0 +1,112 @@
+// Settings, the fourth view: Appearance and About Xiox (the version, the Winapp2 rules and where they come from, the attribution Winapp2
+// asks for). A setting is not a decision about the window, so it is not a dialog. The theme is the palette's (light, dark and the
+// system's, the same three commands in every app), so there is no switch for it here; glass is the person's choice, in a window of its
+// own only, and it applies at once.
+import { useGlass, useWindow } from '@acaprino/imago';
+import { useCommandPalette } from '@acaprino/sigrid/assemblies';
+import { SettingRow } from '@acaprino/sigrid/components';
+import { Panel } from '@acaprino/sigrid/layout';
+import { Button, Checkbox, Column, Icon, RadioGroup, RadioGroupItem, Section, Switch, Text, TextList } from '@acaprino/sigrid/primitives';
+import { DescriptionList } from '@acaprino/sigrid/components';
+import { formatWhen } from '../format.ts';
+import type { AboutView, AutoClean, SentinelSettings, SentinelView } from '../types.ts';
+
+const EVERY = [{ days: 1, label: 'Every day' }, { days: 7, label: 'Every week' }, { days: 30, label: 'Every month' }];
+
+/** What the tray program cleans by itself: off, and nothing chosen, until the person says otherwise. */
+function Automatic({ sentinel, onChange }: { sentinel: SentinelView; onChange: (chosen: AutoClean) => void }) {
+  const { auto, inTray } = sentinel;
+  const chosen = auto.entries.filter((e) => e.chosen).map((e) => e.key);
+  const change = (changed: Partial<AutoClean>) => onChange({ enabled: auto.enabled, everyDays: auto.everyDays, entries: chosen, ...changed });
+  const groups = [...new Set(auto.entries.map((e) => e.group))];
+  return (
+    <Column gap="sm">
+      <SettingRow
+        label="Clean automatically"
+        description="Deletes, permanently, only files of your profile not changed for a day in what you tick below. Never the Recycle Bin, cookies, passwords, entries with a warning or community rules. Not while Xiox is open."
+        control={<Switch aria-label="Clean automatically" checked={inTray && auto.enabled} disabled={!inTray} onCheckedChange={(on) => change({ enabled: on })} />}
+      />
+      {inTray && auto.enabled ? (
+        <Column gap="sm">
+          <RadioGroup aria-label="How often" value={String(auto.everyDays)} onValueChange={(days) => change({ everyDays: Number(days) })}>
+            {EVERY.map((e) => <RadioGroupItem key={e.days} value={String(e.days)}>{e.label}</RadioGroupItem>)}
+          </RadioGroup>
+          <Text variant="muted">{chosen.length === 0 ? 'Nothing is ticked: nothing will be cleaned.' : `${chosen.length} ticked.`}</Text>
+          {groups.map((group) => (
+            <Column gap="sm" key={group}>
+              <Text variant="strong">{group}</Text>
+              {auto.entries.filter((e) => e.group === group).map((e) => (
+                <Checkbox key={e.key} label={e.label} checked={e.chosen} onCheckedChange={() => change({ entries: e.chosen ? chosen.filter((k) => k !== e.key) : [...chosen, e.key] })} />
+              ))}
+            </Column>
+          ))}
+        </Column>
+      ) : null}
+    </Column>
+  );
+}
+
+/** The icon by the clock: whether closing the window leaves it, whether it appears at sign-in and watches for growth. */
+function Sentinel({ sentinel, onChange, onAutoClean }: { sentinel: SentinelView; onChange: (settings: SentinelSettings) => void; onAutoClean: (chosen: AutoClean) => void }) {
+  const { inTray, startWithWindows, watch, alerts } = sentinel;
+  // Every change starts from the current switches: a switch left out would go back to its default.
+  const change = (changed: Partial<SentinelSettings>) => onChange({ inTray, startWithWindows, watch, ...changed });
+  return (
+    <Section id="settings-sentinel" title="Sentinel" icon={<Icon name="pin" />}>
+      <SettingRow
+        label="Keep Xiox in the tray"
+        description="Closing the window leaves an icon by the clock; open Xiox again from there."
+        control={<Switch aria-label="Keep Xiox in the tray" checked={inTray} onCheckedChange={(on) => change({ inTray: on })} />}
+      />
+      <SettingRow
+        label="Start with Windows"
+        description="The icon appears when you sign in. No administrator prompt until you open the window."
+        control={<Switch aria-label="Start with Windows" checked={inTray && startWithWindows} disabled={!inTray} onCheckedChange={(on) => change({ startWithWindows: on })} />}
+      />
+      <SettingRow
+        label="Watch for growth"
+        description="Notifies you when a disk fills up or a project you use grows."
+        control={<Switch aria-label="Watch for growth" checked={inTray && watch} disabled={!inTray} onCheckedChange={(on) => change({ watch: on })} />}
+      />
+      <Automatic sentinel={sentinel} onChange={onAutoClean} />
+      {alerts.length === 0 ? null : (
+        <Column gap="sm">
+          <Text variant="strong">Recent alerts</Text>
+          <TextList items={alerts.map((alert, at) => <Text key={`${alert.atMs}:${at}`} pre>{`${formatWhen(alert.atMs)} · ${alert.text}`}</Text>)} />
+        </Column>
+      )}
+    </Section>
+  );
+}
+
+export function Settings({ about, sentinel, onSentinel, onAutoClean }: { about: AboutView; sentinel: SentinelView | null; onSentinel: (settings: SentinelSettings) => void; onAutoClean: (chosen: AutoClean) => void }) {
+  const [glass, setGlass] = useGlass();
+  const own = useWindow().own;
+  const palette = useCommandPalette();
+  return (
+    <Panel title="Settings" subtitle={sentinel?.available ? 'Appearance, Sentinel and About' : 'Appearance and About'}>
+      <Column gap="xl" pad="lg" width="prose">
+        <Section id="settings-appearance" title="Appearance" icon={<Icon name="appearance" />}>
+          <SettingRow
+            label="Theme"
+            description="Light or dark with the switch of the title bar; the system's look, with light and dark, is in the palette of every app."
+            control={<Button variant="outline" size="sm" onClick={() => palette.setOpen(true)}>Open the commands</Button>}
+          />
+          {/* A browser has no glass: the setting is in a window of its own. */}
+          {own ? (
+            <SettingRow
+              label="Glass window"
+              description="Windows' acrylic behind the page: a blurred, tinted copy of the desktop. It changes at once; the same choice is the command Glass of the palette."
+              control={<Switch aria-label="Glass window" checked={glass} onCheckedChange={setGlass} />}
+            />
+          ) : null}
+        </Section>
+        {sentinel?.available ? <Sentinel sentinel={sentinel} onChange={onSentinel} onAutoClean={onAutoClean} /> : null}
+        <Section id="settings-about" title="About Xiox" icon={<Icon name="info" />}>
+          <DescriptionList aria-label="About Xiox" items={[{ name: 'Version', value: about.version }, { name: 'Rules', value: about.winapp2 }]} />
+          <Text as="p" variant="muted">{about.attribution}</Text>
+        </Section>
+      </Column>
+    </Panel>
+  );
+}

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cleaner id="riot_client" os="windows">
+  <label>Riot Client</label>
+  <description>Cache, logs and crash dumps for Riot Client. Does not touch installed games or login state.</description>
+  <running type="exe" os="windows" same_user="true">RiotClientServices.exe</running>
+  <running type="exe" os="windows" same_user="true">RiotClientUx.exe</running>
+  <option id="cache">
+    <label>Riot Client cache</label>
+    <description>Deletes Riot Client local web and data cache.</description>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Riot Games\Riot Client\Data\Cache"/>
+  </option>
+  <option id="logs">
+    <label>Riot Client logs and crashes</label>
+    <description>Deletes Riot Client diagnostic logs and crash dumps.</description>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Riot Games\Riot Client\Logs"/>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Riot Games\Riot Client\Crashes"/>
+  </option>
+</cleaner>

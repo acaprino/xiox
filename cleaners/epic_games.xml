@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cleaner id="epic_games" os="windows">
+  <label>Epic Games Launcher</label>
+  <description>Web cache, logs and crash reports for Epic Games Launcher. Does not touch installed games or saves.</description>
+  <running type="exe" os="windows" same_user="true">EpicGamesLauncher.exe</running>
+  <option id="web_cache">
+    <label>Epic Games web cache</label>
+    <description>Deletes embedded browser cache folders.</description>
+    <action command="delete" search="walk.all" path="%LocalAppData%\EpicGamesLauncher\Saved\webcache"/>
+    <action command="delete" search="walk.all" path="%LocalAppData%\EpicGamesLauncher\Saved\webcache_4430"/>
+  </option>
+  <option id="logs">
+    <label>Epic Games logs and crashes</label>
+    <description>Deletes launcher logs and crash dumps.</description>
+    <action command="delete" search="walk.all" path="%LocalAppData%\EpicGamesLauncher\Saved\Logs"/>
+    <action command="delete" search="walk.all" path="%LocalAppData%\EpicGamesLauncher\Saved\Crashes"/>
+  </option>
+</cleaner>

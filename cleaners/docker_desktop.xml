@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cleaner id="docker_desktop" os="windows">
+  <label>Docker Desktop</label>
+  <description>UI cache and diagnostic logs for Docker Desktop. Does not touch containers, images, volumes or settings.</description>
+  <running type="exe" os="windows" same_user="true">Docker Desktop.exe</running>
+  <option id="cache">
+    <label>Docker Desktop UI cache</label>
+    <description>Deletes Chromium cache, code cache and GPU cache of the Docker Desktop dashboard.</description>
+    <action command="delete" search="walk.all" path="%AppData%\Docker Desktop\Cache\Cache_Data"/>
+    <action command="delete" search="walk.all" path="%AppData%\Docker Desktop\Code Cache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Docker Desktop\GPUCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Docker Desktop\DawnCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Docker Desktop\DawnGraphiteCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Docker Desktop\DawnWebGPUCache"/>
+  </option>
+  <option id="logs">
+    <label>Docker Desktop logs</label>
+    <description>Deletes Docker Desktop diagnostic logs.</description>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Docker\log"/>
+    <action command="delete" search="walk.all" path="%AppData%\Docker Desktop\logs"/>
+  </option>
+</cleaner>

@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- vcpkg: cache binaria (VCPKG_DEFAULT_BINARY_CACHE o %LocalAppData%\vcpkg\archives) e, con VCPKG_ROOT,
+     buildtrees, packages e downloads. La cartella installed non si tocca. -->
+<cleaner id="vcpkg" os="windows">
+  <label>vcpkg cache</label>
+  <description>Binary packages, intermediate build files and sources downloaded by vcpkg. Does not touch installed packages.</description>
+  <var id="vcpkg_archives">
+    <value>%VCPKG_DEFAULT_BINARY_CACHE%</value>
+    <value>%LOCALAPPDATA%\vcpkg\archives</value>
+  </var>
+  <var id="vcpkg_buildtrees">
+    <value>%VCPKG_ROOT%\buildtrees</value>
+  </var>
+  <var id="vcpkg_packages">
+    <value>%VCPKG_ROOT%\packages</value>
+  </var>
+  <var id="vcpkg_downloads">
+    <value>%VCPKG_ROOT%\downloads</value>
+  </var>
+  <option id="binary_cache">
+    <label>vcpkg binary cache</label>
+    <description>Removes the archives of already-built packages. On the next install vcpkg rebuilds them from source.</description>
+    <warning>Packages are rebuilt on the next `vcpkg install`: it can take a long time.</warning>
+    <action command="delete" search="walk.all" path="$$vcpkg_archives$$"/>
+  </option>
+  <option id="buildtrees">
+    <label>Intermediate build files (buildtrees)</label>
+    <description>Removes extracted sources, objects and logs of the builds done by vcpkg.</description>
+    <action command="delete" search="walk.all" path="$$vcpkg_buildtrees$$"/>
+  </option>
+  <option id="packages">
+    <label>Packages in staging (packages)</label>
+    <description>Removes the files vcpkg sets aside before the final installation.</description>
+    <action command="delete" search="walk.all" path="$$vcpkg_packages$$"/>
+  </option>
+  <option id="downloads">
+    <label>Downloaded tools and sources</label>
+    <description>Removes the tools and source archives downloaded by vcpkg.</description>
+    <warning>Tools and sources are re-downloaded on the next `vcpkg install`: network required.</warning>
+    <action command="delete" search="walk.all" path="$$vcpkg_downloads$$"/>
+  </option>
+</cleaner>

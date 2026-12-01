@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Terraform: solo la cartella di TF_PLUGIN_CACHE_DIR (la documentazione non dà un percorso predefinito su Windows).
+     Pulumi: %USERPROFILE%\.pulumi\plugins (plugin installati dall'utente o in automatico). credentials.json e i workspace non si toccano. -->
+<cleaner id="terraform" os="windows">
+  <label>Terraform and Pulumi plugins</label>
+  <description>Providers downloaded by Terraform and plugins downloaded by Pulumi, re-downloadable. Does not touch credentials, state or configuration.</description>
+  <var id="terraform_plugin_cache">
+    <value>%TF_PLUGIN_CACHE_DIR%</value>
+  </var>
+  <option id="terraform_plugins">
+    <label>Terraform provider cache</label>
+    <description>Removes the providers saved in the folder set by TF_PLUGIN_CACHE_DIR.</description>
+    <warning>Providers are re-downloaded on the next `terraform init`: network required.</warning>
+    <action command="delete" search="walk.all" path="$$terraform_plugin_cache$$"/>
+  </option>
+  <option id="pulumi_plugins">
+    <label>Pulumi plugins</label>
+    <description>Removes the provider plugins downloaded by Pulumi (plugins folder).</description>
+    <warning>Plugins are re-downloaded on the next `pulumi up` or with `pulumi plugin install`: network required.</warning>
+    <action command="delete" search="walk.all" path="%USERPROFILE%\.pulumi\plugins"/>
+  </option>
+</cleaner>

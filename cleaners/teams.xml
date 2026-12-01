@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cleaner id="teams" os="windows">
+  <label>Microsoft Teams</label>
+  <description>WebView cache and logs for Microsoft Teams (New and Classic). Does not touch accounts or settings.</description>
+  <running type="exe" os="windows" same_user="true">ms-teams.exe</running>
+  <running type="exe" os="windows" same_user="true">Teams.exe</running>
+  <option id="cache">
+    <label>Microsoft Teams cache</label>
+    <description>Deletes WebView and Chromium caches for New and Classic Teams.</description>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Packages\MSTeams_8wekyb3d8bbwe\LocalCache\Microsoft\MSTeams\EBWebView\Default\Cache\Cache_Data"/>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Packages\MSTeams_8wekyb3d8bbwe\LocalCache\Microsoft\MSTeams\EBWebView\Default\Code Cache"/>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Packages\MSTeams_8wekyb3d8bbwe\LocalCache\Microsoft\MSTeams\EBWebView\Default\GPUCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Microsoft\Teams\Cache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Microsoft\Teams\Code Cache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Microsoft\Teams\GPUCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Microsoft\Teams\blob_storage"/>
+  </option>
+  <option id="logs">
+    <label>Microsoft Teams logs</label>
+    <description>Deletes Microsoft Teams log files.</description>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Packages\MSTeams_8wekyb3d8bbwe\LocalCache\Microsoft\MSTeams\Logs"/>
+    <action command="delete" search="file" path="%AppData%\Microsoft\Teams\logs.txt"/>
+  </option>
+</cleaner>

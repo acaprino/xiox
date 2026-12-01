@@ -1,0 +1,21 @@
+[package]
+name = "xiox-app"
+version = "1.0.0"
+edition = "2024"
+license = "Apache-2.0"
+
+[dependencies]
+xiox-model = { path = "../xiox-model" }
+xiox-scanner = { path = "../xiox-scanner" }
+xiox-git = { path = "../xiox-git" }
+xiox-cleaner = { path = "../xiox-cleaner" }
+xiox-engine = { path = "../xiox-engine" }
+xiox-mukade = { path = "../xiox-mukade" }
+xiox-disktree = { path = "../xiox-disktree" }
+xiox-sessions = { path = "../xiox-sessions" }
+# The sections of pref.json (prefs.rs).
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+tempfile = "3.27.0"

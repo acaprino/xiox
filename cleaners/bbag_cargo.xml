@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Cache di Cargo. Percorsi: prima %CARGO_HOME%, poi il predefinito %USERPROFILE%\.cargo.
+     Si toccano solo registry\cache, registry\src, registry\index, git\checkouts e git\db.
+     Mai bin, config.toml, credentials.toml, .crates.toml, .crates2.json. -->
+<cleaner id="bbag_cargo" os="windows">
+  <label>Cargo cache</label>
+  <description>Archives, sources and indexes downloaded by Cargo, all rebuildable. Does not touch installed binaries, configuration or credentials.</description>
+  <running type="exe" os="windows" same_user="true">cargo.exe</running>
+  <running type="exe" os="windows" same_user="true">rustc.exe</running>
+  <var id="crate_archives">
+    <value>%CARGO_HOME%\registry\cache</value>
+    <value>%USERPROFILE%\.cargo\registry\cache</value>
+  </var>
+  <var id="crate_sources">
+    <value>%CARGO_HOME%\registry\src</value>
+    <value>%USERPROFILE%\.cargo\registry\src</value>
+  </var>
+  <var id="registry_indexes">
+    <value>%CARGO_HOME%\registry\index</value>
+    <value>%USERPROFILE%\.cargo\registry\index</value>
+  </var>
+  <var id="git_checkout_dirs">
+    <value>%CARGO_HOME%\git\checkouts</value>
+    <value>%USERPROFILE%\.cargo\git\checkouts</value>
+  </var>
+  <var id="git_db_dirs">
+    <value>%CARGO_HOME%\git\db</value>
+    <value>%USERPROFILE%\.cargo\git\db</value>
+  </var>
+  <option id="downloaded_crates">
+    <label>Cargo compressed downloads</label>
+    <description>Removes the compressed .crate archives downloaded by Cargo (registry\cache).</description>
+    <warning>Archives are re-downloaded on the next `cargo build` or `cargo fetch`: avoid if you work offline.</warning>
+    <action command="delete" search="walk.files" path="$$crate_archives$$"/>
+  </option>
+  <option id="registry_src">
+    <label>Extracted dependency sources</label>
+    <description>Removes the sources extracted from the .crate archives (registry\src). Cargo extracts them again on next use.</description>
+    <action command="delete" search="walk.all" path="$$crate_sources$$"/>
+  </option>
+  <option id="registry_index">
+    <label>Registry index</label>
+    <description>Removes the local registry index (registry\index): version and dependency metadata of the crates.</description>
+    <warning>The index is re-downloaded on the next `cargo fetch` or `cargo update`: network required.</warning>
+    <action command="delete" search="walk.all" path="$$registry_indexes$$"/>
+  </option>
+  <option id="git_checkouts">
+    <label>Git dependency checkouts</label>
+    <description>Removes the extracted copies of git dependencies (git\checkouts). Cargo recreates them from the git database on next use.</description>
+    <action command="delete" search="walk.all" path="$$git_checkout_dirs$$"/>
+  </option>
+  <option id="git_db">
+    <label>Git dependency database</label>
+    <description>Removes the clones of the git repositories used as dependencies (git\db).</description>
+    <warning>The repositories are re-downloaded on the next `cargo fetch`: network required.</warning>
+    <action command="delete" search="walk.all" path="$$git_db_dirs$$"/>
+  </option>
+</cleaner>

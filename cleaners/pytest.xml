@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Percorso da docs.pytest.org/en/stable/how-to/tmp_path.html: {temproot}/pytest-of-{user}/pytest-{num}, con temproot = cartella temporanea di sistema. -->
+<cleaner id="pytest" os="windows">
+  <label>pytest (Python)</label>
+  <description>Temporary folders of the latest pytest runs. Does not touch projects or .pytest_cache folders.</description>
+  <option id="tmp">
+    <label>pytest temporary folders</label>
+    <description>Removes the contents of the pytest-of-user folders in the temporary folder.</description>
+    <warning>You lose the files produced by tests in the latest runs (tmp_path), useful for understanding a failed test. Do not clean while pytest is running.</warning>
+    <action command="delete" search="walk.all" path="%TEMP%\pytest-of-*"/>
+  </option>
+</cleaner>

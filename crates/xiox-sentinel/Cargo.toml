@@ -1,0 +1,37 @@
+[package]
+name = "xiox-sentinel"
+version = "1.0.0"
+edition = "2024"
+license = "Apache-2.0"
+description = "Xiox in the notification area: opens the window, starts with Windows"
+publish = false
+
+[dependencies]
+xiox-app = { path = "../xiox-app" }
+xiox-core = { path = "../xiox-core" }
+xiox-disktree = { path = "../xiox-disktree" }
+xiox-git = { path = "../xiox-git" }
+xiox-model = { path = "../xiox-model" }
+xiox-observer = { path = "../xiox-observer" }
+xiox-project = { path = "../xiox-project" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+tempfile = "3.27.0"
+
+[target."cfg(windows)".dependencies]
+# Already in the build (xiox-core): no crate to download.
+winreg = "0.56"
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_JobObjects",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Threading",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }

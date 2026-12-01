@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Zig: cache globale (ZIG_GLOBAL_CACHE_DIR o %LocalAppData%\zig). -->
+<cleaner id="zig" os="windows">
+  <label>Zig cache</label>
+  <description>Zig compiler global cache: compiled objects and downloaded dependencies.</description>
+  <var id="zig_cache">
+    <value>%ZIG_GLOBAL_CACHE_DIR%</value>
+    <value>%LOCALAPPDATA%\zig</value>
+  </var>
+  <option id="global_cache">
+    <label>Zig global cache</label>
+    <description>Removes compiled objects and downloaded packages from Zig's global cache.</description>
+    <warning>Dependencies are re-downloaded on the next `zig build`: network required, and the first build will be slower.</warning>
+    <action command="delete" search="walk.all" path="$$zig_cache$$"/>
+  </option>
+</cleaner>

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cleaner id="onedrive" os="windows">
+  <label>Microsoft OneDrive</label>
+  <description>Diagnostic and setup logs for OneDrive. Does not touch synced files or account settings.</description>
+  <running type="exe" os="windows" same_user="true">OneDrive.exe</running>
+  <option id="logs">
+    <label>OneDrive logs</label>
+    <description>Deletes OneDrive sync and setup log files.</description>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Microsoft\OneDrive\logs"/>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Microsoft\OneDrive\setup\logs"/>
+  </option>
+</cleaner>

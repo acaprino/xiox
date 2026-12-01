@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Cache di Go: compilazione (GOCACHE, predefinita %LocalAppData%\go-build) e moduli
+     (GOMODCACHE, predefinita %GOPATH%\pkg\mod o %USERPROFILE%\go\pkg\mod). Non tocca go\bin né i sorgenti. -->
+<cleaner id="bbag_go" os="windows">
+  <label>Go cache</label>
+  <description>Go build cache and downloaded modules, rebuildable. Does not touch GOPATH\bin or your sources.</description>
+  <running type="exe" os="windows" same_user="true">go.exe</running>
+  <var id="build_cache">
+    <value>%GOCACHE%</value>
+    <value>%LocalAppData%\go-build</value>
+  </var>
+  <var id="module_cache">
+    <value>%GOMODCACHE%</value>
+    <value>%GOPATH%\pkg\mod</value>
+    <value>%USERPROFILE%\go\pkg\mod</value>
+  </var>
+  <option id="build">
+    <label>Go build cache</label>
+    <description>Removes the Go build cache. Wait for running builds to finish; later builds will take longer.</description>
+    <action command="delete" search="walk.files" path="$$build_cache$$"/>
+  </option>
+  <option id="modules">
+    <label>Go downloaded modules</label>
+    <description>Removes the module cache (pkg\mod): sources and archives of downloaded modules. Cache files are read-only; cleaning removes them anyway.</description>
+    <warning>Modules are re-downloaded on the next `go build` or `go mod download`: network required. Cache files are read-only.</warning>
+    <action command="delete" search="walk.all" path="$$module_cache$$"/>
+  </option>
+</cleaner>

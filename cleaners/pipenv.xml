@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Percorso da pipenv.pypa.io/en/latest/virtualenv.html: WORKON_HOME, altrimenti %USERPROFILE%\.virtualenvs. -->
+<cleaner id="pipenv" os="windows">
+  <label>Pipenv (Python)</label>
+  <description>The virtual environments created by Pipenv. Does not touch projects, Pipfiles or Pipfile.lock files.</description>
+  <var id="venvs">
+    <value>%WORKON_HOME%</value>
+    <value>%USERPROFILE%\.virtualenvs</value>
+  </var>
+  <option id="virtualenvs">
+    <label>Pipenv virtual environments</label>
+    <description>Removes all the virtual environments in Pipenv's environments folder.</description>
+    <warning>The projects that use them stop working until you run `pipenv install` again in each one. If the folder is shared with other tools that use WORKON_HOME, their environments are removed too.</warning>
+    <action command="delete" search="walk.all" path="$$venvs$$"/>
+  </option>
+</cleaner>

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cleaner id="todoist" os="windows">
+  <label>Todoist</label>
+  <description>Application cache and logs for Todoist Desktop. Does not touch login state or settings.</description>
+  <running type="exe" os="windows" same_user="true">Todoist.exe</running>
+  <option id="cache">
+    <label>Todoist cache</label>
+    <description>Deletes Chromium cache, code cache and GPU cache.</description>
+    <action command="delete" search="walk.all" path="%AppData%\Todoist\Cache\Cache_Data"/>
+    <action command="delete" search="walk.all" path="%AppData%\Todoist\Code Cache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Todoist\GPUCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Todoist\DawnCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Todoist\DawnGraphiteCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Todoist\DawnWebGPUCache"/>
+  </option>
+  <option id="logs">
+    <label>Todoist logs</label>
+    <description>Deletes Todoist Desktop log files.</description>
+    <action command="delete" search="walk.all" path="%AppData%\Todoist\logs"/>
+  </option>
+</cleaner>

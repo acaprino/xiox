@@ -1,0 +1,8 @@
+[package]
+name = "xiox-engine"
+version = "1.0.0"
+edition = "2024"
+license = "Apache-2.0"
+
+[dependencies]
+xiox-model = { path = "../xiox-model" }

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Helm: cache (HELM_CACHE_HOME o %TEMP%\helm).
+     Non supportato: la cache di kubectl %USERPROFILE%\.kube\cache. La cartella .kube è protetta per intero dal guard
+     (guard.rs, CREDENTIAL_CONTENT_DIRS) perché contiene il file config con le credenziali dei cluster: la voce non si offre. -->
+<cleaner id="kubectl" os="windows">
+  <label>Helm cache</label>
+  <description>Repository indexes and charts downloaded by Helm. Does not touch the Helm configuration or the .kube folder.</description>
+  <var id="helm_cache">
+    <value>%HELM_CACHE_HOME%</value>
+    <value>%TEMP%\helm</value>
+  </var>
+  <option id="helm_cache">
+    <label>Helm cache</label>
+    <description>Removes the repository indexes and charts downloaded to the Helm cache.</description>
+    <warning>Indexes are re-downloaded with `helm repo update`, charts on the next `helm install` or `helm pull`: network required.</warning>
+    <action command="delete" search="walk.all" path="$$helm_cache$$"/>
+  </option>
+</cleaner>

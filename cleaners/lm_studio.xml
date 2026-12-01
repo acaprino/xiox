@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cleaner id="lm_studio" os="windows">
+  <label>LM Studio</label>
+  <description>Application cache, logs and crash reports for LM Studio. Does not touch downloaded models, presets or chats.</description>
+  <running type="exe" os="windows" same_user="true">LM Studio.exe</running>
+  <option id="cache">
+    <label>LM Studio cache</label>
+    <description>Deletes Chromium cache, code cache and GPU cache used by the LM Studio window.</description>
+    <action command="delete" search="walk.all" path="%AppData%\LM Studio\Cache\Cache_Data"/>
+    <action command="delete" search="walk.all" path="%AppData%\LM Studio\Code Cache"/>
+    <action command="delete" search="walk.all" path="%AppData%\LM Studio\GPUCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\LM Studio\DawnCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\LM Studio\DawnGraphiteCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\LM Studio\DawnWebGPUCache"/>
+  </option>
+  <option id="logs">
+    <label>LM Studio logs and crash reports</label>
+    <description>Deletes LM Studio logs and Crashpad reports.</description>
+    <action command="delete" search="walk.all" path="%AppData%\LM Studio\logs"/>
+    <action command="delete" search="walk.all" path="%AppData%\LM Studio\Crashpad\reports"/>
+  </option>
+</cleaner>

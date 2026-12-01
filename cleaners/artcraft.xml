@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cleaner id="artcraft" os="windows">
+  <label>ArtCraft</label>
+  <description>WebView cache, logs, crash reports and launcher downloads for ArtCraft. Does not touch installed versions, screenshots or app data.</description>
+  <running type="exe" os="windows" same_user="true">ArtCraft.exe</running>
+  <running type="exe" os="windows" same_user="true">ArtCraft Launcher.exe</running>
+  <option id="cache">
+    <label>ArtCraft WebView cache</label>
+    <description>Deletes WebView browser cache, code cache, GPU cache and shader cache.</description>
+    <action command="delete" search="walk.all" path="%LocalAppData%\ai.artcraft.app\EBWebView\Default\Cache\Cache_Data"/>
+    <action command="delete" search="walk.all" path="%LocalAppData%\ai.artcraft.app\EBWebView\Default\Code Cache"/>
+    <action command="delete" search="walk.all" path="%LocalAppData%\ai.artcraft.app\EBWebView\Default\GPUCache"/>
+    <action command="delete" search="walk.all" path="%LocalAppData%\ai.artcraft.app\EBWebView\Default\DawnGraphiteCache"/>
+    <action command="delete" search="walk.all" path="%LocalAppData%\ai.artcraft.app\EBWebView\Default\DawnWebGPUCache"/>
+    <action command="delete" search="walk.all" path="%LocalAppData%\ai.artcraft.app\EBWebView\GrShaderCache"/>
+    <action command="delete" search="walk.all" path="%LocalAppData%\ai.artcraft.app\EBWebView\ShaderCache"/>
+  </option>
+  <option id="logs">
+    <label>ArtCraft logs and crash reports</label>
+    <description>Deletes ArtCraft and ArtCraft Launcher logs and Crashpad reports.</description>
+    <action command="delete" search="walk.all" path="%LocalAppData%\ai.artcraft.app\logs"/>
+    <action command="delete" search="walk.all" path="%LocalAppData%\ai.artcraft.app\EBWebView\Crashpad\reports"/>
+    <action command="delete" search="walk.all" path="%LocalAppData%\ArtCraft Launcher\logs"/>
+  </option>
+  <option id="downloads">
+    <label>ArtCraft Launcher update downloads</label>
+    <description>Deletes downloaded update packages stored by ArtCraft Launcher.</description>
+    <warning>Pending updates will be downloaded again by the launcher if needed.</warning>
+    <action command="delete" search="walk.all" path="%LocalAppData%\ArtCraft Launcher\downloads"/>
+  </option>
+</cleaner>

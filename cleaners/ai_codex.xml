@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- CleanerML: definizioni Windows; ogni opzione va selezionata esplicitamente. -->
+<cleaner id="ai_codex" os="windows">
+  <label>OpenAI Codex (AI)</label>
+  <description>Selective cleanup of cache, logs, history, sessions and archived sessions.</description>
+  <running type="exe" os="windows" same_user="true">codex.exe</running>
+  <option id="cache">
+    <label>Cache and temporary files</label>
+    <description>Deletes local caches and rebuildable temporary data.</description>
+    <action command="delete" search="walk.all" path="%USERPROFILE%\.codex\cache"/>
+    <action command="delete" search="walk.all" path="%USERPROFILE%\.codex\tmp"/>
+    <action command="delete" search="file" path="%USERPROFILE%\.codex\models_cache.json"/>
+  </option>
+  <option id="logs">
+    <label>Logs</label>
+    <description>Deletes local log files, keeping databases and credentials.</description>
+    <action command="delete" search="walk.all" path="%USERPROFILE%\.codex\log"/>
+  </option>
+  <option id="history">
+    <label>Prompt history</label>
+    <description>Deletes the text history of prompts and interactions.</description>
+    <warning>The prompt history will no longer be available.</warning>
+    <action command="delete" search="file" path="%USERPROFILE%\.codex\history.jsonl"/>
+  </option>
+  <option id="sessions">
+    <label>Saved sessions</label>
+    <description>Deletes the rollout files of active and saved sessions.</description>
+    <warning>Irreversible deletion of local conversations. Databases may keep indexes or metadata.</warning>
+    <action command="delete" search="walk.all" path="%USERPROFILE%\.codex\sessions"/>
+  </option>
+  <option id="archived">
+    <label>Archived sessions</label>
+    <description>Deletes the rollouts of archived sessions.</description>
+    <warning>Deletes archived conversations that you will no longer be able to restore.</warning>
+    <action command="delete" search="walk.all" path="%USERPROFILE%\.codex\archived_sessions"/>
+  </option>
+  <option id="session_index">
+    <label>Session index (advanced)</label>
+    <description>Deletes the local session index file.</description>
+    <warning>You may lose references to the history. Other SQLite databases may still contain metadata.</warning>
+    <action command="delete" search="file" path="%USERPROFILE%\.codex\session_index.jsonl"/>
+  </option>
+  <option id="log_db">
+    <label>Diagnostic databases (advanced)</label>
+    <description>Deletes only Codex's diagnostic-log SQLite family, not the user-state one.</description>
+    <warning>Make sure Codex is closed, including in the background. Do not select during a running session.</warning>
+    <action command="delete" search="glob" path="%USERPROFILE%\.codex\logs_2.sqlite*"/>
+  </option>
+</cleaner>

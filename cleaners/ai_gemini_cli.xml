@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- CleanerML: definizioni Windows; ogni opzione va selezionata esplicitamente. -->
+<cleaner id="ai_gemini_cli" os="windows">
+  <label>Gemini CLI (AI)</label>
+  <description>Local history and sessions of Gemini CLI, per project.</description>
+  <running type="exe" os="windows" same_user="true">gemini.exe</running>
+  <option id="logs">
+    <label>Project logs</label>
+    <description>Deletes the logs.json files in the projects' temporary folders.</description>
+    <warning>Logs may contain conversation content and diagnostics.</warning>
+    <action command="delete" search="glob" path="%USERPROFILE%\.gemini\tmp\*\logs.json"/>
+  </option>
+  <option id="sessions">
+    <label>Saved conversations</label>
+    <description>Deletes the JSON and JSONL files saved in each project's chats folder.</description>
+    <warning>Deleted sessions cannot be resumed. Use gemini --list-sessions and --delete-session for selective deletion.</warning>
+    <action command="delete" search="glob" path="%USERPROFILE%\.gemini\tmp\*\chats\*.json"/>
+    <action command="delete" search="glob" path="%USERPROFILE%\.gemini\tmp\*\chats\*.jsonl"/>
+  </option>
+  <option id="shell_history">
+    <label>Shell command history</label>
+    <description>Deletes the shell command archives of each project.</description>
+    <action command="delete" search="glob" path="%USERPROFILE%\.gemini\tmp\*\shell_history"/>
+  </option>
+  <option id="checkpoints">
+    <label>Checkpoints and snapshots (advanced)</label>
+    <description>Deletes the checkpoint Git snapshots managed by Gemini CLI.</description>
+    <warning>You will lose the ability to restore changes through Gemini CLI checkpoints.</warning>
+    <action command="delete" search="walk.all" path="%USERPROFILE%\.gemini\history"/>
+  </option>
+</cleaner>

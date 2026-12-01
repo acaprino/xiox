@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Percorsi da kotlinlang.org/docs/native-improving-compilation-time.html ($USER_HOME/.konan, %USERPROFILE% su Windows) e da kotlin-native/HACKING.md (JetBrains/kotlin): KONAN_DATA_DIR. -->
+<cleaner id="kotlin_native" os="windows">
+  <label>Kotlin/Native</label>
+  <description>Components and dependencies downloaded by Kotlin/Native into the .konan folder. Does not touch projects.</description>
+  <var id="data">
+    <value>%KONAN_DATA_DIR%</value>
+    <value>%USERPROFILE%\.konan</value>
+  </var>
+  <option id="data">
+    <label>Kotlin/Native data</label>
+    <description>Removes the downloaded Kotlin/Native compiler, its dependencies (such as LLVM) and the compile caches.</description>
+    <warning>Re-downloaded on the next native build: a long operation that needs the network. Close Gradle and IDEs before cleaning.</warning>
+    <action command="delete" search="walk.all" path="$$data$$"/>
+  </option>
+</cleaner>

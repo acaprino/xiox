@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Cabal: solo la cartella packages. Nella stessa cartella %LocalAppData%\cabal vive lo store
+     delle librerie compilate, che non si tocca. -->
+<cleaner id="cabal" os="windows">
+  <label>Cabal cache</label>
+  <description>Haskell packages downloaded by Cabal. Does not touch the compiled-library store or the configuration.</description>
+  <option id="packages">
+    <label>Packages downloaded by Cabal</label>
+    <description>Removes the package archives and repository indexes downloaded by Cabal.</description>
+    <action command="delete" search="walk.all" path="%APPDATA%\cabal\packages"/>
+    <action command="delete" search="walk.all" path="%LOCALAPPDATA%\cabal\packages"/>
+  </option>
+</cleaner>

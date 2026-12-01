@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Percorso da pptr.dev (guida alla configurazione): ~/.cache/puppeteer, sostituibile con PUPPETEER_CACHE_DIR (pptr.dev/troubleshooting). -->
+<cleaner id="puppeteer" os="windows">
+  <label>Puppeteer</label>
+  <description>Browsers downloaded by Puppeteer. Does not touch projects or scripts.</description>
+  <var id="cache">
+    <value>%PUPPETEER_CACHE_DIR%</value>
+    <value>%UserProfile%\.cache\puppeteer</value>
+  </var>
+  <option id="browsers">
+    <label>Puppeteer browsers</label>
+    <description>Removes the browsers downloaded by Puppeteer.</description>
+    <warning>To get them back, run `npm install` again.</warning>
+    <action command="delete" search="walk.all" path="$$cache$$"/>
+  </option>
+</cleaner>

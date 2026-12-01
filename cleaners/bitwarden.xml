@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cleaner id="bitwarden" os="windows">
+  <label>Bitwarden</label>
+  <description>Application cache and logs for Bitwarden Desktop. Does not touch encrypted vault data or settings.</description>
+  <running type="exe" os="windows" same_user="true">Bitwarden.exe</running>
+  <option id="cache">
+    <label>Bitwarden cache</label>
+    <description>Deletes Chromium cache, code cache and GPU cache.</description>
+    <action command="delete" search="walk.all" path="%AppData%\Bitwarden\Cache\Cache_Data"/>
+    <action command="delete" search="walk.all" path="%AppData%\Bitwarden\Code Cache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Bitwarden\GPUCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Bitwarden\DawnCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Bitwarden\DawnGraphiteCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Bitwarden\DawnWebGPUCache"/>
+  </option>
+  <option id="logs">
+    <label>Bitwarden logs</label>
+    <description>Deletes Bitwarden Desktop log files.</description>
+    <action command="delete" search="walk.all" path="%AppData%\Bitwarden\logs"/>
+  </option>
+</cleaner>

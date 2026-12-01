@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cleaner id="arc_browser" os="windows">
+  <label>Arc Browser</label>
+  <description>Web cache, code cache and GPU cache for Arc on Windows. Does not touch spaces, bookmarks, cookies or passwords.</description>
+  <running type="exe" os="windows" same_user="true">Arc.exe</running>
+  <option id="cache">
+    <label>Arc Browser cache</label>
+    <description>Deletes Chromium cache, code cache and GPU cache across Arc profiles.</description>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Packages\TheBrowserCompany.Arc_*\LocalCache\Local\Arc\User Data\*\Cache\Cache_Data"/>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Packages\TheBrowserCompany.Arc_*\LocalCache\Local\Arc\User Data\*\Code Cache"/>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Packages\TheBrowserCompany.Arc_*\LocalCache\Local\Arc\User Data\*\GPUCache"/>
+  </option>
+</cleaner>

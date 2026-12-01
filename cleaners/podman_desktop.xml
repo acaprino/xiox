@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cleaner id="podman_desktop" os="windows">
+  <label>Podman Desktop</label>
+  <description>UI cache and logs for Podman Desktop. Does not touch containers, images, machines or settings.</description>
+  <running type="exe" os="windows" same_user="true">Podman Desktop.exe</running>
+  <option id="cache">
+    <label>Podman Desktop cache</label>
+    <description>Deletes Chromium cache, code cache and GPU cache.</description>
+    <action command="delete" search="walk.all" path="%AppData%\Podman Desktop\Cache\Cache_Data"/>
+    <action command="delete" search="walk.all" path="%AppData%\Podman Desktop\Code Cache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Podman Desktop\GPUCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Podman Desktop\DawnCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Podman Desktop\DawnGraphiteCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Podman Desktop\DawnWebGPUCache"/>
+  </option>
+  <option id="logs">
+    <label>Podman Desktop logs</label>
+    <description>Deletes Podman Desktop log files.</description>
+    <action command="delete" search="walk.all" path="%AppData%\Podman Desktop\logs"/>
+  </option>
+</cleaner>

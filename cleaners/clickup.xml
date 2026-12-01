@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cleaner id="clickup" os="windows">
+  <label>ClickUp</label>
+  <description>Application cache and logs for ClickUp Desktop. Does not touch login state or settings.</description>
+  <running type="exe" os="windows" same_user="true">ClickUp.exe</running>
+  <option id="cache">
+    <label>ClickUp cache</label>
+    <description>Deletes Chromium cache, code cache and GPU cache.</description>
+    <action command="delete" search="walk.all" path="%AppData%\ClickUp\Cache\Cache_Data"/>
+    <action command="delete" search="walk.all" path="%AppData%\ClickUp\Code Cache"/>
+    <action command="delete" search="walk.all" path="%AppData%\ClickUp\GPUCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\ClickUp\DawnCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\ClickUp\DawnGraphiteCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\ClickUp\DawnWebGPUCache"/>
+  </option>
+  <option id="logs">
+    <label>ClickUp logs</label>
+    <description>Deletes ClickUp Desktop log files.</description>
+    <action command="delete" search="walk.all" path="%AppData%\ClickUp\logs"/>
+  </option>
+</cleaner>

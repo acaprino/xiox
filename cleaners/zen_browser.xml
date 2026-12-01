@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cleaner id="zen_browser" os="windows">
+  <label>Zen Browser</label>
+  <description>Web cache, startup cache and jump list cache for Zen Browser. Does not touch profiles, bookmarks, cookies or passwords.</description>
+  <running type="exe" os="windows" same_user="true">zen.exe</running>
+  <option id="cache">
+    <label>Zen Browser cache</label>
+    <description>Deletes web cache, startup cache and Windows jump list icons across Zen profiles.</description>
+    <action command="delete" search="walk.all" path="%LocalAppData%\zen\Profiles\*\cache2"/>
+    <action command="delete" search="walk.all" path="%LocalAppData%\zen\Profiles\*\startupCache"/>
+    <action command="delete" search="walk.all" path="%LocalAppData%\zen\Profiles\*\jumpListCache"/>
+  </option>
+</cleaner>

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cleaner id="steam" os="windows">
+  <label>Steam</label>
+  <description>Web browser cache, HTTP cache, logs and crash dumps for Steam. Does not touch installed games, saves or login state.</description>
+  <running type="exe" os="windows" same_user="true">steam.exe</running>
+  <option id="web_cache">
+    <label>Steam browser and HTTP cache</label>
+    <description>Deletes Steam's embedded Chromium cache and appcache HTTP files.</description>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Steam\htmlcache\Cache\Cache_Data"/>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Steam\htmlcache\Code Cache"/>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Steam\htmlcache\GPUCache"/>
+    <action command="delete" search="walk.all" path="%ProgramFiles%\Steam\appcache\httpcache"/>
+  </option>
+  <option id="logs">
+    <label>Steam logs and crash dumps</label>
+    <description>Deletes Steam log files and minidumps.</description>
+    <action command="delete" search="walk.all" path="%ProgramFiles%\Steam\logs"/>
+    <action command="delete" search="walk.all" path="%ProgramFiles%\Steam\dumps"/>
+  </option>
+</cleaner>

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Percorsi di Windows da pnpm.io (impostazioni storeDir e cacheDir). Nessun file di configurazione o di credenziali (auth.ini). -->
+<cleaner id="pnpm" os="windows">
+  <label>pnpm</label>
+  <description>pnpm package store and metadata cache. Does not touch projects, node_modules, configuration or credentials.</description>
+  <option id="store">
+    <label>pnpm package store</label>
+    <description>Removes the global store where pnpm keeps downloaded packages.</description>
+    <warning>Re-downloaded on the next `pnpm install`; existing node_modules stay valid (they are hard links).</warning>
+    <action command="delete" search="walk.all" path="%LocalAppData%\pnpm\store"/>
+  </option>
+  <option id="cache">
+    <label>pnpm metadata cache</label>
+    <description>Removes the package metadata cache, the dlx cache and some install checks.</description>
+    <action command="delete" search="walk.all" path="%LocalAppData%\pnpm-cache"/>
+  </option>
+</cleaner>

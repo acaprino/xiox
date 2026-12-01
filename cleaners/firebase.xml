@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Percorso dal sorgente di firebase-tools (src/emulator/downloadableEmulators.ts): ~/.cache/firebase/emulators. -->
+<cleaner id="firebase" os="windows">
+  <label>Firebase</label>
+  <description>Firebase emulators downloaded by the CLI. Does not touch projects, logins or exported data.</description>
+  <option id="emulators">
+    <label>Firebase emulators</label>
+    <description>Removes the downloaded emulator files. Data exports stay where the user saved them.</description>
+    <warning>Re-downloaded the next time the emulators run (`firebase emulators:start`).</warning>
+    <action command="delete" search="walk.all" path="%UserProfile%\.cache\firebase\emulators"/>
+  </option>
+</cleaner>

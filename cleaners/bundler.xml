@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Bundler: cache utente %USERPROFILE%\.bundle\cache (default di user_cache). Il file .bundle\config non si tocca. -->
+<cleaner id="bundler" os="windows">
+  <label>Bundler cache</label>
+  <description>Bundler's global cache for Ruby. Does not touch the configuration in .bundle\config.</description>
+  <option id="cache">
+    <label>Bundler cache</label>
+    <description>Removes the gem index and the git repositories downloaded by Bundler in the user cache.</description>
+    <action command="delete" search="walk.all" path="%USERPROFILE%\.bundle\cache"/>
+  </option>
+</cleaner>

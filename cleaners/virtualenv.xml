@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Percorso da src/virtualenv/app_data (pypa/virtualenv): user_data_dir o user_cache_dir con appname virtualenv e appauthor pypa, cioè %LOCALAPPDATA%\pypa\virtualenv (le versioni recenti usano la sottocartella Cache). -->
+<cleaner id="virtualenv" os="windows">
+  <label>virtualenv (Python)</label>
+  <description>virtualenv application data: seed wheels and install images reused to create environments. Does not touch environments already created.</description>
+  <option id="app_data">
+    <label>virtualenv cache</label>
+    <description>Removes the cached wheels and install images.</description>
+    <warning>Recreated the next time a virtual environment is created. Environments created with `--symlink-app-data` link their packages to this folder and stop working.</warning>
+    <action command="delete" search="walk.all" path="%LocalAppData%\pypa\virtualenv"/>
+  </option>
+</cleaner>

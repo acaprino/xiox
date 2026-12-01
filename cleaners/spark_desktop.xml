@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cleaner id="spark_desktop" os="windows">
+  <label>Spark Desktop</label>
+  <description>UI cache, temporary files, logs and rebuildable email caches for Spark Desktop. Does not touch accounts, settings, drafts or saved attachments.</description>
+  <running type="exe" os="windows" same_user="true">Spark Desktop.exe</running>
+  <option id="cache">
+    <label>Spark Desktop cache and temp files</label>
+    <description>Deletes Chromium UI cache, shader cache, avatar cache, message cache and temporary composer files.</description>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Spark Desktop\Cache\Cache_Data"/>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Spark Desktop\Code Cache"/>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Spark Desktop\GPUCache"/>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Spark Desktop\DawnGraphiteCache"/>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Spark Desktop\DawnWebGPUCache"/>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Spark Desktop\GrShaderCache"/>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Spark Desktop\ShaderCache"/>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Spark Desktop\core-tmp"/>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Spark Desktop\core-data\avatarsCache"/>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Spark Desktop\core-data\cache\messagesData"/>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Spark Desktop\core-data\Composer\Temp"/>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Spark Desktop\core-data\sentry"/>
+  </option>
+  <option id="databases">
+    <label>Spark email cache and search index</label>
+    <description>Deletes the local SQLite email cache (cache.sqlite) and full-text search index (search_fts5.sqlite).</description>
+    <warning>Spark Desktop will re-sync cached messages and rebuild the search index on next launch.</warning>
+    <action command="delete" search="glob" path="%LocalAppData%\Spark Desktop\core-data\databases\cache.sqlite*"/>
+    <action command="delete" search="glob" path="%LocalAppData%\Spark Desktop\core-data\databases\search_fts5.sqlite*"/>
+  </option>
+  <option id="logs">
+    <label>Spark Desktop logs</label>
+    <description>Deletes Spark Desktop diagnostic support logs.</description>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Spark Desktop\logs"/>
+  </option>
+</cleaner>

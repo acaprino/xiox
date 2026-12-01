@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cleaner id="canva" os="windows">
+  <label>Canva</label>
+  <description>Application cache and logs for Canva Desktop. Does not touch designs, uploads or login state.</description>
+  <running type="exe" os="windows" same_user="true">Canva.exe</running>
+  <option id="cache">
+    <label>Canva cache</label>
+    <description>Deletes Chromium cache, code cache and GPU cache.</description>
+    <action command="delete" search="walk.all" path="%AppData%\Canva\Cache\Cache_Data"/>
+    <action command="delete" search="walk.all" path="%AppData%\Canva\Code Cache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Canva\GPUCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Canva\DawnCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Canva\DawnGraphiteCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\Canva\DawnWebGPUCache"/>
+  </option>
+  <option id="logs">
+    <label>Canva logs</label>
+    <description>Deletes Canva Desktop log files.</description>
+    <action command="delete" search="walk.all" path="%AppData%\Canva\logs"/>
+  </option>
+</cleaner>

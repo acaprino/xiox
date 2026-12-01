@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cleaner id="gcloud" os="windows">
+  <label>Google Cloud CLI</label>
+  <description>Logs and temporary cache for gcloud. Does not touch credentials, configurations or installed components.</description>
+  <running type="exe" os="windows" same_user="true">gcloud.exe</running>
+  <option id="logs">
+    <label>gcloud logs</label>
+    <description>Deletes Google Cloud CLI command logs.</description>
+    <action command="delete" search="walk.all" path="%AppData%\gcloud\logs"/>
+  </option>
+  <option id="cache">
+    <label>gcloud cache</label>
+    <description>Deletes cached metadata in the gcloud config folder.</description>
+    <action command="delete" search="walk.all" path="%AppData%\gcloud\cache"/>
+  </option>
+</cleaner>

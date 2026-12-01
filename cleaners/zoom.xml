@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cleaner id="zoom" os="windows">
+  <label>Zoom</label>
+  <description>Logs and embedded browser cache for Zoom. Does not touch recordings, settings or login state.</description>
+  <running type="exe" os="windows" same_user="true">Zoom.exe</running>
+  <option id="cache">
+    <label>Zoom browser cache</label>
+    <description>Deletes CEF cache files created by Zoom.</description>
+    <action command="delete" search="walk.all" path="%AppData%\Zoom\data\CefCache"/>
+  </option>
+  <option id="logs">
+    <label>Zoom logs</label>
+    <description>Deletes Zoom diagnostic log files.</description>
+    <action command="delete" search="walk.all" path="%AppData%\Zoom\logs"/>
+  </option>
+</cleaner>

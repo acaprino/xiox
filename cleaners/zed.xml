@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cleaner id="zed" os="windows">
+  <label>Zed</label>
+  <description>Logs, crash reports and temporary extension work files for Zed. Does not touch settings, themes or projects.</description>
+  <running type="exe" os="windows" same_user="true">Zed.exe</running>
+  <option id="logs">
+    <label>Zed logs and crash reports</label>
+    <description>Deletes Zed log files and crash dumps.</description>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Zed\logs"/>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Zed\crashes"/>
+  </option>
+  <option id="extensions_work">
+    <label>Extension build work files</label>
+    <description>Deletes temporary work folders created while building or updating Zed extensions.</description>
+    <warning>Extensions rebuild their work files on next update.</warning>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Zed\extensions\work"/>
+  </option>
+</cleaner>

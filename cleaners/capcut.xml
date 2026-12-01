@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cleaner id="capcut" os="windows">
+  <label>CapCut</label>
+  <description>Render cache and logs for CapCut Desktop. Does not touch projects, drafts or exported videos.</description>
+  <running type="exe" os="windows" same_user="true">CapCut.exe</running>
+  <option id="cache">
+    <label>CapCut media and render cache</label>
+    <description>Deletes cached preview renders, proxies and temporary media data.</description>
+    <warning>Preview renders and proxies will be regenerated when projects reopen.</warning>
+    <action command="delete" search="walk.all" path="%LocalAppData%\CapCut\User Data\Cache"/>
+  </option>
+  <option id="logs">
+    <label>CapCut logs</label>
+    <description>Deletes CapCut diagnostic log files.</description>
+    <action command="delete" search="walk.all" path="%LocalAppData%\CapCut\User Data\Log"/>
+  </option>
+</cleaner>

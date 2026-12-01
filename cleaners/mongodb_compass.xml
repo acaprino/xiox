@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cleaner id="mongodb_compass" os="windows">
+  <label>MongoDB Compass</label>
+  <description>Application cache and logs for MongoDB Compass. Does not touch saved connections or queries.</description>
+  <running type="exe" os="windows" same_user="true">MongoDBCompass.exe</running>
+  <option id="cache">
+    <label>MongoDB Compass cache</label>
+    <description>Deletes Chromium cache, code cache and GPU cache.</description>
+    <action command="delete" search="walk.all" path="%AppData%\MongoDB Compass\Cache\Cache_Data"/>
+    <action command="delete" search="walk.all" path="%AppData%\MongoDB Compass\Code Cache"/>
+    <action command="delete" search="walk.all" path="%AppData%\MongoDB Compass\GPUCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\MongoDB Compass\DawnCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\MongoDB Compass\DawnGraphiteCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\MongoDB Compass\DawnWebGPUCache"/>
+  </option>
+  <option id="logs">
+    <label>MongoDB Compass logs</label>
+    <description>Deletes MongoDB Compass log files.</description>
+    <action command="delete" search="walk.all" path="%AppData%\MongoDB Compass\logs"/>
+  </option>
+</cleaner>

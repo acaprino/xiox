@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cleaner id="roblox" os="windows">
+  <label>Roblox</label>
+  <description>Temporary cache, download cache and logs for Roblox. Does not touch installed client versions or settings.</description>
+  <running type="exe" os="windows" same_user="true">RobloxPlayerBeta.exe</running>
+  <running type="exe" os="windows" same_user="true">RobloxStudioBeta.exe</running>
+  <option id="cache">
+    <label>Roblox temp and download cache</label>
+    <description>Deletes cached game assets in TEMP and Downloads.</description>
+    <action command="delete" search="walk.all" path="%TEMP%\Roblox"/>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Roblox\Downloads"/>
+  </option>
+  <option id="logs">
+    <label>Roblox logs</label>
+    <description>Deletes Roblox Player and Studio log files.</description>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Roblox\logs"/>
+  </option>
+</cleaner>
