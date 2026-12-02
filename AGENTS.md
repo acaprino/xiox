@@ -113,6 +113,10 @@
 - A release is the pull request develop → main, merged only when the Verify run on develop's tip is green: the release workflow builds and publishes, it does not run the tests again.
 - Mai cambiare la versione o creare tag di release a mano: lo fa il workflow (`.github/release.json` elenca i
   file della versione, `.github/scripts/release.mjs` li scrive).
+- Una release di Sigrid o di Imago arriva in `develop` con `.github/workflows/suite.yml` (lo stesso file in Imago, Mukade,
+  Xiox, Muro, Daodan e Chrysalis, con `.github/scripts/suite.mjs`): ogni giorno, o con `gh workflow run suite.yml`, riscrive
+  le voci dei loro tarball nei lockfile e il commit di `imago-shell`, le porta in `develop` con un commit e avvia i controlli
+  che `.github/suite.json` nomina. Un lockfile non si aggiorna mai con un'installazione sul computer del proprietario.
 
 ## Where the no-build rules apply (the owner, 2026-11-25)
 
