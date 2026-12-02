@@ -1,6 +1,7 @@
 // The window of Xiox: Imago's `AppWindow` with Xiox's views, and in its regions what each view says. The controller (src/controller.ts)
 // holds what the page remembers and asks Rust; this file puts it in the shell's regions and tells the window what the shell cannot know:
 // the section in its title and the job on its taskbar button.
+import { focusCurrent } from '@acaprino/sigrid';
 import { useEffect, useMemo, useRef } from 'react';
 import { AppWindow, useNotify, useWindow, type AppView } from '@acaprino/imago';
 import { Empty, Note } from '@acaprino/sigrid/components';
@@ -48,7 +49,7 @@ function Window() {
   // list takes it, so that the keys work without a click.
   useEffect(() => {
     const back = (): void => {
-      if (document.activeElement === null || document.activeElement === document.body) document.querySelector<HTMLElement>('[data-slot="table-row"][tabindex="0"]')?.focus();
+      if (document.activeElement === null || document.activeElement === document.body) focusCurrent();
     };
     window.addEventListener('focus', back);
     return () => window.removeEventListener('focus', back);

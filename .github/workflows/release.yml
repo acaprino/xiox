@@ -28,6 +28,8 @@ on:
 
 permissions:
   contents: write
+  # The labels of the merged pull request choose the step of the version.
+  pull-requests: read
 
 concurrency:
   group: release
@@ -73,16 +75,23 @@ jobs:
         with:
           python-version: '3.13'
 
-      - name: Version
+      # The step comes from the merged pull request's label: release:major, release:minor, otherwise a patch (a run by hand
+      # is a patch). The next version is written in every version file before the build, so what is built carries it.
+      - name: Next version
         id: version
         run: |
-          $version = node .github/scripts/release.mjs current
+          $level = 'patch'
+          if ($env:GITHUB_EVENT_NAME -eq 'push') {
+            $labels = gh api "repos/$env:GITHUB_REPOSITORY/commits/$env:GITHUB_SHA/pulls" --jq '[.[] | select(.merged_at != null and .base.ref == "main") | .labels[].name] | join(",")'
+            if ($labels -match 'release:major') { $level = 'major' } elseif ($labels -match 'release:minor') { $level = 'minor' }
+          }
+          $version = node .github/scripts/release.mjs bump $level
           if ($LASTEXITCODE) { exit 1 }
           $tag = (node .github/scripts/release.mjs config tagPrefix) + $version
           "version=$version" >> $env:GITHUB_OUTPUT
           "tag=$tag" >> $env:GITHUB_OUTPUT
           "app=$(node .github/scripts/release.mjs config app)" >> $env:GITHUB_OUTPUT
-          Write-Host "$version ($tag)"
+          Write-Host "${level}: $version ($tag)"
 
       - name: Inno Setup
         # build-release.bat makes the installer with it (.github/scripts/installer.iss); most Windows images have it.
@@ -154,8 +163,8 @@ jobs:
           $assets | ForEach-Object { Write-Host $_ }
           ($assets -join "`n") | Set-Content -Path "$env:RUNNER_TEMP/assets.txt"
 
-      # The version does not change from one release to the next, so this build replaces the release and the tag of the
-      # same version.
+      # A version is published once: its tag and its release are never replaced. The version commit and the tag go on main
+      # together, the release is made from the tag, and main is merged back into develop, so develop carries the version.
       - name: Tag and publish
         if: env.PUBLISH == 'true'
         run: |
@@ -163,14 +172,20 @@ jobs:
           $repo = '${{ github.repository }}'
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          gh release view $tag --repo $repo *> $null
-          if ($LASTEXITCODE -eq 0) {
-            gh release delete $tag --repo $repo --yes
-            if ($LASTEXITCODE) { exit 1 }
-          }
-          git tag -f -a $tag -m "${{ steps.version.outputs.app }} ${{ steps.version.outputs.version }}"
-          git push --force origin "refs/tags/$tag"
-          if ($LASTEXITCODE) { exit 1 }
+          git ls-remote --exit-code --tags origin "refs/tags/$tag" *> $null
+          if ($LASTEXITCODE -eq 0) { Write-Error "$tag is already published: a version is never published twice"; exit 1 }
           $assets = @(Get-Content "$env:RUNNER_TEMP/assets.txt")
-          gh release create $tag --repo $repo --verify-tag --title "${{ steps.version.outputs.app }} ${{ steps.version.outputs.version }}" --generate-notes @assets
+          git add -- @(node .github/scripts/release.mjs paths)
+          git commit -q -m "release $tag"
+          if ($LASTEXITCODE) { exit 1 }
+          git tag -a $tag -m "${{ steps.version.outputs.app }} ${{ steps.version.outputs.version }}"
+          git push --atomic origin "HEAD:refs/heads/main" "refs/tags/$tag"
+          if ($LASTEXITCODE) { exit 1 }
+          gh release create $tag @assets --repo $repo --verify-tag --title "${{ steps.version.outputs.app }} ${{ steps.version.outputs.version }}" --generate-notes
+          if ($LASTEXITCODE) { exit 1 }
+          git fetch -q origin develop
+          git switch -q --detach FETCH_HEAD
+          git merge -q --no-edit $tag
+          if ($LASTEXITCODE) { exit 1 }
+          git push origin HEAD:refs/heads/develop
           if ($LASTEXITCODE) { exit 1 }
