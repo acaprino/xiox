@@ -248,7 +248,7 @@ pub fn analyze(creds: &dyn Credentials, ftp: &dyn FtpAccounts, account: &Account
     }
     let lines = found_creds
         .iter()
-        .map(|(t, u)| if u.is_empty() { format!("Rete: {t}") } else { format!("Network: {t} (user {u})") })
+        .map(|(t, u)| if u.is_empty() { format!("Network: {t}") } else { format!("Network: {t} (user {u})") })
         .chain(servers.iter().map(|s| {
             let mut users = s.users.iter().take(MAX_SHOWN_USERS).cloned().collect::<Vec<_>>().join(", ");
             if s.users.len() > MAX_SHOWN_USERS {

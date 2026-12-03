@@ -302,7 +302,7 @@ impl RegistryState {
                 ColumnView { title: "Issue".into(), kind: ColumnKind::Name },
                 ColumnView { title: "Registry key".into(), kind: ColumnKind::Cell },
             ],
-            bulk: !self.issues.is_empty() && !busy,
+            bulk: !self.issues.is_empty() && !busy && !self.confirm,
             empty: self.empty_view(rows.is_empty()),
             rows,
             notices: self.notices_view(),
@@ -317,7 +317,7 @@ impl RegistryState {
                 },
                 ActionView {
                     id: "fix".into(),
-                    label: format!("Fix selected ({})…", fmt_count(selected as u64)),
+                    label: if selected == 0 { "Fix".into() } else { format!("Fix {}", plural(selected, "issue", "issues")) },
                     key: Some("Enter".into()),
                     enabled: !busy && !self.confirm && selected > 0,
                     primary: true,
@@ -357,15 +357,15 @@ impl RegistryState {
 
     fn subtitle(&self) -> String {
         if !self.scanned {
-            "No scan yet".into()
+            String::new()
         } else {
             issue_count(self.issues.len())
         }
     }
 
     fn options_view(&self) -> Vec<OptionView> {
-        let enabled = !self.busy();
-        let mut v: Vec<OptionView> = registry::CATEGORIES
+        let enabled = !self.busy() && !self.confirm;
+        registry::CATEGORIES
             .iter()
             .enumerate()
             .map(|(i, c)| OptionView::Toggle {
@@ -375,13 +375,7 @@ impl RegistryState {
                 enabled,
                 hint: None,
             })
-            .collect();
-        v.push(OptionView::Text {
-            text: "Before fixing you can save a backup: double-click the .reg file to go back.".into(),
-            tone: Tone::Info,
-            hint: None,
-        });
-        v
+            .collect()
     }
 
     /// The issues found, under a sub-heading per kind of issue (in the order of `registry::CATEGORIES`, with how many
@@ -762,7 +756,8 @@ mod tests {
         let e = v.empty.as_ref().unwrap();
         assert_eq!(e.title, "Registry cleanup");
         assert_eq!(e.text, "Press “Find issues” to find entries that point to files or programs that no longer exist.");
-        assert_eq!(v.options.len(), registry::CATEGORIES.len() + 1);
+        assert_eq!(v.subtitle, "");
+        assert_eq!(v.options.len(), registry::CATEGORIES.len());
         for (i, c) in registry::CATEGORIES.iter().enumerate() {
             match &v.options[i] {
                 OptionView::Toggle { id, label, on, enabled, .. } => {
@@ -771,17 +766,13 @@ mod tests {
                 other => panic!("{other:?}"),
             }
         }
-        match v.options.last().unwrap() {
-            OptionView::Text { text, .. } => assert_eq!(text, "Before fixing you can save a backup: double-click the .reg file to go back."),
-            other => panic!("{other:?}"),
-        }
         assert_eq!(
             v.columns.iter().map(|c| (c.title.as_str(), c.kind)).collect::<Vec<_>>(),
             vec![("Issue", ColumnKind::Name), ("Registry key", ColumnKind::Cell)]
         );
         assert_eq!(action(&v, "scan").label, "Find issues");
         assert_eq!(action(&v, "scan").key.as_deref(), Some("a"));
-        assert_eq!(action(&v, "fix").label, "Fix selected (0)…");
+        assert_eq!(action(&v, "fix").label, "Fix");
         assert!(!action(&v, "fix").enabled && action(&v, "fix").primary);
         assert!(v.dialog.is_none() && v.notices.is_empty());
 
@@ -802,12 +793,14 @@ mod tests {
         assert_eq!(r.cells, vec!["HKLM\\SOFTWARE\\Acme\\SharedDLLs".to_string()]);
         assert_eq!(r.check, Check::On);
         assert_eq!(row(&v, "i:2").check, Check::Off);
-        assert_eq!(action(&v, "fix").label, "Fix selected (2)…");
+        assert_eq!(action(&v, "fix").label, "Fix 2 issues");
         assert!(action(&v, "fix").enabled);
 
         // The backup question.
         st.open_fix().unwrap();
         let v = st.view();
+        assert!(v.options.iter().all(|o| !matches!(o, OptionView::Toggle { enabled: true, .. })), "options freeze while backup dialog is open");
+        assert!(!v.bulk, "bulk freezes while backup dialog is open");
         let d = v.dialog.as_ref().unwrap();
         assert_eq!(d.id, "backup");
         assert_eq!(d.title, "Save a registry backup?");

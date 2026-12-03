@@ -243,6 +243,7 @@ pub const TOOL_VARS: &[&str] = &[
     "hf_hub_cache",
     "konan_data_dir",
     "minikube_home",
+    "mise_cache_dir",
     "npm_config_cache",
     "nuget_http_cache_path",
     "nuget_packages",

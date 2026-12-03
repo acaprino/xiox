@@ -649,17 +649,19 @@ fn the_project_checkbox_has_three_states() {
     let mut sel = preselect_artifacts(std::slice::from_ref(&r));
     assert_eq!(sel, ids(&["web"]), "solo target è preselezionato");
     assert_eq!(tri_state(&r, &sel), Tri::Some);
-    // «alcune» → tutte
+    // «alcune» → tutte le non-Caution (dist resta spento finché non lo si spunta uno a uno)
     toggle_project(&r, &mut sel);
     assert_eq!(tri_state(&r, &sel), Tri::All);
-    assert_eq!(sel.len(), 3);
-    // «tutte» → nessuna
+    assert_eq!(sel.len(), 2);
+    // «tutte» → nessuna (svuota anche eventuali Caution spuntate a mano)
+    set_artifact(&mut sel, &r.artifacts[2], true);
     toggle_project(&r, &mut sel);
     assert_eq!(tri_state(&r, &sel), Tri::None);
     assert!(sel.is_empty());
-    // «nessuna» → tutte
+    // «nessuna» → tutte le non-Caution
     toggle_project(&r, &mut sel);
     assert_eq!(tri_state(&r, &sel), Tri::All);
+    assert_eq!(sel.len(), 2);
 
     // Un progetto in uso non cambia e non conta, ma le sue cartelle restano elencate.
     let mut busy = levels_project();
@@ -680,7 +682,11 @@ fn the_total_follows_each_folder() {
     assert_eq!(artifact_stats(&rs, &sel), (2, 3, 150));
     set_artifact(&mut sel, &rs[0].artifacts[0], false);
     assert_eq!(artifact_stats(&rs, &sel), (1, 3, 50));
+    // «All» spunta solo le cartelle non-Caution (target + node_modules = 150).
     select_all_artifacts(&rs, &mut sel, true);
+    assert_eq!(artifact_stats(&rs, &sel), (2, 3, 150));
+    // «None» svuota tutto, incluse eventuali Caution spuntate a mano.
+    set_artifact(&mut sel, &rs[0].artifacts[2], true);
     assert_eq!(artifact_stats(&rs, &sel), (3, 3, 170));
     select_all_artifacts(&rs, &mut sel, false);
     assert_eq!(artifact_stats(&rs, &sel), (0, 3, 0));

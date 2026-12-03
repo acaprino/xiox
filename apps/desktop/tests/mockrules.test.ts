@@ -21,12 +21,13 @@ const everyView = (views: Fixture['views']): SectionView[] => Object.values(view
 const enableAll = (views: Fixture['views']): void => {
   for (const v of everyView(views)) { v.rows.forEach((r) => { r.enabled = true; }); v.actions.forEach((a) => { a.enabled = true; }); }
 };
-const HOME: Record<SectionId, string> = { cleanup: 'analyzed', registry: 'analyzed', developers: 'projects' };
+const HOME: Record<SectionId, string> = { cleanup: 'analyzed', registry: 'analyzed', developers: 'projects', storage: 'highlights' };
 
 const FROZEN: [SectionId, string][] = [
   ['cleanup', 'analyzing'], ['cleanup', 'confirm'], ['cleanup', 'cleaning'], ['cleanup', 'report'], ['cleanup', 'cancelled'],
   ['registry', 'scanning'], ['registry', 'backup'], ['registry', 'fixing'],
   ['developers', 'analyzing'], ['developers', 'confirm'], ['developers', 'shortfall'], ['developers', 'cleaning'], ['developers', 'report'], ['developers', 'cancelled'],
+  ['storage', 'analyzing'],
 ];
 
 test('a state with a job offers nothing but Cancel, and a report that dropped its analysis lists no row', () => {
@@ -61,7 +62,7 @@ test('toggle, select and analyze are refused while a job runs, a dialog is open 
       assert.equal(model.stateOf(section), name, `select moved ${section}:${name}`);
     }
     if (before.report !== null) continue; // a report accepts Analyze: see the test below
-    const start = { cleanup: 'analyze', registry: 'scan', developers: 'analyze' }[section] as 'analyze';
+    const start = { cleanup: 'analyze', registry: 'scan', developers: 'analyze', storage: 'analyze' }[section] as 'analyze';
     const rev = model.view(section).rev;
     const answered = model.intent(section, { kind: start });
     assert.equal(model.stateOf(section), name, `${start} moved ${section}:${name}`);
@@ -124,12 +125,24 @@ test('cancel: a clean goes to the cancelled report, a Developers scan is refused
 });
 
 test('confirm needs an open dialog whose button is enabled and whose ack box, where there is one, is on', () => {
-  // Cleanup: the dialog's `continue` button is disabled -> refused.
-  const cleanup = loose((v) => { v.cleanup.confirm?.dialog?.buttons.forEach((b) => { if (b.id === 'continue') b.enabled = false; }); });
+  // Cleanup: even with buttons enabled in a loosened fixture, ack=false refuses confirm until ticked; without ack, a disabled button refuses too.
+  const cleanup = loose((v) => { v.cleanup.confirm?.dialog?.buttons.forEach((b) => { b.enabled = true; }); });
   cleanup.go('cleanup', 'analyzed');
   cleanup.intent('cleanup', { kind: 'openConfirm' });
+  assert.equal(cleanup.view('cleanup').dialog?.ack, false);
   cleanup.intent('cleanup', { kind: 'confirm' });
   assert.equal(cleanup.stateOf('cleanup'), 'confirm');
+  cleanup.intent('cleanup', { kind: 'setAck', on: true });
+  cleanup.intent('cleanup', { kind: 'confirm' });
+  assert.equal(cleanup.stateOf('cleanup'), 'cleaning');
+  const cleanupNoAck = loose((v) => {
+    const d = v.cleanup.confirm?.dialog;
+    if (d) { d.ack = null; d.buttons.forEach((b) => { if (b.id === 'continue') b.enabled = false; }); }
+  });
+  cleanupNoAck.go('cleanup', 'analyzed');
+  cleanupNoAck.intent('cleanup', { kind: 'openConfirm' });
+  cleanupNoAck.intent('cleanup', { kind: 'confirm' });
+  assert.equal(cleanupNoAck.stateOf('cleanup'), 'confirm');
   // Developers: the button is enabled in the fixture but the ack box is off -> refused until it is on.
   const dev = loose((v) => { v.developers.confirm?.dialog?.buttons.forEach((b) => { b.enabled = true; }); });
   dev.go('developers', 'projects');
@@ -197,17 +210,15 @@ test('openConfirm and openFix are refused from a state that is not analyzed-like
 
 test('a dialog that is reopened starts with its ack box off', () => {
   const model = fresh();
-  model.go('developers', 'projects');
-  model.intent('developers', { kind: 'openConfirm' });
-  model.intent('developers', { kind: 'setAck', on: true });
-  model.intent('developers', { kind: 'closeDialog' });
-  const again = model.intent('developers', { kind: 'openConfirm' });
-  assert.equal(again.dialog?.ack, false);
-  assert.equal(again.dialog?.buttons.find((b) => b.primary)?.enabled, false);
-  // setAck means something in the Developers dialog only.
-  model.go('cleanup', 'analyzed');
-  model.intent('cleanup', { kind: 'openConfirm' });
-  assert.equal(model.intent('cleanup', { kind: 'setOnlyOld', on: false }).dialog?.ack, null);
+  for (const [section, home] of [['developers', 'projects'], ['cleanup', 'analyzed']] as const) {
+    model.go(section, home);
+    model.intent(section, { kind: 'openConfirm' });
+    model.intent(section, { kind: 'setAck', on: true });
+    model.intent(section, { kind: 'closeDialog' });
+    const again = model.intent(section, { kind: 'openConfirm' });
+    assert.equal(again.dialog?.ack, false, `${section}: reopened confirm resets ack`);
+    assert.equal(again.dialog?.buttons.find((b) => b.primary)?.enabled, false, `${section}: reopened confirm disables primary`);
+  }
 });
 
 // Rust blocks: Winapp2 / browser options of a running program, native items, a worktree with unsaved changes, a project in use,

@@ -127,12 +127,12 @@
    "section": "cleanup",
    "intent": {
     "kind": "toggle",
-    "row": "builtin:System"
+    "row": "group:Windows"
    },
    "expect": {
     "state": "analyzed",
     "checks": {
-     "builtin:System": "on",
+     "group:Windows": "on",
      "cat:4": "on",
      "cat:5": "on"
     },
@@ -150,10 +150,9 @@
    "expect": {
     "state": "analyzed",
     "checks": {
-     "builtin:System": "on",
-     "rules:Browser": "on",
+     "group:Windows": "on",
+     "group:Browser": "on",
      "winapp2": "on",
-     "rules:Windows": "on",
      "cat:0": "on",
      "native:clipboard": "on",
      "native:winold": "off",
@@ -165,7 +164,7 @@
    }
   },
   {
-   "note": "selectAll off clears the eligible rows only: a caution row that was ticked stays ticked",
+   "note": "selectAll off clears every enabled row including caution rows",
    "op": "intent",
    "section": "cleanup",
    "intent": {
@@ -175,10 +174,10 @@
    "expect": {
     "state": "analyzed",
     "checks": {
-     "builtin:System": "off",
-     "rules:Browser": "off",
+     "group:Windows": "off",
+     "group:Browser": "off",
      "cat:0": "off",
-     "native:cookies": "on",
+     "native:cookies": "off",
      "firefox/cache": "off"
     },
     "rev": 12
@@ -196,9 +195,24 @@
     "state": "analyzed",
     "checks": {
      "cat:4": "on",
-     "builtin:System": "on"
+     "group:Windows": "on"
     },
     "rev": 13
+   }
+  },
+  {
+   "note": "tick the caution row again so the confirmation dialog shows its ack box",
+   "op": "intent",
+   "section": "cleanup",
+   "intent": {
+    "kind": "toggle",
+    "row": "native:cookies"
+   },
+   "expect": {
+    "state": "analyzed",
+    "checks": {
+     "native:cookies": "on"
+    }
    }
   },
   {
@@ -211,7 +225,7 @@
    },
    "expect": {
     "state": "analyzed",
-    "rev": 14
+    "rev": 15
    }
   },
   {
@@ -224,7 +238,9 @@
    "expect": {
     "state": "confirm",
     "dialog": true,
-    "rev": 15
+    "rev": 16,
+    "ack": false,
+    "primaryEnabled": false
    }
   },
   {
@@ -240,7 +256,7 @@
     "checks": {
      "cat:4": "off"
     },
-    "rev": 16
+    "rev": 17
    }
   },
   {
@@ -256,7 +272,7 @@
     "checks": {
      "cat:4": "off"
     },
-    "rev": 17
+    "rev": 18
    }
   },
   {
@@ -268,7 +284,7 @@
    },
    "expect": {
     "state": "confirm",
-    "rev": 18
+    "rev": 19
    }
   },
   {
@@ -284,7 +300,7 @@
      "cat:4": "on"
     },
     "dialog": false,
-    "rev": 19
+    "rev": 20
    }
   },
   {
@@ -295,7 +311,36 @@
    },
    "expect": {
     "state": "confirm",
-    "rev": 20
+    "rev": 21,
+    "ack": false,
+    "primaryEnabled": false
+   }
+  },
+  {
+   "note": "cleanup confirm is refused while the caution ack box is off",
+   "op": "intent",
+   "section": "cleanup",
+   "intent": {
+    "kind": "confirm"
+   },
+   "expect": {
+    "state": "confirm",
+    "ack": false,
+    "primaryEnabled": false
+   }
+  },
+  {
+   "note": "ticking the caution ack box enables Cleanup confirm",
+   "op": "intent",
+   "section": "cleanup",
+   "intent": {
+    "kind": "setAck",
+    "on": true
+   },
+   "expect": {
+    "state": "confirm",
+    "ack": true,
+    "primaryEnabled": true
    }
   },
   {
@@ -308,7 +353,7 @@
    "expect": {
     "state": "cleaning",
     "fraction": 0,
-    "rev": 21
+    "rev": 24
    }
   },
   {
@@ -320,7 +365,7 @@
    },
    "expect": {
     "state": "cleaning",
-    "rev": 22
+    "rev": 25
    }
   },
   {
@@ -334,7 +379,7 @@
     "state": "cancelled",
     "report": true,
     "dialog": false,
-    "rev": 23
+    "rev": 26
    }
   },
   {
@@ -348,7 +393,7 @@
     "state": "cancelled",
     "dialog": false,
     "report": true,
-    "rev": 24
+    "rev": 27
    }
   },
   {
@@ -361,7 +406,7 @@
    "expect": {
     "state": "idle",
     "report": false,
-    "rev": 25
+    "rev": 28
    }
   },
   {
@@ -371,7 +416,7 @@
    "state": "analyzed",
    "expect": {
     "state": "analyzed",
-    "rev": 26
+    "rev": 29
    }
   },
   {
@@ -383,7 +428,7 @@
    },
    "expect": {
     "state": "analyzed",
-    "rev": 27
+    "rev": 30
    }
   },
   {
@@ -394,7 +439,23 @@
    },
    "expect": {
     "state": "confirm",
-    "rev": 28
+    "rev": 31,
+    "ack": false,
+    "primaryEnabled": false
+   }
+  },
+  {
+   "note": "ticking the caution ack box enables Cleanup confirm",
+   "op": "intent",
+   "section": "cleanup",
+   "intent": {
+    "kind": "setAck",
+    "on": true
+   },
+   "expect": {
+    "state": "confirm",
+    "ack": true,
+    "primaryEnabled": true
    }
   },
   {
@@ -406,7 +467,7 @@
    "expect": {
     "state": "cleaning",
     "fraction": 0,
-    "rev": 29
+    "rev": 33
    }
   },
   {
@@ -416,7 +477,7 @@
      "section": "cleanup",
      "state": "cleaning",
      "fraction": 0.3333333333333333,
-     "rev": 30
+     "rev": 34
     }
    ]
   },
@@ -427,7 +488,7 @@
      "section": "cleanup",
      "state": "cleaning",
      "fraction": 0.6666666666666666,
-     "rev": 31
+     "rev": 35
     }
    ]
   },
@@ -438,7 +499,7 @@
      "section": "cleanup",
      "state": "cleaning",
      "fraction": 1,
-     "rev": 32
+     "rev": 36
     }
    ]
   },
@@ -451,7 +512,7 @@
      "state": "report",
      "report": true,
      "fraction": null,
-     "rev": 33
+     "rev": 37
     }
    ]
   },
@@ -462,7 +523,7 @@
    "expect": {
     "state": "report",
     "saved": true,
-    "rev": 34
+    "rev": 38
    }
   },
   {
@@ -475,7 +536,7 @@
    },
    "expect": {
     "state": "report",
-    "rev": 35
+    "rev": 39
    }
   },
   {
@@ -489,7 +550,7 @@
     "state": "analyzing",
     "fraction": 0,
     "report": false,
-    "rev": 36
+    "rev": 40
    }
   },
   {
@@ -499,7 +560,7 @@
    "state": "report",
    "expect": {
     "state": "report",
-    "rev": 37
+    "rev": 41
    }
   },
   {
@@ -512,7 +573,7 @@
    "expect": {
     "state": "idle",
     "report": false,
-    "rev": 38
+    "rev": 42
    }
   },
   {
@@ -522,7 +583,7 @@
    "state": "analyzed",
    "expect": {
     "state": "analyzed",
-    "rev": 39
+    "rev": 43
    }
   },
   {
@@ -1252,7 +1313,7 @@
    "expect": {
     "state": "analyzing",
     "fraction": 0,
-    "rev": 40
+    "rev": 44
    }
   },
   {
@@ -1275,7 +1336,7 @@
      "section": "cleanup",
      "state": "analyzing",
      "fraction": 0.3333333333333333,
-     "rev": 41
+     "rev": 45
     },
     {
      "section": "developers",
@@ -1295,7 +1356,7 @@
     "state": "interrupted",
     "dialog": false,
     "report": false,
-    "rev": 42
+    "rev": 46
    },
    "note": "cancel of an analysis keeps what was analysed so far (Rust): the partial list, an error notice, Clean enabled"
   },
@@ -1356,7 +1417,7 @@
     "state": "interrupted",
     "dialog": false,
     "report": false,
-    "rev": 43
+    "rev": 47
    }
   },
   {
@@ -1368,7 +1429,7 @@
    },
    "expect": {
     "state": "interrupted",
-    "rev": 44
+    "rev": 48
    }
   },
   {
@@ -1381,7 +1442,7 @@
    },
    "expect": {
     "state": "interrupted",
-    "rev": 45
+    "rev": 49
    }
   },
   {
@@ -1391,7 +1452,7 @@
    "state": "idle",
    "expect": {
     "state": "idle",
-    "rev": 46
+    "rev": 50
    }
   },
   {
@@ -1404,7 +1465,7 @@
    "expect": {
     "state": "idle",
     "dialog": false,
-    "rev": 47
+    "rev": 51
    }
   },
   {
@@ -1599,6 +1660,117 @@
      "i:0": "off",
      "i:11": "off"
     }
+   }
+  },
+  {
+   "note": "storage starts idle",
+   "op": "show",
+   "section": "storage",
+   "expect": {
+    "state": "idle",
+    "dialog": false
+   }
+  },
+  {
+   "note": "storage analyze starts busy at fraction 0",
+   "op": "intent",
+   "section": "storage",
+   "intent": {
+    "kind": "analyze"
+   },
+   "expect": {
+    "state": "analyzing",
+    "fraction": 0
+   }
+  },
+  {
+   "op": "tick",
+   "pushed": [
+    {
+     "section": "storage",
+     "state": "analyzing",
+     "fraction": 0.3333333333333333
+    }
+   ]
+  },
+  {
+   "op": "tick",
+   "pushed": [
+    {
+     "section": "storage",
+     "state": "analyzing",
+     "fraction": 0.6666666666666666
+    }
+   ]
+  },
+  {
+   "op": "tick",
+   "pushed": [
+    {
+     "section": "storage",
+     "state": "analyzing",
+     "fraction": 1
+    }
+   ]
+  },
+  {
+   "note": "storage lands on highlights",
+   "op": "tick",
+   "pushed": [
+    {
+     "section": "storage",
+     "state": "highlights",
+     "fraction": null
+    }
+   ]
+  },
+  {
+   "note": "select drive:C opens the drive breakdown",
+   "op": "intent",
+   "section": "storage",
+   "intent": {
+    "kind": "select",
+    "target": "drive:C"
+   },
+   "expect": {
+    "state": "drive",
+    "active": "drive:C"
+   }
+  },
+  {
+   "note": "select highlights returns to highlights",
+   "op": "intent",
+   "section": "storage",
+   "intent": {
+    "kind": "select",
+    "target": "highlights"
+   },
+   "expect": {
+    "state": "highlights",
+    "active": "highlights"
+   }
+  },
+  {
+   "note": "storage analyze followed by cancel returns to previous view",
+   "op": "intent",
+   "section": "storage",
+   "intent": {
+    "kind": "analyze"
+   },
+   "expect": {
+    "state": "analyzing",
+    "fraction": 0
+   }
+  },
+  {
+   "op": "intent",
+   "section": "storage",
+   "intent": {
+    "kind": "cancel"
+   },
+   "expect": {
+    "state": "highlights",
+    "fraction": null
    }
   }
  ]

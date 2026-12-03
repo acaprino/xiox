@@ -302,6 +302,7 @@ pub fn analyze(fs: &dyn Files, clock: &dyn Fn() -> Duration, cancel: &AtomicBool
         count: 1,
         files: 0,
         bytes: size.bytes,
+        size_text: None,
         skipped: 0,
         items: vec![path.to_string_lossy().into_owned()],
     }

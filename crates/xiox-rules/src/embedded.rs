@@ -6,13 +6,12 @@ use crate::model::{Cleaner, Env};
 
 /// Nome e testo di ogni cleaner inglobato. Il gruppo con cui compare
 /// nell'elenco lo dà [`group_of`] dal nome.
-const CLEANERS: [(&str, &str); 124] = [
+const CLEANERS: [(&str, &str); 123] = [
     ("ai_claude_code", include_str!("../../../cleaners/ai_claude_code.xml")),
     ("ai_codex", include_str!("../../../cleaners/ai_codex.xml")),
     ("ai_gemini_cli", include_str!("../../../cleaners/ai_gemini_cli.xml")),
     ("ai_opencode", include_str!("../../../cleaners/ai_opencode.xml")),
     ("bbag_cargo", include_str!("../../../cleaners/bbag_cargo.xml")),
-    ("bbag_crash", include_str!("../../../cleaners/bbag_crash.xml")),
     ("bbag_go", include_str!("../../../cleaners/bbag_go.xml")),
     ("bbag_jetbrains", include_str!("../../../cleaners/bbag_jetbrains.xml")),
     ("bbag_npm", include_str!("../../../cleaners/bbag_npm.xml")),
@@ -138,8 +137,8 @@ const CLEANERS: [(&str, &str); 124] = [
 /// (il gruppo che `parse_cleaner` assegna).
 fn group_of(name: &str) -> Option<&'static str> {
     match name {
-        "windows_extra" => Some("Windows"),
-        "safari" | "arc_browser" | "zen_browser" => Some("Browser"),
+        "windows_extra" | "bbag_shader" => Some("Windows"),
+        "safari" | "arc_browser" | "zen_browser" | "thunderbird" => Some("Browser"),
         "adobe_cache"
         | "artcraft"
         | "battlenet"
@@ -178,7 +177,6 @@ fn group_of(name: &str) -> Option<&'static str> {
         | "steam"
         | "teams"
         | "telegram"
-        | "thunderbird"
         | "todoist"
         | "ubisoft_connect"
         | "vlc"
@@ -218,6 +216,7 @@ mod tests {
         let env = Env(HashMap::from([
             ("userprofile".to_string(), r"C:\Users\t".to_string()),
             ("localappdata".to_string(), r"C:\Users\t\AppData\Local".to_string()),
+            ("locallowappdata".to_string(), r"C:\Users\t\AppData\LocalLow".to_string()),
             ("temp".to_string(), r"C:\Users\t\AppData\Local\Temp".to_string()),
             ("username".to_string(), "t".to_string()),
             ("appdata".to_string(), r"C:\Users\t\AppData\Roaming".to_string()),
@@ -246,7 +245,7 @@ mod tests {
     fn all_embedded_cleaners_parse() {
         let (cleaners, warnings) = load();
         assert_eq!(cleaners.len(), CLEANERS.len());
-        assert_eq!(cleaners.len(), 124);
+        assert_eq!(cleaners.len(), 123);
         assert!(warnings.is_empty(), "avvisi: {warnings:?}");
         for c in &cleaners {
             let want = group_of(&c.id).unwrap_or("Development & AI");
@@ -299,6 +298,7 @@ mod tests {
         let env = Env(HashMap::from([
             ("userprofile".to_string(), r"C:\Users\t".to_string()),
             ("localappdata".to_string(), r"C:\Users\t\AppData\Local".to_string()),
+            ("locallowappdata".to_string(), r"C:\Users\t\AppData\LocalLow".to_string()),
             ("temp".to_string(), r"C:\Users\t\AppData\Local\Temp".to_string()),
             ("username".to_string(), "t".to_string()),
             ("appdata".to_string(), r"C:\Users\t\AppData\Roaming".to_string()),
@@ -351,25 +351,24 @@ mod tests {
         assert!(running(c, &["notepad.exe".to_string()]).is_empty());
     }
 
-    /// I primi 11 file (quelli di partenza) hanno solo le opzioni indicate:
-    /// i testi corretti non tolgono opzioni né azioni, e le aggiunte della
-    /// Parte B (cargo, go, npm, shader) sono contate qui.
+    /// I primi 10 file (quelli di partenza, tolto il duplicato `bbag_crash`)
+    /// hanno solo le opzioni indicate: i testi corretti non tolgono opzioni né
+    /// azioni, e le aggiunte (codex, cargo, go, npm, shader) sono contate qui.
     #[test]
     fn xml_structure_unchanged() {
-        let expected: [(&str, usize, usize, &[&str]); 11] = [
+        let expected: [(&str, usize, usize, &[&str]); 10] = [
             ("ai_claude_code", 7, 17, &[]),
-            ("ai_codex", 7, 9, &[]),
+            ("ai_codex", 7, 10, &[]),
             ("ai_gemini_cli", 4, 5, &[]),
             ("ai_opencode", 3, 3, &[]),
             ("bbag_cargo", 5, 5, &[]),
-            ("bbag_crash", 1, 1, &[]),
             ("bbag_go", 2, 2, &["build"]),
             ("bbag_jetbrains", 1, 1, &[]),
             ("bbag_npm", 4, 6, &[]),
             ("bbag_pip", 1, 3, &[]),
-            ("bbag_shader", 4, 6, &[]),
+            ("bbag_shader", 5, 14, &["intel"]),
         ];
-        for ((name, xml), (want, options, actions, ids)) in CLEANERS.iter().take(11).zip(expected) {
+        for ((name, xml), (want, options, actions, ids)) in CLEANERS.iter().take(10).zip(expected) {
             assert_eq!(*name, want);
             let doc = roxmltree::Document::parse(xml).unwrap();
             let count = |tag: &str| doc.descendants().filter(|n| n.has_tag_name(tag)).count();

@@ -39,6 +39,15 @@ pub struct Node {
     pub alloc: u64,
 }
 
+/// One folder in a bounded top-N tree view of a volume.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TreeDir {
+    pub path: PathBuf,
+    pub name: String,
+    pub size: SizeInfo,
+    pub children: Vec<TreeDir>,
+}
+
 /// One folder of the index, with the totals of everything below it.
 #[derive(Debug)]
 struct Entry {
@@ -225,6 +234,93 @@ impl DiskIndex {
     /// Number of folders in the index.
     pub fn dir_count(&self) -> usize {
         self.entries.len()
+    }
+
+    /// The volume roots in the index (e.g. `C:\`, `D:\`), in path order.
+    pub fn drive_roots(&self) -> Vec<IndexedDir> {
+        let mut out: Vec<IndexedDir> = self
+            .entries
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| e.parent == NONE && !e.reparse)
+            .map(|(i, _)| IndexedDir { path: self.path_of(i as u32), size: self.size_info(i as u32) })
+            .collect();
+        out.sort_by_key(|a| path_key(&a.path));
+        out
+    }
+
+    /// Direct non-reparse child folders of `dir`, largest first.
+    pub fn children_of(&self, dir: &Path) -> Vec<IndexedDir> {
+        let Some(&pid) = self.by_key.get(path_key(dir).as_str()) else {
+            return Vec::new();
+        };
+        let mut out: Vec<IndexedDir> = self
+            .entries
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| e.parent == pid && !e.reparse)
+            .map(|(i, _)| IndexedDir { path: self.path_of(i as u32), size: self.size_info(i as u32) })
+            .collect();
+        out.sort_by(|a, b| b.size.effective_bytes().cmp(&a.size.effective_bytes()).then_with(|| path_key(&a.path).cmp(&path_key(&b.path))));
+        out
+    }
+
+    /// Top non-reparse folders under `root` up to `max_depth` levels deep, keeping folders with at
+    /// least `min_bytes` effective bytes and at most `max_children` per parent (largest first).
+    pub fn top_tree(&self, root: &Path, max_depth: usize, min_bytes: u64, max_children: usize) -> Vec<TreeDir> {
+        if max_depth == 0 || max_children == 0 {
+            return Vec::new();
+        }
+        let Some(&root_id) = self.by_key.get(path_key(root).as_str()) else {
+            return Vec::new();
+        };
+        let mut by_parent: HashMap<u32, Vec<u32>> = HashMap::new();
+        for (i, e) in self.entries.iter().enumerate() {
+            if e.parent == NONE || e.reparse {
+                continue;
+            }
+            if self.size_info(i as u32).effective_bytes() >= min_bytes {
+                by_parent.entry(e.parent).or_default().push(i as u32);
+            }
+        }
+        self.build_top_children(root_id, 1, max_depth, max_children, &by_parent)
+    }
+
+    fn build_top_children(
+        &self,
+        parent: u32,
+        depth: usize,
+        max_depth: usize,
+        max_children: usize,
+        by_parent: &HashMap<u32, Vec<u32>>,
+    ) -> Vec<TreeDir> {
+        let Some(ids) = by_parent.get(&parent) else {
+            return Vec::new();
+        };
+        let mut sorted = ids.clone();
+        sorted.sort_by(|&a, &b| {
+            self.size_info(b)
+                .effective_bytes()
+                .cmp(&self.size_info(a).effective_bytes())
+                .then_with(|| self.entries[a as usize].name.to_lowercase().cmp(&self.entries[b as usize].name.to_lowercase()))
+        });
+        sorted.truncate(max_children);
+        sorted
+            .into_iter()
+            .map(|id| {
+                let children = if depth < max_depth {
+                    self.build_top_children(id, depth + 1, max_depth, max_children, by_parent)
+                } else {
+                    Vec::new()
+                };
+                TreeDir {
+                    path: self.path_of(id),
+                    name: self.entries[id as usize].name.to_string(),
+                    size: self.size_info(id),
+                    children,
+                }
+            })
+            .collect()
     }
 
     fn size_info(&self, i: u32) -> SizeInfo {
@@ -649,5 +745,49 @@ mod tests {
     fn not_admin_gives_no_index() {
         let (ix, w) = build_for_roots(&[PathBuf::from(r"C:\Windows")], false, &Progress::default());
         assert!(ix.is_none() && w.is_empty());
+    }
+
+    #[test]
+    fn drive_roots_children_and_top_tree_aggregate_in_descending_order() {
+        let mut n = nodes();
+        // Add a larger top-level folder C:\Videos with 1 file of 50_000 bytes (alloc 65_536).
+        let videos = n.len() as u32;
+        n.push(dir(0, "Videos"));
+        n.push(file(videos, 50_000, 65_536));
+        let mut ix = DiskIndex::from_nodes(r"C:\", n);
+        ix.merge(DiskIndex::from_nodes(r"D:\", nodes()));
+
+        let roots = ix.drive_roots();
+        assert_eq!(roots.len(), 2);
+        assert_eq!(roots[0].path, PathBuf::from(r"C:\"));
+        assert_eq!(roots[1].path, PathBuf::from(r"D:\"));
+
+        // Direct children of C:\ exclude reparse points and sort by effective bytes descending.
+        let kids = ix.children_of(Path::new(r"C:\"));
+        assert_eq!(
+            kids.iter().map(|d| d.path.clone()).collect::<Vec<_>>(),
+            vec![PathBuf::from(r"C:\Videos"), PathBuf::from(r"C:\Projects")]
+        );
+        assert_eq!(kids[0].size.effective_bytes(), 65_536);
+        assert_eq!(kids[1].size.effective_bytes(), 8192);
+
+        // Projects has `app` (normal) and `target` (reparse): only `app` is returned.
+        let proj_kids = ix.children_of(Path::new(r"C:\Projects"));
+        assert_eq!(
+            proj_kids.iter().map(|d| d.path.clone()).collect::<Vec<_>>(),
+            vec![PathBuf::from(r"C:\Projects\app")]
+        );
+
+        // top_tree respects min_bytes, max_depth and max_children.
+        let tree = ix.top_tree(Path::new(r"C:\"), 2, 100, 1);
+        assert_eq!(tree.len(), 1);
+        assert_eq!(tree[0].name, "Videos");
+        let full = ix.top_tree(Path::new(r"C:\"), 2, 100, 10);
+        assert_eq!(full.len(), 2);
+        assert_eq!(full[1].name, "Projects");
+        assert_eq!(full[1].children.len(), 1);
+        assert_eq!(full[1].children[0].name, "app");
+        // Depth 2 stops before `target` (depth 3).
+        assert!(full[1].children[0].children.is_empty());
     }
 }

@@ -20,7 +20,7 @@ function Details({ row }: { row: RowView }) {
   const blocked = row.muted && !row.enabled && row.why ? row.why : null;
   return (
     <Column gap="lg">
-      {facts.length === 0 ? null : <DescriptionList aria-label="Facts" items={facts.map(([key, value]) => ({ name: word(key), value: NUMBERS.has(key) ? <Text>{value}</Text> : value, code: key === 'key' || key === 'data' || key === 'path' }))} />}
+      {facts.length === 0 ? null : <DescriptionList aria-label="Facts" items={facts.map(([key, value]) => ({ name: word(key), value: NUMBERS.has(key) ? <Text>{value}</Text> : value, code: key === 'key' || key === 'data' || key === 'path' || key === 'folder' || key === 'project' || key === 'alongside' }))} />}
       {blocked === null ? null : <Note tone="warning" title="Blocked">{blocked}</Note>}
       {reasons.length === 0 ? null : <DescriptionList aria-label="Why" items={reasons.map((value) => ({ name: 'Why', value }))} />}
       {row.lines.length === 0 ? null : <TextList items={row.lines.map((line) => <Text mono key={line}>{line}</Text>)} />}

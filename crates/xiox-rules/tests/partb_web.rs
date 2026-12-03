@@ -82,6 +82,7 @@ impl Fake {
         let mut map = HashMap::from([
             ("userprofile".to_string(), s(&profile)),
             ("localappdata".to_string(), s(&local)),
+            ("locallowappdata".to_string(), s(&profile.join("AppData").join("LocalLow"))),
             ("appdata".to_string(), s(&roaming)),
             ("temp".to_string(), s(&local.join("Temp"))),
         ]);
@@ -157,13 +158,13 @@ fn action_paths(opt: &Opt) -> Vec<String> {
 fn every_xml_reads_with_no_warnings_and_expected_options() {
     let want: [(&str, &[&str]); 16] = [
         ("bbag_npm", &["downloads", "npx", "logs", "custom_cache"]),
-        ("bbag_shader", &["directx", "nvidia", "amd", "cuda"]),
+        ("bbag_shader", &["directx", "nvidia", "amd", "intel", "cuda"]),
         ("pnpm", &["store", "cache"]),
         ("yarn", &["classic", "berry"]),
         ("bun", &["cache"]),
         ("deno", &["modules", "compiled"]),
         ("electron", &["download", "builder"]),
-        ("playwright", &["browsers"]),
+        ("playwright", &["browsers", "mcp_browsers"]),
         ("puppeteer", &["browsers"]),
         ("cypress", &["binary"]),
         ("vscode", &["cache", "logs"]),
@@ -453,6 +454,8 @@ fn browsers_binaries_and_emulators_find_exactly_their_files() {
     let pw = write(&l.join("ms-playwright").join("chromium-1100").join("chrome-win").join("chrome.exe"), "1");
     let pw2 = write(&l.join("ms-playwright").join(".links"), "1");
     assert_eq!(fake.files("playwright", "browsers"), expected(&[&pw, &pw2]));
+    let pw_mcp = write(&l.join("ms-playwright-mcp").join("mcp-chrome").join("Cache").join("data_0"), "1");
+    assert_eq!(fake.files("playwright", "mcp_browsers"), expected(&[&pw_mcp]));
 
     let pp = write(&p.join(".cache").join("puppeteer").join("chrome").join("win64-1").join("chrome.exe"), "1");
     assert_eq!(fake.files("puppeteer", "browsers"), expected(&[&pp]));
@@ -482,6 +485,12 @@ fn cuda_and_custom_npm_cache_find_exactly_their_files() {
     assert_eq!(fake.files("bbag_shader", "cuda"), expected(&[&cuda_std, &cuda_own]));
     // Le altre opzioni delle shader restano com'erano: CUDA non entra in `nvidia`.
     assert!(!fake.files("bbag_shader", "nvidia").contains(&s(&cuda_std).to_lowercase()));
+    // LocalLow shader caches (NVIDIA e Intel).
+    let low = fake.profile.join("AppData").join("LocalLow");
+    let nv_low = write(&low.join("NVIDIA").join("PerDriverVersion").join("DXCache").join("s.bin"), "1");
+    let intel_low = write(&low.join("Intel").join("ShaderCache").join("i.bin"), "1");
+    assert!(fake.files("bbag_shader", "nvidia").contains(&s(&nv_low).to_lowercase()));
+    assert_eq!(fake.files("bbag_shader", "intel"), expected(&[&intel_low]));
 
     // npm: la cartella indicata da npm_config_cache; non il predefinito.
     let n = fake.custom("npm");

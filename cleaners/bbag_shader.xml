@@ -17,12 +17,24 @@
     <description>Removes the NVIDIA caches: close games and GPU apps; the caches will be regenerated and the next launch may be slower.</description>
     <action command="delete" search="walk.files" path="%LocalAppData%\NVIDIA\DXCache"/>
     <action command="delete" search="walk.files" path="%LocalAppData%\NVIDIA\GLCache"/>
+    <action command="delete" search="walk.files" path="%LocalLowAppData%\NVIDIA\PerDriverVersion\DXCache"/>
+    <action command="delete" search="walk.files" path="%LocalLowAppData%\NVIDIA\DXCache"/>
+    <action command="delete" search="walk.files" path="%LocalLowAppData%\NVIDIA\GLCache"/>
   </option>
   <option id="amd">
     <label>AMD DX and OpenGL cache</label>
     <description>Removes the AMD caches: close games and GPU apps; the caches will be regenerated and the next launch may be slower.</description>
     <action command="delete" search="walk.files" path="%LocalAppData%\AMD\DxCache"/>
+    <action command="delete" search="walk.files" path="%LocalAppData%\AMD\DxcCache"/>
     <action command="delete" search="walk.files" path="%LocalAppData%\AMD\GLCache"/>
+    <action command="delete" search="walk.files" path="%LocalAppData%\AMD\VkCache"/>
+    <action command="delete" search="walk.files" path="%LocalAppData%\AMD\OglCache"/>
+  </option>
+  <option id="intel">
+    <label>Intel shader cache</label>
+    <description>Removes Intel graphics shader caches. Close games and 3D programs; shaders will be recompiled on next use.</description>
+    <action command="delete" search="walk.files" path="%LocalAppData%\Intel\ShaderCache"/>
+    <action command="delete" search="walk.files" path="%LocalLowAppData%\Intel\ShaderCache"/>
   </option>
   <option id="cuda">
     <label>CUDA compile cache</label>

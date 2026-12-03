@@ -1028,17 +1028,16 @@ fn dev_view_report_after_cleaning_and_save_text() {
 
     let v = st.view(false);
     assert_eq!(v.status.badge, "Cleanup done");
-    assert_eq!(v.status.text, format!("Space freed: {}", sys::fmt_size(10)));
+    assert_eq!(v.status.text, format!("{} freed", sys::fmt_size(10)));
     assert!(v.rows.is_empty() && !v.bulk && v.empty.is_none() && v.footer.is_none());
     let r = v.report.as_ref().expect("the report");
     assert_eq!((r.freed_bytes, r.recycled_bytes, r.files, r.dirs, r.elapsed_ms), (10, 0, 2, 1, 1500));
     assert!(r.can_save && !r.cancelled && r.saved.is_none() && r.items.is_empty());
     assert_eq!(r.by_category, vec![("Progetti".to_string(), 10)]);
     assert_eq!(r.skipped, vec![ReportLine { item: "a · Build Rust (target)".into(), why: "in uso".into(), path: r"D:\p\a\target".into() }]);
-    assert!(r.notes.is_empty());
-    // A refused request is an error with what to do next.
-    assert!(v.notices.iter().any(|n| n.tone == Tone::Error && n.text == "Plan refused: test"));
-    assert!(v.notices.iter().any(|n| n.text == "That part was not touched. Press “Analyze” to analyze again before retrying."));
+    // A refused request is reported inside the report's own notes (the report hides `v.notices`).
+    assert!(r.notes.iter().any(|n| n.tone == Tone::Error && n.text == "Plan refused: test"));
+    assert!(r.notes.iter().any(|n| n.text == "That part was not touched. Press “Analyze” to analyze again before retrying."));
     assert!(!action(&v, "clean").enabled, "nothing to clean from a report");
 
     let text = st.report_text().expect("a non-empty result");
@@ -1069,11 +1068,11 @@ fn dev_view_report_notes_for_an_empty_or_interrupted_cleanup() {
     assert_eq!(r.notes, vec![NoticeView { tone: Tone::Info, text: "Nothing to clean.".into(), more: vec![] }]);
     assert!(!r.can_save);
     assert!(st.report_text().is_none());
-    // Interrupted: the notice, not «Nothing to clean».
+    // Interrupted: the error note inside the report, not «Nothing to clean».
     let st = landed(&|o| o.interrupted = true);
     let v = st.view(false);
-    assert!(v.notices.iter().any(|n| n.tone == Tone::Error && n.text.starts_with("An internal error stopped the cleanup")));
-    assert!(v.report.unwrap().notes.is_empty());
+    let r = v.report.unwrap();
+    assert!(r.notes.iter().any(|n| n.tone == Tone::Error && n.text.starts_with("An internal error stopped the cleanup")));
     assert_eq!(v.status.badge, "Cleanup interrupted");
 }
 
@@ -1150,10 +1149,15 @@ fn script_scan() -> DevScan {
     second.path = PathBuf::from(r"D:\p\1\node_modules");
     second.preselected = false;
     p1.artifacts.push(second);
-    // A second project with a Caution folder, ticked: the dialog has an ack box and some plan is
-    // left even when `p:1` is switched off.
+    // A second project with a Recommended folder and a Caution folder (both preselected):
+    // `p:2` stays eligible under `h:folder:D:\Projects` while the dialog still gets an ack box.
     let mut p2 = report("2", ProjectStatus::Inactive, true, 50);
-    p2.artifacts[0].level = xiox_model::Level::Caution;
+    let mut p2_caution = p2.artifacts[0].clone();
+    p2_caution.id = xiox_model::path_key(Path::new(r"D:\p\2\dist"));
+    p2_caution.path = PathBuf::from(r"D:\p\2\dist");
+    p2_caution.level = xiox_model::Level::Caution;
+    p2_caution.preselected = true;
+    p2.artifacts.push(p2_caution);
     // The folder the fixture's first two projects sit in: the script ticks its box.
     p1.root = PathBuf::from(r"D:\Projects\acme-api");
     p2.root = PathBuf::from(r"D:\Projects\old-prototype");

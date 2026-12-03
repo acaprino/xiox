@@ -4,14 +4,16 @@
 
 import type { AnyIntent, OptionView, SectionId } from './types.ts';
 
-/** Top bar action ids. */
-export function actionIntent(s: SectionId, id: string): AnyIntent | null {
+/** Top bar action ids. `focus` is the focused row id, used by Storage's read-only row actions. */
+export function actionIntent(s: SectionId, id: string, focus?: string | null): AnyIntent | null {
   switch (id) {
-    case 'analyze': return s === 'cleanup' || s === 'developers' ? { kind: 'analyze' } : null;
+    case 'analyze': return s === 'cleanup' || s === 'developers' || s === 'storage' ? { kind: 'analyze' } : null;
     case 'scan': return s === 'registry' ? { kind: 'scan' } : null;
     case 'clean': return s === 'cleanup' || s === 'developers' ? { kind: 'openConfirm' } : null;
     case 'fix': return s === 'registry' ? { kind: 'openFix' } : null;
-    case 'cancel': return s === 'cleanup' || s === 'developers' ? { kind: 'cancel' } : null;
+    case 'cancel': return s === 'cleanup' || s === 'developers' || s === 'storage' ? { kind: 'cancel' } : null;
+    case 'open': return s === 'storage' && focus ? { kind: 'openFolder', row: focus } : null;
+    case 'addDev': return s === 'storage' && focus ? { kind: 'addToDevelopers', row: focus } : null;
     default: return null;
   }
 }
@@ -38,11 +40,12 @@ export function optionIntent(s: SectionId, o: OptionView, value: boolean | numbe
   if (o.kind === 'text') return null;
   if (s === 'cleanup') {
     if (o.id === 'onlyOld' && o.kind === 'toggle' && typeof value === 'boolean') return { kind: 'setOnlyOld', on: value };
+    if (o.id === 'hideEmpty' && o.kind === 'toggle' && typeof value === 'boolean') return { kind: 'setHideEmpty', on: value };
     if (o.id === 'keepList' && o.kind === 'button') return { kind: 'openKeepList' };
   } else if (s === 'registry') {
     const m = /^cat:(\d+)$/.exec(o.id);
     if (m && o.kind === 'toggle') return { kind: 'toggleCategory', index: Number(m[1]) };
-  } else {
+  } else if (s === 'developers') {
     if (o.id === 'inactiveDays' && o.kind === 'number' && typeof value === 'number' && Number.isFinite(value)) return { kind: 'setInactiveDays', days: value };
     if (o.id === 'copyShare' && o.kind === 'number' && typeof value === 'number' && Number.isFinite(value)) return { kind: 'setCopyShare', percent: value };
     if (o.id === 'removeMode' && o.kind === 'choice' && (value === 'recycle' || value === 'permanent')) return { kind: 'setRemoveMode', mode: value };
@@ -56,8 +59,8 @@ export function optionIntent(s: SectionId, o: OptionView, value: boolean | numbe
   return null;
 }
 
-export function toggleIntent(_s: SectionId, row: string): AnyIntent {
-  return { kind: 'toggle', row };
+export function toggleIntent(s: SectionId, row: string): AnyIntent | null {
+  return s === 'storage' ? null : { kind: 'toggle', row };
 }
 
 /**
@@ -66,6 +69,7 @@ export function toggleIntent(_s: SectionId, row: string): AnyIntent {
  */
 export function selectIntent(s: SectionId, nav: string): AnyIntent | null {
   if (s === 'developers' && (nav === 'projects' || nav === 'worktrees' || nav === 'copies' || nav === 'sessions')) return { kind: 'select', category: nav };
+  if (s === 'storage' && (nav === 'highlights' || nav.startsWith('drive:'))) return { kind: 'select', target: nav };
   return null;
 }
 
@@ -74,6 +78,6 @@ export function searchIntent(s: SectionId, text: string): AnyIntent | null {
 }
 
 /** The check box at the top of the list: every section with ticks has one (Rust ticks what can be ticked, and never a «caution» item). */
-export function bulkIntent(_s: SectionId, on: boolean): AnyIntent | null {
-  return { kind: 'selectAll', on };
+export function bulkIntent(s: SectionId, on: boolean): AnyIntent | null {
+  return s === 'storage' ? null : { kind: 'selectAll', on };
 }

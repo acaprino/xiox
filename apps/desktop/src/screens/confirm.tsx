@@ -53,8 +53,15 @@ function Body({ c, view, dialog }: { c: Controller; view: SectionView; dialog: D
 export function Confirm({ c, view }: { c: Controller; view: SectionView }) {
   const dialog = view.dialog;
   const openedAt = useRef(0);
+  const cancelRef = useRef<HTMLButtonElement>(null);
   const id = dialog === null ? null : `${view.section}:${dialog.id}`;
-  useEffect(() => { if (id !== null) openedAt.current = performance.now(); }, [id]);
+  useEffect(() => {
+    if (id === null) return;
+    openedAt.current = performance.now();
+    // Dialog focus-trap puts initial focus on the first tabbable control (e.g. the warning checkbox); move it to Cancel after open.
+    const timer = setTimeout(() => { cancelRef.current?.focus(); }, 0);
+    return () => { clearTimeout(timer); };
+  }, [id]);
   // Enter and Space on a button become a click in the browser's own handler (Space on key-up): held back here while they are held or too soon.
   const guard = (event: KeyboardEvent): void => {
     if (dialogKeySwallowed(event, performance.now() - openedAt.current)) { event.preventDefault(); event.stopPropagation(); }
@@ -74,6 +81,7 @@ export function Confirm({ c, view }: { c: Controller; view: SectionView }) {
       footer={ordered(shown.buttons).map((b) => (
         <Button
           key={b.id}
+          ref={b.id === 'cancel' ? cancelRef : undefined}
           variant={b.primary ? (permanent ? 'destructive' : 'default') : 'outline'}
           disabled={!b.enabled}
           autoFocus={b.id === 'cancel'}

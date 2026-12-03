@@ -180,8 +180,10 @@ fn rows_are_keyed_and_unknown_or_blocked_rows_are_refused() {
     assert!(!st.rule_sel.contains("t_tool/history"));
     // The keys of the view are the keys of the selection.
     let v = view(&st, false);
-    assert_eq!(rows_of(&v, "rules:Development & AI"), ["t_tool/history", "t_tool/legacy"]);
-    assert_eq!(rows_of(&v, "rules:Windows"), ["native:clipboard", "native:env_path"]);
+    assert_eq!(rows_of(&v, "group:Development & AI"), ["t_tool/history", "t_tool/legacy"]);
+    let win_rows = rows_of(&v, "group:Windows");
+    assert!(win_rows.starts_with(&["cat:0", "cat:1"]));
+    assert!(win_rows.ends_with(&["native:clipboard", "native:env_path"]));
 
     // Unknown ids and headers change nothing.
     let before = (st.clean_sel.clone(), st.rule_sel.clone());
@@ -216,9 +218,10 @@ fn selection_is_frozen_while_busy_or_with_the_dialog_open() {
     let before = (st.clean_sel.clone(), st.rule_sel.clone(), st.only_old);
     for (name, r) in [
         ("toggle", st.toggle("cat:0")),
-        ("category box", st.toggle("builtin:Advanced")),
+        ("category box", st.toggle("group:Windows")),
         ("select all", st.select_all(true)),
         ("only old", st.set_only_old(false)),
+        ("hide empty", st.set_hide_empty(false)),
         ("analyze", st.analyze(notifier())),
         ("clean", st.request_clean()),
         ("confirm", st.confirm(notifier())),
@@ -236,9 +239,10 @@ fn selection_is_frozen_while_busy_or_with_the_dialog_open() {
     assert!(st.confirm_clean);
     for (name, r) in [
         ("toggle", st.toggle("cat:0")),
-        ("category box", st.toggle("builtin:Advanced")),
+        ("category box", st.toggle("group:Windows")),
         ("select all", st.select_all(false)),
         ("only old", st.set_only_old(false)),
+        ("hide empty", st.set_hide_empty(false)),
         ("analyze", st.analyze(notifier())),
         ("clean", st.request_clean()),
     ] {
@@ -254,39 +258,41 @@ fn selection_is_frozen_while_busy_or_with_the_dialog_open() {
     st.clean_view = CleanView::Cleaned;
     st.clean_report = Some(Default::default());
     assert_eq!(err(st.toggle("cat:0")), REPORT_OPEN);
-    assert_eq!(err(st.toggle("builtin:Advanced")), REPORT_OPEN);
+    assert_eq!(err(st.toggle("group:Windows")), REPORT_OPEN);
     assert_eq!(err(st.select_all(true)), REPORT_OPEN);
     assert_eq!(err(st.set_only_old(false)), REPORT_OPEN);
+    assert_eq!(err(st.set_hide_empty(false)), REPORT_OPEN);
     st.release();
     assert!(st.clean_report.is_none() && st.clean_view == CleanView::Empty);
     st.toggle("cat:0").unwrap();
 }
 
 #[test]
-fn analyze_needs_something_selected() {
+fn analyze_runs_even_with_nothing_selected_while_clean_requires_selection() {
     let (mut st, _serial) = recording();
     st.clean_sel = vec![false; cleaner::CATEGORIES.len()];
     st.rule_sel.clear();
-    assert_eq!(err(st.analyze(notifier())), NOTHING);
-    st.clean_view = CleanView::Analyzed;
-    assert_eq!(err(st.request_clean()), NOTHING);
     let v = view(&st, false);
-    assert!(!action(&v, "analyze").enabled && !action(&v, "clean").enabled);
+    assert!(action(&v, "analyze").enabled && !action(&v, "clean").enabled);
     assert_eq!(action(&v, "clean").label, "Clean");
-    // A selected row that is blocked does not count.
-    st.rule_sel.insert("native:clipboard".into());
-    st.natives[0].running = &["blocker"];
-    st.processes = vec!["blocker.exe".into()];
-    assert_eq!(err(st.analyze(notifier())), NOTHING);
-    assert!(jobs().is_empty(), "nothing started");
-    st.natives[0].running = &[];
+    // Analyze scans every present item read-only even with nothing ticked.
     st.analyze(notifier()).unwrap();
     finish(&mut st);
     assert_eq!(jobs().len(), 1);
     assert!(!jobs()[0].0, "Analyze never cleans");
+    assert_eq!(jobs()[0].1.len(), cleaner::CATEGORIES.len(), "Analyze scans every built-in category");
+    // Clean still requires at least one unblocked selected item.
+    assert_eq!(err(st.request_clean()), NOTHING);
+    // A selected row that is blocked does not count for Clean.
+    st.rule_sel.insert("native:clipboard".into());
+    st.natives[0].running = &["blocker"];
+    st.processes = vec!["blocker.exe".into()];
+    assert_eq!(err(st.request_clean()), NOTHING);
+    st.natives[0].running = &[];
     // `Clean 1 item`: the one native.
     let v = view(&st, false);
     assert_eq!(action(&v, "clean").label, "Clean 1 item");
+    assert!(action(&v, "clean").enabled);
 }
 
 #[test]
@@ -350,6 +356,7 @@ fn previews_only_from_the_analysis_on_screen() {
     st.analyze(notifier()).unwrap();
     finish(&mut st);
     st.request_clean().unwrap();
+    st.set_ack(true).unwrap();
     st.confirm(notifier()).unwrap();
     finish(&mut st);
     let last = jobs().pop().unwrap();
@@ -386,24 +393,19 @@ fn cleanup_view_groups_levels_and_modes() {
     assert_eq!(
         nav,
         [
-            ("builtin:System", "System", false),
-            ("builtin:Explorer", "Explorer", false),
-            ("builtin:Advanced", "Advanced", false),
-            ("rules:Windows", "Windows", false),
-            ("rules:Development & AI", "Development & AI", false),
+            ("group:Windows", "Windows", false),
+            ("group:Development & AI", "Development & AI", false),
             ("winapp2", rules::WINAPP2_GROUP, false),
         ]
     );
-    assert_eq!(v.nav[0].note.as_deref(), Some("6 items · 6 selected"));
-    assert_eq!(v.nav[1].note.as_deref(), Some("1 item · 0 selected"));
-    assert_eq!(v.nav[3].note.as_deref(), Some("2 items · 1 selected"));
-    assert_eq!(v.nav[4].note.as_deref(), Some("2 items · 0 selected"));
-    assert_eq!(v.nav[5].note.as_deref(), Some("4 items · 0 selected"));
+    assert_eq!(v.nav[0].note.as_deref(), Some("11 items · 7 selected"));
+    assert_eq!(v.nav[1].note.as_deref(), Some("2 items · 0 selected"));
+    assert_eq!(v.nav[2].note.as_deref(), Some("4 items · 0 selected"));
     assert!(v.nav.iter().all(|n| n.bytes.is_none()), "no analysis yet");
     assert_eq!(v.columns.iter().map(|c| (c.title.as_str(), c.kind)).collect::<Vec<_>>(), [
         ("Item", ColumnKind::Name),
         ("Level", ColumnKind::Level),
-        ("Files", ColumnKind::Cell),
+        ("Files", ColumnKind::Count),
         ("Size", ColumnKind::Size),
     ]);
     assert_eq!((v.section, v.rev, v.title.as_str()), (SectionId::Cleanup, 0, "Cleanup"));
@@ -445,24 +447,33 @@ fn cleanup_view_groups_levels_and_modes() {
     assert_eq!((legacy.enabled, legacy.muted, legacy.check, legacy.level), (false, true, Check::Off, Some(LevelView::Optional)));
     assert_eq!(legacy.why.as_deref(), Some(blocked.as_str()));
     assert_eq!((legacy.sub.as_deref(), detail(legacy, "why")), (Some("Old files."), Some("Old files.")));
-    // The box, the status line of Winapp2 (the rules are loaded), no cookie list without the item, the buttons.
-    assert_eq!(v.options.len(), 2, "no cookie list: this build has no cookie item");
+    // The boxes, the status line of Winapp2 (the rules are loaded), no cookie list without the item, the buttons.
+    assert_eq!(v.options.len(), 3, "onlyOld, hideEmpty and Winapp2 status (no cookie list without the item)");
     assert!(matches!(&v.options[0], OptionView::Toggle { id, label, on: true, enabled: true, .. }
         if id == "onlyOld" && label == "Only delete Temp files older than 24 hours"));
-    assert!(matches!(&v.options[1], OptionView::Text { .. }));
+    assert!(matches!(&v.options[1], OptionView::Toggle { id, label, on: true, enabled: true, .. }
+        if id == "hideEmpty" && label == "Hide empty items after analysis"));
+    assert!(matches!(&v.options[2], OptionView::Text { .. }));
     assert_eq!((action(&v, "analyze").label.as_str(), action(&v, "analyze").key.as_deref(), action(&v, "analyze").enabled), ("Analyze", Some("a"), true));
     let clean = action(&v, "clean");
     assert_eq!((clean.label.as_str(), clean.key.as_deref(), clean.primary, clean.enabled), ("Clean 7 items", Some("Enter"), true, false));
     assert_eq!((v.status.badge.as_str(), v.status.text.as_str()), ("Ready", "Pick what to clean, then analyze"));
-    // After an analysis: figures, sizes per group, the total in the status.
+    // After an analysis: figures, sizes per group, selected-only total in status and footer.
     st.clean_view = CleanView::Analyzed;
     st.found[0] = Some(cleaner::Found { count: 5, bytes: 1000, skipped_dirs: 2, ..Default::default() });
     st.found[7] = Some(cleaner::Found { count: 2, bytes: 24, ..Default::default() });
     st.native_found.push(("native:clipboard".into(), "Clipboard".into(), NativeFound { bytes: 0, detail: vec!["1 item".into(), "other".into()], ..Default::default() }));
     st.rule_found.push(("t_tool/history".into(), "Toolchain – History".into(), rules::RuleFound { count: 4, bytes: 77, skipped: 3, skipped_reasons: vec!["a".into(), "b".into()], ..Default::default() }));
     let v = view(&st, false);
-    assert_eq!(v.nav.iter().map(|n| n.bytes).collect::<Vec<_>>(), [Some(1000), Some(0), Some(24), Some(0), Some(77), Some(0)]);
-    assert_eq!(v.status.text, format!("{} to delete (11 files)", sys::fmt_size(1101)));
+    assert_eq!(v.nav.iter().map(|n| n.bytes).collect::<Vec<_>>(), [Some(1024), Some(77), Some(0)]);
+    assert_eq!(v.status.text, format!("{} to delete (5 files)", sys::fmt_size(1000)));
+    assert_eq!(v.footer, Some(format!("Selected: {} · 7 items", sys::fmt_size(1000))));
+    // hideEmpty hides analyzed 0-byte unticked rows while keeping ticked, non-zero and unanalyzed rows.
+    st.found[6] = Some(cleaner::Found::default());
+    assert!(view(&st, false).rows.iter().all(|r| r.id != "cat:6"), "0-byte unticked analyzed row hidden");
+    st.set_hide_empty(false).unwrap();
+    assert!(view(&st, false).rows.iter().any(|r| r.id == "cat:6"), "shown again when hideEmpty is off");
+    st.set_hide_empty(true).unwrap();
     let history = row(&v, "t_tool/history");
     assert_eq!((history.cells.as_slice(), history.bytes), (&["4".to_string()][..], Some(77)));
     assert_eq!(detail(history, "left"), Some("3 items left (protected or unreadable)"));
@@ -486,31 +497,39 @@ fn cleanup_view_confirm_lists_the_warnings_of_the_open_dialog() {
     assert_eq!(d.id, "confirm");
     assert_eq!(d.title, "Start cleaning?");
     assert_eq!(d.text, ["The selected files will be deleted permanently. Files in use are left where they are."]);
-    assert_eq!(d.warnings_title.as_deref(), Some("Warnings for the chosen options"));
-    assert_eq!(d.warnings, st.confirm_warnings);
-    assert!(d.warnings.iter().any(|w| w.starts_with("Toolchain – History: ")), "{:?}", d.warnings);
-    assert!(d.warnings.iter().any(|w| w.starts_with(st.natives[1].label)), "{:?}", d.warnings);
+    assert_eq!(d.caution_title.as_deref(), Some("2 items at the Caution level:"));
+    assert_eq!(d.cautions.len(), 2);
+    assert!(d.cautions.iter().any(|(l, _)| l == "Toolchain – History"), "{:?}", d.cautions);
+    assert!(d.cautions.iter().any(|(l, _)| l == st.natives[1].label), "{:?}", d.cautions);
+    assert_eq!(d.ack, Some(false));
+    assert!(!d.rows.is_empty(), "confirmation lists the selected items");
     // The confirmation carries its own numbers (the page decides nothing from the action label) and says it deletes for good.
     let clean = v.actions.iter().find(|a| a.id == "clean").expect("the clean action");
     assert_eq!(d.summary, [clean.label.clone(), v.status.text.clone()]);
     assert!(d.summary[0].starts_with("Clean ") && d.summary[1].contains(" to delete ("), "{:?}", d.summary);
     assert!(d.permanent);
-    assert!(d.rows.is_empty() && d.cautions.is_empty() && d.caution_title.is_none() && d.ack.is_none() && d.error.is_none());
-    // Primary first, as the old window's dialog had them.
+    assert!(d.error.is_none());
+    // Primary button stays disabled until ack is ticked, and confirm() refuses with NOT_READY.
     assert_eq!(d.buttons.iter().map(|b| (b.id.as_str(), b.label.as_str(), b.primary, b.enabled)).collect::<Vec<_>>(), [
-        ("continue", clean.label.as_str(), true, true),
+        ("continue", clean.label.as_str(), true, false),
         ("cancel", "Cancel", false, true),
     ]);
-    assert!(button(d, "continue").enabled);
+    assert_eq!(err(st.confirm(notifier())), crate::dev::NOT_READY);
+    st.set_ack(true).unwrap();
+    let v = view(&st, false);
+    assert_eq!(v.dialog.as_ref().unwrap().ack, Some(true));
+    assert!(button(v.dialog.as_ref().unwrap(), "continue").enabled);
     // Behind it the section is frozen.
     assert!(!action(&v, "analyze").enabled && !action(&v, "clean").enabled);
-    // The warnings are the ones of what is chosen now: nothing chosen with a warning, no title.
+    // Nothing chosen at the Caution level: no cautions, no ack, primary enabled immediately.
     st.close_confirm();
     assert!(view(&st, false).dialog.is_none());
     st.rule_sel.clear();
     st.request_clean().unwrap();
     let d = view(&st, false).dialog.unwrap();
     assert!(d.warnings.is_empty() && d.warnings_title.is_none());
+    assert!(d.cautions.is_empty() && d.caution_title.is_none() && d.ack.is_none());
+    assert!(button(&d, "continue").enabled);
 }
 
 #[test]
@@ -672,49 +691,45 @@ fn every_category_is_in_the_list_led_by_a_group_row() {
     // The menu and the list name the same categories in the same order; the first row is a category.
     let groups: Vec<(&str, &str)> = v.rows.iter().filter(|r| r.kind == RowKind::Group).map(|r| (r.id.as_str(), r.name.as_str())).collect();
     assert_eq!(groups, v.nav.iter().map(|n| (n.id.as_str(), n.name.as_str())).collect::<Vec<_>>());
-    assert_eq!(groups.len(), 6);
-    assert_eq!(v.rows[0].id, "builtin:System");
+    assert_eq!(groups.len(), 3);
+    assert_eq!(v.rows[0].id, "group:Windows");
     assert!(v.nav.iter().all(|n| !n.active), "no category is open: the page follows the scroll");
-    assert_eq!(rows_of(&v, "builtin:System"), builtin_ids("System"));
-    assert_eq!(rows_of(&v, "builtin:Explorer"), builtin_ids("Explorer"));
-    assert_eq!(rows_of(&v, "builtin:Advanced"), builtin_ids("Advanced"));
+    let mut expected_win = builtin_ids("Windows");
+    expected_win.extend(["native:clipboard".into(), "native:env_path".into()]);
+    assert_eq!(rows_of(&v, "group:Windows"), expected_win);
     assert_eq!(rows_of(&v, "winapp2"), ["section:Browsers", "w_gamma/cache", "section:Utilities", "w_alpha/cache", "w_beta/logs", "w_beta/temp"]);
     // The line of a category carries no description, level or detail: it is a heading with a box.
-    let g = row(&v, "builtin:System");
+    let g = row(&v, "group:Windows");
     assert_eq!((g.kind, g.parent.as_deref(), g.sub.as_deref(), g.level, g.muted), (RowKind::Group, None, None, None, false));
     assert!(g.detail.is_empty() && g.lines.is_empty() && g.size_text.is_none());
     // Two groups side by side keep their own rows: the same list holds them all.
     assert!(v.rows.iter().any(|r| r.id == "cat:0") && v.rows.iter().any(|r| r.id == "native:clipboard") && v.rows.iter().any(|r| r.id == "w_beta/temp"));
-    // Rules not loaded: the groups of the natives are there, Winapp2 is not.
+    // Rules not loaded: Windows holds built-ins and natives; Winapp2 is absent.
     let mut st = state();
     st.rules = None;
     let v = view(&st, false);
-    assert_eq!(v.rows.iter().filter(|r| r.kind == RowKind::Group).map(|r| r.id.as_str()).collect::<Vec<_>>(), ["builtin:System", "builtin:Explorer", "builtin:Advanced", "rules:Windows"]);
+    assert_eq!(v.rows.iter().filter(|r| r.kind == RowKind::Group).map(|r| r.id.as_str()).collect::<Vec<_>>(), ["group:Windows"]);
 }
 
 #[test]
 fn a_category_line_says_what_its_box_ticks() {
     let mut st = state();
     let v = view(&st, false);
-    // System is all default-on, Explorer all off.
-    let system = row(&v, "builtin:System");
-    assert_eq!((system.check, system.enabled), (Check::On, true));
-    assert_eq!(row(&v, "builtin:Explorer").check, Check::Off);
-    // Windows holds a ticked native and a Caution one: its box looks at the first only, and says so.
-    let windows = row(&v, "rules:Windows");
-    assert_eq!((windows.check, windows.enabled), (Check::On, true));
+    // Windows holds 6 default-on + 3 default-off built-ins + 1 default-on native + 1 Caution native: Mixed, with Caution explanation.
+    let windows = row(&v, "group:Windows");
+    assert_eq!((windows.check, windows.enabled), (Check::Mixed, true));
     assert_eq!(windows.why.as_deref(), Some("Caution items are not ticked by this box: tick them one by one."));
-    assert_eq!(row(&v, "builtin:System").why, None, "no Caution row, nothing to say");
-    // Ticking the Caution row by hand moves nothing on the box; unticking the other makes it Off.
+    // Ticking the Caution row by hand moves nothing on the box.
     st.toggle("native:env_path").unwrap();
-    assert_eq!(row(&view(&st, false), "rules:Windows").check, Check::On);
-    st.toggle("native:clipboard").unwrap();
-    assert_eq!(row(&view(&st, false), "rules:Windows").check, Check::Off);
-    // Some of them: Mixed.
-    st.toggle("cat:0").unwrap();
-    assert_eq!(row(&view(&st, false), "builtin:System").check, Check::Mixed);
+    assert_eq!(row(&view(&st, false), "group:Windows").check, Check::Mixed);
+    // Ticking the group box turns every eligible row on, leaving it On.
+    st.toggle("group:Windows").unwrap();
+    assert_eq!(row(&view(&st, false), "group:Windows").check, Check::On);
+    // Clicking again clears every eligible row, leaving it Off.
+    st.toggle("group:Windows").unwrap();
+    assert_eq!(row(&view(&st, false), "group:Windows").check, Check::Off);
     // A category with nothing the box can tick (a Caution row and an unsupported one): no box.
-    let dev = row(&v, "rules:Development & AI");
+    let dev = row(&v, "group:Development & AI");
     assert_eq!((dev.check, dev.enabled), (Check::None, false));
     assert!(dev.why.is_some());
     // Winapp2's sub-headings have a box over their own rows (nothing of theirs is ticked here); so does its category.
@@ -723,47 +738,38 @@ fn a_category_line_says_what_its_box_ticks() {
 
     // Figures appear once the analysis has answered there: files and bytes of the rows.
     let mut st = state();
-    assert!(row(&view(&st, false), "builtin:System").cells.is_empty() && row(&view(&st, false), "builtin:System").bytes.is_none());
+    assert!(row(&view(&st, false), "group:Windows").cells.is_empty() && row(&view(&st, false), "group:Windows").bytes.is_none());
     st.clean_view = CleanView::Analyzed;
     st.found[0] = Some(cleaner::Found { count: 5, bytes: 1000, ..Default::default() });
     st.found[1] = Some(cleaner::Found { count: 2_000, bytes: 24, ..Default::default() });
     let v = view(&st, false);
-    let system = row(&v, "builtin:System");
-    assert_eq!((system.cells.as_slice(), system.bytes), (&["2,005".to_string()][..], Some(1024)));
-    let explorer = row(&v, "builtin:Explorer");
-    assert!(explorer.cells.is_empty() && explorer.bytes.is_none(), "nothing answered there yet");
+    let windows = row(&v, "group:Windows");
+    assert_eq!((windows.cells.as_slice(), windows.bytes), (&["2,005".to_string()][..], Some(1024)));
+    let dev = row(&v, "group:Development & AI");
+    assert!(dev.cells.is_empty() && dev.bytes.is_none(), "nothing answered there yet");
     // A cleaning drops the figures: the report that follows is not an analysis.
     st.clean_view = CleanView::Cleaned;
-    assert!(row(&view(&st, false), "builtin:System").bytes.is_none());
+    assert!(row(&view(&st, false), "group:Windows").bytes.is_none());
 }
 
 #[test]
 fn a_category_box_ticks_what_it_can_and_never_a_caution_or_blocked_row() {
     let mut st = state();
-    // Windows: the clipboard is on, the PATH item (Caution) is off. The box is On, so a click clears the ticked ones.
-    st.toggle("rules:Windows").unwrap();
-    assert!(!st.rule_sel.contains("native:clipboard") && !st.rule_sel.contains("native:env_path"));
-    // Off: a click ticks the one it can, never the Caution row.
-    st.toggle("rules:Windows").unwrap();
+    // Windows starts Mixed (6 of 9 built-in + clipboard on, env_path Caution off): click ticks every eligible row, never Caution.
+    st.toggle("group:Windows").unwrap();
+    assert!(st.clean_sel.iter().all(|&b| b));
     assert!(st.rule_sel.contains("native:clipboard"));
     assert!(!st.rule_sel.contains("native:env_path"), "a Caution row is ticked one by one");
-    // A Caution row ticked by hand stays when the box clears the others.
+    assert_eq!(row(&view(&st, false), "group:Windows").check, Check::On);
+    // A Caution row ticked by hand stays when the group box clears the others.
     st.toggle("native:env_path").unwrap();
-    st.toggle("rules:Windows").unwrap();
+    st.toggle("group:Windows").unwrap();
+    assert!(st.clean_sel.iter().all(|&b| !b));
     assert!(st.rule_sel.contains("native:env_path") && !st.rule_sel.contains("native:clipboard"));
-    // Mixed: a click ticks them all.
-    st.toggle("cat:0").unwrap();
-    assert_eq!(row(&view(&st, false), "builtin:System").check, Check::Mixed);
-    st.toggle("builtin:System").unwrap();
-    assert!(builtin_ids("System").iter().all(|id| st.clean_sel[id[4..].parse::<usize>().unwrap()]));
-    assert_eq!(row(&view(&st, false), "builtin:System").check, Check::On);
-    st.toggle("builtin:System").unwrap();
-    assert!(builtin_ids("System").iter().all(|id| !st.clean_sel[id[4..].parse::<usize>().unwrap()]));
-    // The other categories did not move.
-    assert!(st.rule_sel.contains("native:env_path"));
+    assert_eq!(row(&view(&st, false), "group:Windows").check, Check::Off);
 
     // Nothing in Development & AI can be ticked in one go (Caution and unsupported): the box is refused.
-    assert_eq!(err(st.toggle("rules:Development & AI")), NOTHING_TO_TICK);
+    assert_eq!(err(st.toggle("group:Development & AI")), NOTHING_TO_TICK);
     assert!(!st.rule_sel.contains("t_tool/history") && !st.rule_sel.contains("t_tool/legacy"));
 
     // A blocked option (its program runs) is left alone by the Winapp2 box.
@@ -783,8 +789,8 @@ fn a_category_box_ticks_what_it_can_and_never_a_caution_or_blocked_row() {
 
     // A category the search hides cannot be ticked, and an unknown id is still unknown.
     st.set_search("zzz");
-    assert_eq!(err(st.toggle("builtin:System")), CATEGORY_HIDDEN);
-    assert!(st.toggle("builtin:Nope").is_err());
+    assert_eq!(err(st.toggle("group:Windows")), CATEGORY_HIDDEN);
+    assert!(st.toggle("group:Nope").is_err());
 }
 
 #[test]
@@ -801,21 +807,22 @@ fn select_all_ticks_every_row_it_can_and_none_clears_them() {
     assert!(!st.rule_sel.contains("t_tool/legacy"), "an unsupported option is not either");
     let v = view(&st, false);
     assert!(v.bulk);
-    for id in ["builtin:System", "builtin:Explorer", "builtin:Advanced", "rules:Windows", "winapp2"] {
+    for id in ["group:Windows", "winapp2"] {
         assert_eq!(row(&v, id).check, Check::On, "{id}");
     }
-    assert_eq!(row(&v, "rules:Development & AI").check, Check::None);
+    assert_eq!(row(&v, "group:Development & AI").check, Check::None);
     assert_eq!(v.subtitle, format!("17 items · {} selected", v.rows.iter().filter(|r| r.kind == RowKind::Item && r.check == Check::On).count()));
 
-    // A Caution row ticked by hand survives «None»; everything else it could tick goes.
+    // «None» clears every ticked row, including Caution rows ticked by hand.
     st.toggle("native:env_path").unwrap();
     st.select_all(false).unwrap();
     assert!(st.clean_sel.iter().all(|&b| !b));
-    assert_eq!(st.rule_sel.iter().map(String::as_str).collect::<Vec<_>>(), ["native:env_path"]);
+    assert!(st.rule_sel.is_empty(), "Select None clears Caution rows too");
     let v = view(&st, false);
-    assert!(["builtin:System", "builtin:Explorer", "builtin:Advanced", "rules:Windows", "winapp2"].iter().all(|id| row(&v, id).check == Check::Off));
+    assert!(["group:Windows", "winapp2"].iter().all(|id| row(&v, id).check == Check::Off));
 
     // Only what the list shows: the search keeps the rest as it was.
+    st.toggle("native:env_path").unwrap();
     st.set_search("beta");
     st.select_all(true).unwrap();
     assert_eq!(st.rule_sel.iter().cloned().collect::<std::collections::BTreeSet<_>>(), ["native:env_path", "w_beta/logs", "w_beta/temp"].map(String::from).into());
@@ -837,27 +844,27 @@ fn the_search_filters_every_category_and_leaves_the_menu_alone() {
     // By name: only the categories that have a matching row are in the list, each with its matching rows.
     st.set_search("toolchain");
     let v = view(&st, false);
-    assert_eq!(v.rows.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), ["rules:Development & AI", "t_tool/history", "t_tool/legacy"]);
-    assert_eq!(v.nav.len(), 6, "the menu still lists every category");
+    assert_eq!(v.rows.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), ["group:Development & AI", "t_tool/history", "t_tool/legacy"]);
+    assert_eq!(v.nav.len(), 3, "the menu still lists every category");
     assert_eq!(v.subtitle, "2 items · 0 selected");
     assert!(v.empty.is_none());
     // By description (any case, trimmed): the unsupported option is described as «Old files.».
     st.set_search("  OLD FILES ");
     let v = view(&st, false);
-    assert_eq!(v.rows.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), ["rules:Development & AI", "t_tool/legacy"]);
+    assert_eq!(v.rows.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), ["group:Development & AI", "t_tool/legacy"]);
     // A built-in category is found by its name too.
     st.set_search(cleaner::CATEGORIES[0].name);
     let v = view(&st, false);
-    assert_eq!(v.rows.first().map(|r| r.id.as_str()), Some("builtin:System"));
+    assert_eq!(v.rows.first().map(|r| r.id.as_str()), Some("group:Windows"));
     assert!(v.rows.iter().any(|r| r.id == "cat:0"));
     // No filter: everything again.
     st.set_search("");
-    assert_eq!(view(&st, false).rows.iter().filter(|r| r.kind == RowKind::Group).count(), 6);
+    assert_eq!(view(&st, false).rows.iter().filter(|r| r.kind == RowKind::Group).count(), 3);
     // The boxes follow the rows that are shown: the box of a category with some rows hidden reads its shown ones.
     st.toggle("cat:0").unwrap();
     st.set_search(cleaner::CATEGORIES[0].name);
     let v = view(&st, false);
-    assert_eq!(row(&v, "builtin:System").check, Check::Off, "the only shown row is off");
+    assert_eq!(row(&v, "group:Windows").check, Check::Off, "the only shown row is off");
 }
 
 #[test]
@@ -942,12 +949,12 @@ fn winapp2_search_matches_section_cleaner_or_option() {
     let v = view(&st, false);
     assert!(v.rows.is_empty() && !v.bulk);
     assert_eq!(v.empty, Some(EmptyView { title: "No matches".into(), text: "Nothing matches “zzz”.".into() }));
-    assert_eq!(v.nav.len(), 6, "the menu is not filtered");
+    assert_eq!(v.nav.len(), 3, "the menu is not filtered");
     // Rules not loaded yet: no Winapp2 entry (and no status line), the natives are there already.
     st.set_search("");
     st.rules = None;
     let v = view(&st, false);
-    assert_eq!(v.nav.iter().map(|n| n.id.as_str()).collect::<Vec<_>>(), ["builtin:System", "builtin:Explorer", "builtin:Advanced", "rules:Windows"]);
+    assert_eq!(v.nav.iter().map(|n| n.id.as_str()).collect::<Vec<_>>(), ["group:Windows"]);
     assert!(v.rows.iter().all(|r| r.id != "winapp2") && v.options.iter().all(|o| !matches!(o, OptionView::Text { .. })));
 }
 
@@ -1093,7 +1100,7 @@ fn a_saved_file_is_applied_over_the_defaults() {
 #[test]
 fn only_what_differs_from_the_defaults_is_written() {
     let st = defaults();
-    assert_eq!(prefs::Prefs::capture(&st.clean_sel, &st.rule_sel, &st.natives, st.only_old), prefs::Prefs::default());
+    assert_eq!(prefs::Prefs::capture(&st.clean_sel, &st.rule_sel, &st.natives, st.only_old, st.hide_empty), prefs::Prefs::default());
 }
 
 /// Every intent that changes a choice writes it, and the next start (whose rules have not loaded yet)
@@ -1110,6 +1117,7 @@ fn choices_come_back_at_the_next_start() {
     st.toggle("native:clipboard").unwrap();
     st.toggle("w_alpha/cache").unwrap();
     st.set_only_old(false).unwrap();
+    st.set_hide_empty(false).unwrap();
     assert!(st.store_err.is_none());
 
     let mut next = defaults().persisted(Store::at(path.clone()));
@@ -1117,6 +1125,7 @@ fn choices_come_back_at_the_next_start() {
     assert_eq!(next.clean_sel, st.clean_sel);
     assert_eq!(next.rule_sel, st.rule_sel);
     assert!(!next.only_old);
+    assert!(!next.hide_empty);
 
     next.toggle(&format!("cat:{thumbs}")).unwrap();
     let saved: prefs::Prefs = Store::at(path.clone()).read(CLEANUP).unwrap();

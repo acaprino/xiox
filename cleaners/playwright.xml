@@ -13,4 +13,10 @@
     <warning>To get them back, run `npx playwright install` again.</warning>
     <action command="delete" search="walk.all" path="$$browsers$$"/>
   </option>
+  <option id="mcp_browsers">
+    <label>Playwright MCP browser profiles</label>
+    <description>Removes browser data and profiles downloaded by Playwright MCP (ms-playwright-mcp).</description>
+    <warning>Playwright MCP will recreate its browser profile on next launch.</warning>
+    <action command="delete" search="walk.all" path="%LocalAppData%\ms-playwright-mcp"/>
+  </option>
 </cleaner>

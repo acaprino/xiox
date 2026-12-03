@@ -150,11 +150,25 @@ export class Controller {
     this.changed();
   }
 
+  /** Runs one top-bar action of `view`, passing the focused row for Storage's read-only row actions. */
+  runAction(view: SectionView, id: string): void {
+    const focus = view.section === 'storage' ? currentFocus(this.ui, view) : null;
+    void this.send(view.section, actionIntent(view.section, id, focus));
+  }
+
+  /** Refreshes the running-process snapshot on Cleanup when the window regains focus. */
+  refreshProcesses(): void {
+    const view = this.view;
+    if (this.open === 'cleanup' && view !== undefined && view.job === null && view.dialog === null && view.report === null) {
+      void this.send('cleanup', { kind: 'refreshProcesses' });
+    }
+  }
+
   /** The primary action (Enter on the list), the one Rust gave the key Enter. */
   primary(): void {
     const view = this.view;
     const action = view === undefined ? null : actionForKey(view, 'Enter');
-    if (view !== undefined && action !== null) void this.send(view.section, actionIntent(view.section, action.id));
+    if (view !== undefined && action !== null) this.runAction(view, action.id);
   }
 
   /** The row the selection is on: the details follow it. */

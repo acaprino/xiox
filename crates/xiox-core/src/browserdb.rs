@@ -191,6 +191,12 @@ const BROWSERS: &[BrowserDef] = &[
         ],
     },
     BrowserDef {
+        name: "Zen Browser",
+        layout: Layout::Gecko,
+        processes: &["zen.exe"],
+        roots: &[roaming(r"zen\Profiles")],
+    },
+    BrowserDef {
         name: "Thunderbird",
         layout: Layout::Gecko,
         processes: &["thunderbird.exe"],

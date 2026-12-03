@@ -74,6 +74,7 @@ pub enum RowKind {
 pub enum ColumnKind {
     Name,
     Cell,
+    Count,
     Level,
     Size,
 }
@@ -368,13 +369,26 @@ pub enum CleanupIntent {
     Toggle { row: String },
     SelectAll { on: bool },
     SetOnlyOld { on: bool },
+    SetHideEmpty { on: bool },
     Search { text: String },
     Analyze,
     OpenConfirm,
+    SetAck { on: bool },
     Confirm,
     CloseDialog,
     Cancel,
     OpenKeepList,
+    RefreshProcesses,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase", deny_unknown_fields)]
+pub enum StorageIntent {
+    Select { target: String },
+    Analyze,
+    Cancel,
+    OpenFolder { row: String },
+    AddToDevelopers { row: String },
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -800,6 +814,13 @@ mod tests {
         assert_eq!(serde_json::to_value(DevIntent::OpenConfirm).unwrap(), json!({ "kind": "openConfirm" }));
         assert_eq!(serde_json::to_value(RegistryIntent::Fix { backup: true }).unwrap(), json!({ "kind": "fix", "backup": true }));
         assert_eq!(serde_json::to_value(CleanupIntent::SetOnlyOld { on: true }).unwrap(), json!({ "kind": "setOnlyOld", "on": true }));
+        assert_eq!(serde_json::to_value(CleanupIntent::SetHideEmpty { on: false }).unwrap(), json!({ "kind": "setHideEmpty", "on": false }));
+        assert_eq!(serde_json::to_value(CleanupIntent::SetAck { on: true }).unwrap(), json!({ "kind": "setAck", "on": true }));
+        assert_eq!(serde_json::to_value(CleanupIntent::RefreshProcesses).unwrap(), json!({ "kind": "refreshProcesses" }));
+        assert_eq!(serde_json::to_value(StorageIntent::Select { target: "drive:C".into() }).unwrap(), json!({ "kind": "select", "target": "drive:C" }));
+        assert_eq!(serde_json::to_value(StorageIntent::OpenFolder { row: "hl:downloads".into() }).unwrap(), json!({ "kind": "openFolder", "row": "hl:downloads" }));
+        assert_eq!(serde_json::to_value(StorageIntent::AddToDevelopers { row: "dir:C:0".into() }).unwrap(), json!({ "kind": "addToDevelopers", "row": "dir:C:0" }));
+        assert_eq!(serde_json::to_value(ColumnKind::Count).unwrap(), json!("count"));
         // Cleanup selects all the way Registry and Developers do; it has no `select` any more.
         assert_eq!(serde_json::to_value(CleanupIntent::SelectAll { on: true }).unwrap(), json!({ "kind": "selectAll", "on": true }));
         assert!(serde_json::from_value::<CleanupIntent>(json!({ "kind": "select", "category": "builtin:System" })).is_err());

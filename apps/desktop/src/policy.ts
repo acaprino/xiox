@@ -29,11 +29,24 @@ export function panelOptions(view: Pick<SectionView, 'nav' | 'section' | 'option
 /** The actions that start the work of a section: an empty list offers the one that is enabled. */
 const START_ACTIONS: ReadonlySet<string> = new Set(['analyze', 'scan']);
 
+/** Actions shown in the window action bar (Storage's secondary `addDev` lives in the wrapping panel toolbar). */
+export function barActions(view: Pick<SectionView, 'section' | 'actions'>): ActionView[] {
+  return view.section === 'storage' ? view.actions.filter((a) => a.id !== 'addDev') : view.actions;
+}
+
+/** Secondary Storage action placed in the panel toolbar once results are on screen. */
+export function storageAddDevAction(view: Pick<SectionView, 'section' | 'actions'>): ActionView | null {
+  return view.section === 'storage' ? (view.actions.find((a) => a.id === 'addDev') ?? null) : null;
+}
+
 /** Why an action cannot be pressed now, in a sentence; null when it can (or when a dialog covers the window anyway). */
 export function disabledReason(view: SectionView, action: ActionView): string | null {
   if (action.enabled || view.dialog !== null) return null;
   if (view.job !== null) return `Wait for “${view.job.label}” to finish, or cancel it.`;
   const start = view.actions.find((a) => START_ACTIONS.has(a.id) && a.enabled);
+  if (view.section === 'storage' && (action.id === 'open' || action.id === 'addDev')) {
+    return start ? `Run “${start.label}” first.` : 'Select an item first.';
+  }
   return start ? `Run “${start.label}” and tick at least one item first.` : 'Tick at least one item first.';
 }
 

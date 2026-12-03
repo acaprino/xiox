@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use xiox_app::tray::{AutoClean, SentinelSettings};
 use xiox_core::notify::SectionId;
-use xiox_core::view::{AboutView, AppInfo, CleanupIntent, DevIntent, RegistryIntent, SectionView, SentinelView};
+use xiox_core::view::{AboutView, AppInfo, CleanupIntent, DevIntent, RegistryIntent, SectionView, SentinelView, StorageIntent};
 
 pub trait Backend: Send + Sync + 'static {
     fn app_info(&self) -> AppInfo;
@@ -19,6 +19,7 @@ pub trait Backend: Send + Sync + 'static {
     fn cleanup(&self, i: CleanupIntent) -> CmdResult<SectionView>;
     fn registry(&self, i: RegistryIntent) -> CmdResult<SectionView>;
     fn developers(&self, i: DevIntent) -> CmdResult<SectionView>;
+    fn storage(&self, i: StorageIntent) -> CmdResult<SectionView>;
     /// A folder for Developers to analyze too. The path comes from the folder picker the command opens
     /// in Rust, never from the page.
     fn add_root(&self, dir: PathBuf) -> CmdResult<SectionView>;

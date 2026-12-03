@@ -188,18 +188,17 @@ pub fn present(cleaner: &Cleaner, env: &Env, reg_exists: &dyn Fn(&RegItem) -> bo
     let guard = Guard::new(env);
     cleaner.options.iter().flat_map(|o| &o.actions).any(|a| match a {
         Action::Files { path, .. } => expand(path, env).iter().any(|p| {
-            let base: PathBuf = p
-                .components()
-                .take_while(|c| !has_wildcard(&c.as_os_str().to_string_lossy()))
-                .collect();
-            if base.as_os_str().is_empty() || guard.protected(&base).is_some() {
-                return false;
-            }
             let wild = p
                 .components()
                 .any(|c| has_wildcard(&c.as_os_str().to_string_lossy()));
             if !wild {
-                return std::fs::symlink_metadata(&base).is_ok();
+                if p.as_os_str().is_empty() || guard.protected(p).is_some() {
+                    return false;
+                }
+                return std::fs::symlink_metadata(p).is_ok();
+            }
+            if guard.protected(p).is_some() {
+                return false;
             }
             has_real_match(p, &guard, env)
         }),
@@ -240,6 +239,13 @@ fn has_real_match(path: &Path, guard: &Guard, env: &Env) -> bool {
     };
     let prefix: PathBuf = comps[..first].iter().collect();
     if prefix.as_os_str().is_empty() || chain_has_link(&prefix, env) || !is_real_dir(&prefix) {
+        return false;
+    }
+    // Directly under a protected folder (%UserProfile%, %LocalAppData%, drive root…), a bare
+    // wildcard like `*` or `*.*` would scan unrelated user folders: require at least one literal
+    // character in that component (e.g. `ms-playwright*` or `Demo*`).
+    let first_pat = comps[first].as_os_str().to_string_lossy();
+    if guard.protected(&prefix).is_some() && first_pat.chars().all(|c| matches!(c, '*' | '?' | '.')) {
         return false;
     }
     let mut budget = PRESENT_BUDGET;
@@ -1778,5 +1784,29 @@ mod tests {
         let c = collect(&opt(vec![rule(r"%AppData%\Discord*")]), &e, &never);
         assert_eq!(names(&c, &appdata), vec![r"DiscordPTB\d.log", r"Discord\c.log"]);
         assert!(appdata.join("Microsoft").join("a.log").exists());
+    }
+
+    #[test]
+    fn present_allows_specific_wildcards_under_protected_parents_but_not_broad_stars() {
+        let t = tempfile::tempdir().unwrap();
+        let profile = t.path().join("u");
+        let local = profile.join("AppData").join("Local");
+        write(&profile.join(".codex").join("logs_1.sqlite"), "db");
+        write(&local.join("DemoApp").join("cache.bin"), "x");
+        let e = env(&[
+            ("userprofile", &profile.to_string_lossy()),
+            ("localappdata", &local.to_string_lossy()),
+        ]);
+        let glob = |p: &str| Action::Files {
+            path: p.into(),
+            patterns: vec![],
+            recurse: false,
+            remove_self: false,
+            search: Search::Glob,
+        };
+        assert!(present(&cleaner(vec![glob(r"%UserProfile%\.codex\logs_*.sqlite*")]), &e, &never));
+        assert!(present(&cleaner(vec![walk_all(r"%LocalAppData%\Demo*")]), &e, &never));
+        assert!(!present(&cleaner(vec![walk_all(r"%UserProfile%\*")]), &e, &never));
+        assert!(!present(&cleaner(vec![walk_all(r"%LocalAppData%\*")]), &e, &never));
     }
 }

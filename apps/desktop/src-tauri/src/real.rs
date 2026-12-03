@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use xiox_app::tray::{AutoClean, SentinelSettings};
 use xiox_core::app::Core;
 use xiox_core::notify::SectionId;
-use xiox_core::view::{AboutView, AppInfo, CleanupIntent, DevIntent, RegistryIntent, SectionView, SentinelView};
+use xiox_core::view::{AboutView, AppInfo, CleanupIntent, DevIntent, RegistryIntent, SectionView, SentinelView, StorageIntent};
 
 fn sentinel_error(message: String) -> CmdError {
     if message == crate::sentinel::NOT_HERE { CmdError::refused(message) } else { CmdError::failed(message) }
@@ -71,6 +71,10 @@ impl Backend for RealBackend {
 
     fn developers(&self, i: DevIntent) -> CmdResult<SectionView> {
         self.core().developers(i).map_err(CmdError::refused)
+    }
+
+    fn storage(&self, i: StorageIntent) -> CmdResult<SectionView> {
+        self.core().storage(i).map_err(CmdError::refused)
     }
 
     fn add_root(&self, dir: PathBuf) -> CmdResult<SectionView> {

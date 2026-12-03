@@ -7,7 +7,7 @@ import { Panel } from '@acaprino/sigrid/layout';
 import { Button, Cell, Icon, Progress } from '@acaprino/sigrid/primitives';
 import type { Controller } from '../controller.ts';
 import { actionIntent, optionIntent, searchIntent } from '../intents.ts';
-import { emptyAction, flatToggle, layoutChoice, panelOptions } from '../policy.ts';
+import { disabledReason, emptyAction, flatToggle, layoutChoice, panelOptions, storageAddDevAction } from '../policy.ts';
 import { foldedGroups, searching, shownRows } from '../state.ts';
 import type { AppInfo, SectionView } from '../types.ts';
 import { useAfter } from './hooks.ts';
@@ -50,6 +50,7 @@ export function SectionScreen({ c, app, view, field }: { c: Controller; app: App
   const groups = view.rows.filter((r) => r.kind === 'group');
   const anyOpen = groups.some((g) => !foldedGroups(ui, view).has(g.id));
   const hasOptions = panelOptions(view).length > 0;
+  const addDev = blank ? null : storageAddDevAction(view);
   const layout = layoutChoice(view);
   // Beside Options in a wide window; under the header in a narrow one, whose row wraps (the header's does not, and would run off the page).
   const wide = useMedia('(width >= 860px)');
@@ -72,6 +73,13 @@ export function SectionScreen({ c, app, view, field }: { c: Controller; app: App
       {groups.length >= 2 ? (
         <Button variant="outline" size="sm" disabled={searching(view)} onClick={() => c.foldAll(anyOpen)}>{anyOpen ? 'Fold all' : 'Open all'}</Button>
       ) : null}
+      {addDev ? (
+        <Button
+          variant="outline" size="sm" disabled={!addDev.enabled}
+          title={disabledReason(view, addDev) ?? 'Add the selected folder to Developers search roots'}
+          onClick={() => { c.runAction(view, addDev.id); }}
+        >{addDev.label}</Button>
+      ) : null}
       {wide ? null : flat}
     </>
   );
@@ -83,7 +91,9 @@ export function SectionScreen({ c, app, view, field }: { c: Controller; app: App
         <>
           {wide ? flat : null}
           <Button variant="ghost" size="sm" aria-pressed={ui.inspector === 'details'} title="The details of the selected row (i)" onClick={() => c.toggleInspector('details')}><Icon name="info" />Details</Button>
-          <Button variant="ghost" size="sm" aria-pressed={ui.inspector === 'options'} disabled={!hasOptions} title={hasOptions ? 'The options of this section (o)' : 'This section has no options'} onClick={() => c.toggleInspector('options')}><Icon name="settings" />Options</Button>
+          {hasOptions ? (
+            <Button variant="ghost" size="sm" aria-pressed={ui.inspector === 'options'} title="The options of this section (o)" onClick={() => c.toggleInspector('options')}><Icon name="settings" />Options</Button>
+          ) : null}
         </>
       }
       tools={tools}

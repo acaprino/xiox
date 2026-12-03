@@ -7,13 +7,14 @@
 use std::sync::mpsc::Sender;
 use std::sync::Arc;
 
-/// The three sections of the window. Serialised in lower case (`"cleanup"`, ...).
+/// The four sections of the window. Serialised in lower case (`"cleanup"`, ...).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum SectionId {
     Cleanup,
     Registry,
     Developers,
+    Storage,
 }
 
 /// "Something changed in this section, poll it". May be called from any thread, at any time.

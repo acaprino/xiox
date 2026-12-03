@@ -71,6 +71,7 @@ pub fn analyze(fs: &dyn Files) -> NativeFound {
             count: 1,
             files: 1,
             bytes,
+            size_text: None,
             skipped: 0,
             items: vec![ITEM_KEY.to_string()],
         },

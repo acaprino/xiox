@@ -7,6 +7,7 @@ import { Icon } from '@acaprino/sigrid/primitives';
 import { actionCommandId, actionForKey, actionKeys, COMMAND } from '../commands.ts';
 import type { Controller } from '../controller.ts';
 import { actionIntent } from '../intents.ts';
+import { panelOptions } from '../policy.ts';
 import type { ActionView, SectionView } from '../types.ts';
 
 /** The one action of the view with this id, as a command with the key Rust gave it: a disabled action answers no key. */
@@ -18,7 +19,7 @@ function useAction(c: Controller, view: SectionView | undefined, id: string): vo
     group: 'Section',
     keys: action === undefined ? undefined : actionKeys(action),
     when: action !== undefined && action.enabled && view?.dialog === null && !c.ui.settings,
-    run: () => { if (view !== undefined && action !== undefined) void c.send(view.section, actionIntent(view.section, action.id)); },
+    run: () => { if (view !== undefined && action !== undefined) c.runAction(view, action.id); },
   });
 }
 
@@ -42,10 +43,12 @@ export function useXioxCommands(c: Controller): void {
   useAction(c, view, 'scan');
   useAction(c, view, 'clean');
   useAction(c, view, 'fix');
+  useAction(c, view, 'open');
+  useAction(c, view, 'addDev');
   useAction(c, view, 'cancel');
   useCommand({ id: COMMAND.sort, label: 'Order by the next column', group: 'List', keys: 's', icon: <Icon name="moveDown" />, when: listed, run: () => c.cycleSort(false) });
   useCommand({ id: COMMAND.sortReverse, label: 'Turn the order round', group: 'List', keys: 'Shift+S', icon: <Icon name="moveUp" />, when: listed, run: () => c.cycleSort(true) });
   useCommand({ id: COMMAND.details, label: 'Show the details of the row', group: 'List', keys: 'i', icon: <Icon name="info" />, when: listed, checked: c.ui.inspector === 'details', run: () => c.toggleInspector('details') });
-  useCommand({ id: COMMAND.options, label: 'Show the options of the section', group: 'List', keys: 'o', icon: <Icon name="settings" />, when: listed, checked: c.ui.inspector === 'options', run: () => c.toggleInspector('options') });
+  useCommand({ id: COMMAND.options, label: 'Show the options of the section', group: 'List', keys: 'o', icon: <Icon name="settings" />, when: listed && panelOptions(view).length > 0, checked: c.ui.inspector === 'options', run: () => c.toggleInspector('options') });
   useCommand({ id: COMMAND.escape, label: 'Cancel or close', group: 'List', keys: 'Escape', run: () => escape(c) });
 }

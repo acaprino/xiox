@@ -52,8 +52,8 @@ const sum = (values: SortValue[]): number | null => {
   return sized.length === 0 ? null : sized.reduce((a, b) => a + b, 0);
 };
 
-/** The direction a column takes on its first click: sizes and levels from the top, texts and dates from A and from the oldest. */
-const naturalDesc = (kind: ColumnKind): boolean => kind === 'size' || kind === 'level';
+/** The direction a column takes on its first click: sizes, counts and levels from the top, texts and dates from A and from the oldest. */
+const naturalDesc = (kind: ColumnKind): boolean => kind === 'size' || kind === 'level' || kind === 'count';
 
 /** The order of `key` over these columns; the default when there is no key or the list has no such column (another category of Developers). */
 export function orderFor(columns: ColumnView[], key: SortKey | null): Order {
@@ -65,10 +65,11 @@ export function orderFor(columns: ColumnView[], key: SortKey | null): Order {
     case 'name': return { kind: 'name', value: (r) => r.name, desc };
     case 'size': return { ...BY_SIZE, desc };
     case 'level': return { kind: 'level', value: (r) => (r.level === null ? null : LEVEL_RANK[r.level]), desc };
-    case 'cell': {
-      // The cells of a row follow its `cell` columns in order.
-      const i = columns.slice(0, at).filter((c) => c.kind === 'cell').length;
-      return { kind: 'cell', value: (r) => cellValue(r.cells[i]), desc };
+    case 'cell':
+    case 'count': {
+      // The cells of a row follow its `cell` and `count` columns in order.
+      const i = columns.slice(0, at).filter((c) => c.kind === 'cell' || c.kind === 'count').length;
+      return { kind: column.kind, value: (r) => cellValue(r.cells[i]), desc };
     }
   }
 }

@@ -18,17 +18,24 @@ pub struct Prefs {
     /// from the default: a native's `default_on`, off for an option.
     pub items: BTreeMap<String, bool>,
     pub only_old: bool,
+    pub hide_empty: bool,
 }
 
 impl Default for Prefs {
     fn default() -> Self {
-        Prefs { categories: BTreeMap::new(), items: BTreeMap::new(), only_old: true }
+        Prefs { categories: BTreeMap::new(), items: BTreeMap::new(), only_old: true, hide_empty: true }
     }
 }
 
 impl Prefs {
     /// The choices on screen as differences from the defaults (`sel` follows `CATEGORIES`).
-    pub fn capture(sel: &[bool], chosen: &HashSet<String>, natives: &[native::NativeItem], only_old: bool) -> Prefs {
+    pub fn capture(
+        sel: &[bool],
+        chosen: &HashSet<String>,
+        natives: &[native::NativeItem],
+        only_old: bool,
+        hide_empty: bool,
+    ) -> Prefs {
         let categories = cleaner::CATEGORIES
             .iter()
             .zip(sel.iter().copied())
@@ -38,12 +45,12 @@ impl Prefs {
         let defaults = rules::native_defaults(natives);
         let on = chosen.difference(&defaults).map(|k| (k.clone(), true));
         let off = defaults.difference(chosen).map(|k| (k.clone(), false));
-        Prefs { categories, items: on.chain(off).collect(), only_old }
+        Prefs { categories, items: on.chain(off).collect(), only_old, hide_empty }
     }
 
     /// Applies the choices over the defaults. A category name `CATEGORIES` no longer has is ignored; an
     /// unknown item key is harmless in `chosen`, as only the rows the list shows are read from it.
-    pub fn apply(&self, sel: &mut [bool], chosen: &mut HashSet<String>, only_old: &mut bool) {
+    pub fn apply(&self, sel: &mut [bool], chosen: &mut HashSet<String>, only_old: &mut bool, hide_empty: &mut bool) {
         for (c, on) in cleaner::CATEGORIES.iter().zip(sel.iter_mut()) {
             if let Some(&v) = self.categories.get(c.name) {
                 *on = v;
@@ -57,5 +64,6 @@ impl Prefs {
             }
         }
         *only_old = self.only_old;
+        *hide_empty = self.hide_empty;
     }
 }

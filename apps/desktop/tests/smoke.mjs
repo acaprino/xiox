@@ -15,7 +15,7 @@ mkdirSync(out, { recursive: true });
 
 const fixture = JSON.parse(readFileSync(`${here}../fixtures/views.json`, 'utf8'));
 export const STATES = Object.entries(fixture.views).flatMap(([section, states]) => Object.keys(states).map((state) => [section, state]));
-const TITLES = { cleanup: 'Cleanup', registry: 'Registry', developers: 'Developers' };
+const TITLES = { cleanup: 'Cleanup', registry: 'Registry', developers: 'Developers', storage: 'Storage' };
 /** The widths where the frame changes (340 is the smallest, 620 and 860 and 1000 are its steps) and a wide one. */
 const SIZES = [[340, 700], [620, 700], [1000, 640], [1440, 900]];
 
@@ -108,8 +108,8 @@ try {
   // ---- the window: views, the title, the status and the foot ------------------------------------------------------------------
   {
     const page = await open(1280, 800);
-    const views = page.getByRole('button', { name: /^(Cleanup|Registry|Developers|Settings)$/ });
-    expect(await views.count() >= 4, 'the four views are in the bar');
+    const views = page.getByRole('button', { name: /^(Cleanup|Registry|Developers|Storage|Settings)$/ });
+    expect(await views.count() >= 5, 'the five views are in the bar');
     expect(await page.getByRole('navigation', { name: 'Categories' }).count() === 1, 'Cleanup has its sidebar of categories');
     expect(await page.getByRole('status').count() >= 1, 'the status row is a live region');
     expect(await page.getByRole('treegrid', { name: 'Cleanup' }).count() === 1, 'the list is a treegrid with the section\'s title');
@@ -137,8 +137,8 @@ try {
     await fit(page, 'cleanup analyzed');
 
     // A category's box is tri-state and a click on a row's box goes to the model as a toggle of its id.
-    const systemBox = page.getByRole('checkbox', { name: /^System: tick or clear/ });
-    expect(await systemBox.getAttribute('aria-checked') === 'mixed', 'a category of which some rows are ticked says mixed');
+    const windowsBox = page.getByRole('checkbox', { name: /^Windows: tick or clear/ });
+    expect(await windowsBox.getAttribute('aria-checked') === 'mixed', 'a category of which some rows are ticked says mixed');
     const bin = page.getByRole('checkbox', { name: 'Windows log files' });
     expect(await bin.getAttribute('aria-checked') === 'false', 'a row that is not ticked says so');
     await clear(page);
@@ -170,20 +170,20 @@ try {
     await page.keyboard.press('i');
 
     // A group folds with its caret and with Left; «Fold all» folds every category.
-    const system = page.getByRole('row', { name: /^System/ }).first();
-    expect(await system.getAttribute('aria-expanded') === 'true', 'a short category starts open');
+    const windows = page.getByRole('row', { name: /^Windows/ }).first();
+    expect(await windows.getAttribute('aria-expanded') === 'true', 'a short category starts open');
     await page.getByRole('button', { name: 'Fold all' }).click();
     await settle(page);
     expect(await page.getByRole('row', { name: /Recycle Bin/ }).count() === 0, 'the rows of a folded category are still drawn');
     expect(await page.getByRole('button', { name: 'Open all' }).count() === 1, 'Fold all does not become Open all');
     await page.getByRole('button', { name: 'Open all' }).click();
 
-    // A click on a column's heading orders the list, and says so.
+    // A click on a column's heading orders the list, and says so (Files is a numeric count: largest first).
     await page.getByRole('button', { name: 'Sort by Files' }).click();
     await settle(page);
-    expect(await page.getByRole('columnheader', { name: 'Files' }).getAttribute('aria-sort') === 'ascending', 'the clicked column is not marked ascending');
+    expect(await page.getByRole('columnheader', { name: 'Files' }).getAttribute('aria-sort') === 'descending', 'the clicked count column is not marked descending');
     await page.getByRole('button', { name: 'Sort by Files' }).click();
-    expect(await page.getByRole('columnheader', { name: 'Files' }).getAttribute('aria-sort') === 'descending', 'a second click does not turn the order round');
+    expect(await page.getByRole('columnheader', { name: 'Files' }).getAttribute('aria-sort') === 'ascending', 'a second click does not turn the order round');
     await page.keyboard.press('s');
     await settle(page);
 
@@ -208,7 +208,15 @@ try {
     await dialog.waitFor();
     await settle(page, 400);
     expect(await dialog.getByRole('button', { name: 'Cancel' }).evaluate((el) => el === document.activeElement), 'the confirmation does not start on Cancel');
-    expect(await dialog.getByRole('button', { name: 'Clean 8 items' }).count() === 1, 'the confirming button does not carry the verb and the object');
+    const confirmBtn = dialog.getByRole('button', { name: 'Clean 8 items' });
+    expect(await confirmBtn.count() === 1, 'the confirming button does not carry the verb and the object');
+    const cleanupAck = dialog.getByRole('checkbox', { name: 'I have read the warnings' });
+    expect(await cleanupAck.count() === 1, 'Cleanup confirmation with caution items lacks «I have read the warnings»');
+    expect(await confirmBtn.isDisabled(), 'Cleanup confirmation button is enabled before the warnings are read');
+    await tick(cleanupAck);
+    await settle(page);
+    expect(await sent(page, 'cleanup', 'setAck', (a) => a.intent.on === true), 'ticking Cleanup warnings sent no setAck');
+    expect(await dialog.getByRole('button', { name: 'Clean 8 items' }).isEnabled(), 'ticking Cleanup warnings did not enable Clean 8 items');
     await page.screenshot({ path: `${out}cleanup-confirm.png` });
     await fit(page, 'cleanup confirm');
     await page.keyboard.press('Escape');
@@ -324,6 +332,32 @@ try {
     await page.close();
   }
 
+  // ---- Storage (read-only) ----------------------------------------------------------------------------------------------------------
+  {
+    const page = await open(1280, 800);
+    await go(page, 'storage', 'highlights');
+    expect(await page.getByRole('row', { name: /Fixed paging file/ }).count() >= 1, 'Storage highlights do not show the paging file');
+    expect(await page.getByRole('button', { name: 'Options' }).count() === 0, 'Storage hides Options when there are no options');
+    await clear(page);
+    await page.getByRole('button', { name: /^Drive C:/ }).click();
+    await settle(page);
+    expect(await sent(page, 'storage', 'select', (a) => a.intent.target === 'drive:C'), 'clicking a drive sent no select');
+    await page.getByRole('row', { name: /Users/ }).getByRole('button', { name: /Open|Unfold/ }).click();
+    await settle(page);
+    expect(await page.getByRole('row', { name: /alex/ }).count() >= 1, 'expanding Users did not reveal its subfolder');
+    await clear(page);
+    await page.getByRole('button', { name: 'Open in Explorer' }).click();
+    await settle(page);
+    expect(await sent(page, 'storage', 'openFolder'), 'Open in Explorer sent no openFolder');
+    await clear(page);
+    await page.getByRole('button', { name: 'Add to Developers' }).click();
+    await settle(page);
+    expect(await sent(page, 'storage', 'addToDevelopers'), 'Add to Developers sent no addToDevelopers');
+    await fit(page, 'storage drive');
+    await page.screenshot({ path: `${out}storage-drive.png` });
+    await page.close();
+  }
+
   // ---- Settings, the palette and the scheme -----------------------------------------------------------------------------------------
   {
     const page = await open(1280, 800);
@@ -360,7 +394,7 @@ try {
     const palette = page.getByRole('dialog');
     await palette.waitFor();
     const text = await palette.innerText();
-    for (const word of ['Go to Cleanup', 'Go to Registry', 'Go to Developers', 'Light', 'Dark']) expect(text.includes(word), `the palette lacks ${word}`);
+    for (const word of ['Go to Cleanup', 'Go to Registry', 'Go to Developers', 'Go to Storage', 'Light', 'Dark']) expect(text.includes(word), `the palette lacks ${word}`);
     await page.getByRole('option', { name: /Light/ }).first().click().catch(() => page.keyboard.type('Light'));
     await page.keyboard.press('Enter');
     await settle(page, 400);

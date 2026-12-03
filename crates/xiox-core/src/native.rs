@@ -37,6 +37,9 @@ pub struct NativeFound {
     /// Quanti di `count` sono file (il «N file» del titolo dell'analisi).
     pub files: u64,
     pub bytes: u64,
+    /// Optional label in the Size column when `bytes` is 0 because space reclaimed is variable
+    /// (e.g. WSL disk compaction or WinSxS).
+    pub size_text: Option<String>,
     /// Lasciati dall'analisi (protetti, nome non leggibile).
     pub skipped: u64,
     /// Su cosa può agire `clean` (canali, percorsi dei `.lnk`, `"clipboard"`…).
@@ -93,7 +96,10 @@ pub fn all() -> Vec<NativeItem> {
     v.extend(crate::envpath::items());
     v.extend(crate::netcreds::items());
     v.extend(crate::winold::items());
+    v.extend(crate::winupdate::items());
     v.extend(crate::hibernate::items());
+    v.extend(crate::rustup_clean::items());
+    v.extend(crate::claude_versions::items());
     v.extend(crate::wsl::items());
     v.extend(crate::wipe::items());
     v
@@ -132,11 +138,13 @@ pub fn run_natives(
             return;
         }
         progress(k, format!("{verb} – {}", item.label));
-        if let Some(why) = crate::rules::native_blocked(item, &processes()) {
-            let mut skipped = NativeCleaned::default();
-            skipped.note(format!("Skipped: {why}"));
-            emit(item, NativeFound::default(), also_clean.then_some(skipped));
-            continue;
+        if also_clean {
+            if let Some(why) = crate::rules::native_blocked(item, &processes()) {
+                let mut skipped = NativeCleaned::default();
+                skipped.note(format!("Skipped: {why}"));
+                emit(item, NativeFound::default(), Some(skipped));
+                continue;
+            }
         }
         if also_clean && item.needs_preview {
             let Some(found) = previews(item) else {

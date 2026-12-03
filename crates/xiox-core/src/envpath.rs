@@ -671,7 +671,7 @@ pub fn clean_path(sys: &dyn PathSys, exp: &dyn Expander, found: &NativeFound, ca
     if let Some(p) = plans.iter().find(|p| p.root == RegRoot::Hklm) {
         if !sys.system_writable() {
             out.failed += p.wanted.len() as u64;
-            out.note(format!("Sistema: {ADMIN_ONLY}"));
+            out.note(format!("System: {ADMIN_ONLY}"));
             plans.retain(|p| p.root != RegRoot::Hklm);
         }
     }

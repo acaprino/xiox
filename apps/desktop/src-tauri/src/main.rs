@@ -225,6 +225,7 @@ fn main() {
             commands::cleanup,
             commands::registry,
             commands::developers,
+            commands::storage,
             commands::developers_add_root,
             commands::save_report,
         ])

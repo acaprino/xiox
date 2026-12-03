@@ -15,17 +15,24 @@ test('actions, buttons and options map to their section\'s intent', () => {
   // Top bar actions.
   assert.deepEqual(actionIntent('cleanup', 'analyze'), { kind: 'analyze' });
   assert.deepEqual(actionIntent('developers', 'analyze'), { kind: 'analyze' });
+  assert.deepEqual(actionIntent('storage', 'analyze'), { kind: 'analyze' });
   assert.deepEqual(actionIntent('registry', 'scan'), { kind: 'scan' });
   assert.deepEqual(actionIntent('cleanup', 'clean'), { kind: 'openConfirm' });
   assert.deepEqual(actionIntent('developers', 'clean'), { kind: 'openConfirm' });
   assert.deepEqual(actionIntent('registry', 'fix'), { kind: 'openFix' });
   assert.deepEqual(actionIntent('cleanup', 'cancel'), { kind: 'cancel' });
   assert.deepEqual(actionIntent('developers', 'cancel'), { kind: 'cancel' });
+  assert.deepEqual(actionIntent('storage', 'cancel'), { kind: 'cancel' });
+  assert.deepEqual(actionIntent('storage', 'open', 'hl:downloads'), { kind: 'openFolder', row: 'hl:downloads' });
+  assert.equal(actionIntent('storage', 'open', null), null);
+  assert.deepEqual(actionIntent('storage', 'addDev', 'dir:C:0'), { kind: 'addToDevelopers', row: 'dir:C:0' });
+  assert.equal(actionIntent('storage', 'addDev', null), null);
   // An id that belongs to another section, or to none, sends nothing.
   assert.equal(actionIntent('registry', 'analyze'), null);
   assert.equal(actionIntent('cleanup', 'scan'), null);
   assert.equal(actionIntent('cleanup', 'fix'), null);
   assert.equal(actionIntent('registry', 'clean'), null);
+  assert.equal(actionIntent('storage', 'clean'), null);
   assert.equal(actionIntent('developers', 'nothing'), null);
 
   // Dialog buttons.
@@ -44,6 +51,8 @@ test('actions, buttons and options map to their section\'s intent', () => {
   // Options.
   assert.deepEqual(optionIntent('cleanup', toggle('onlyOld'), true), { kind: 'setOnlyOld', on: true });
   assert.deepEqual(optionIntent('cleanup', toggle('onlyOld'), false), { kind: 'setOnlyOld', on: false });
+  assert.deepEqual(optionIntent('cleanup', toggle('hideEmpty'), true), { kind: 'setHideEmpty', on: true });
+  assert.deepEqual(optionIntent('cleanup', toggle('hideEmpty'), false), { kind: 'setHideEmpty', on: false });
   assert.deepEqual(optionIntent('cleanup', buttonOption('keepList'), null), { kind: 'openKeepList' });
   assert.deepEqual(optionIntent('registry', toggle('cat:2'), true), { kind: 'toggleCategory', index: 2 });
   assert.deepEqual(optionIntent('registry', toggle('cat:12'), false), { kind: 'toggleCategory', index: 12 });
@@ -72,6 +81,7 @@ test('actions, buttons and options map to their section\'s intent', () => {
   assert.equal(optionIntent('cleanup', toggle('scanRoots'), true), null);
   assert.equal(optionIntent('registry', toggle('onlyOld'), true), null);
   assert.equal(optionIntent('developers', toggle('onlyOld'), true), null);
+  assert.equal(optionIntent('storage', toggle('onlyOld'), true), null);
   assert.equal(optionIntent('cleanup', { kind: 'text', text: 'x', tone: 'info', hint: null }, null), null);
 });
 
@@ -79,19 +89,25 @@ test('rows, categories, search and bulk selection map to their section\'s intent
   for (const s of ['cleanup', 'registry', 'developers'] as const) {
     assert.deepEqual(toggleIntent(s, 'row:1'), { kind: 'toggle', row: 'row:1' });
   }
+  assert.equal(toggleIntent('storage', 'hl:pagefile'), null, 'Storage is read-only');
   assert.equal(selectIntent('cleanup', 'cat:browser'), null, 'Cleanup lists every category: its menu only scrolls');
   assert.deepEqual(selectIntent('developers', 'worktrees'), { kind: 'select', category: 'worktrees' });
   assert.deepEqual(selectIntent('developers', 'projects'), { kind: 'select', category: 'projects' });
   assert.deepEqual(selectIntent('developers', 'sessions'), { kind: 'select', category: 'sessions' });
   assert.deepEqual(selectIntent('developers', 'copies'), { kind: 'select', category: 'copies' });
   assert.equal(selectIntent('developers', 'cat:browser'), null);
+  assert.deepEqual(selectIntent('storage', 'highlights'), { kind: 'select', target: 'highlights' });
+  assert.deepEqual(selectIntent('storage', 'drive:C'), { kind: 'select', target: 'drive:C' });
+  assert.equal(selectIntent('storage', ''), null);
   assert.equal(selectIntent('registry', 'x'), null);
 
   assert.deepEqual(searchIntent('cleanup', 'temp'), { kind: 'search', text: 'temp' });
   assert.equal(searchIntent('registry', 'x'), null);
   assert.equal(searchIntent('developers', 'x'), null);
+  assert.equal(searchIntent('storage', 'x'), null);
 
   assert.deepEqual(bulkIntent('registry', true), { kind: 'selectAll', on: true });
   assert.deepEqual(bulkIntent('developers', false), { kind: 'selectAll', on: false });
   assert.deepEqual(bulkIntent('cleanup', true), { kind: 'selectAll', on: true });
+  assert.equal(bulkIntent('storage', true), null);
 });

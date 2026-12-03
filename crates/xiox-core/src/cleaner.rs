@@ -39,15 +39,15 @@ pub struct Category {
 }
 
 pub const CATEGORIES: &[Category] = &[
-    Category { name: "Recycle Bin", group: "System", help: "All files in the Recycle Bin", default_on: true, needs_admin: false, kind: Kind::RecycleBin },
-    Category { name: "User temporary files", group: "System", help: "The Temp folder of your account", default_on: true, needs_admin: false, kind: Kind::Folders },
-    Category { name: "Windows temporary files", group: "System", help: "The Windows Temp folder", default_on: true, needs_admin: true, kind: Kind::Folders },
-    Category { name: "Memory dumps", group: "System", help: "Files created when a program or Windows crashes", default_on: true, needs_admin: false, kind: Kind::Folders },
-    Category { name: "Windows log files", group: "System", help: "Installation and maintenance logs", default_on: true, needs_admin: true, kind: Kind::Folders },
-    Category { name: "Windows Error Reporting", group: "System", help: "Error reports already sent or queued", default_on: true, needs_admin: false, kind: Kind::Folders },
-    Category { name: "Thumbnail cache", group: "Explorer", help: "Image previews: Windows recreates them", default_on: false, needs_admin: false, kind: Kind::Folders },
-    Category { name: "Old Prefetch data", group: "Advanced", help: "Startup data of programs older than 14 days", default_on: false, needs_admin: true, kind: Kind::Folders },
-    Category { name: "Delivery Optimization files", group: "Advanced", help: "Copies of updates already installed", default_on: false, needs_admin: true, kind: Kind::Folders },
+    Category { name: "Recycle Bin", group: "Windows", help: "All files in the Recycle Bin", default_on: true, needs_admin: false, kind: Kind::RecycleBin },
+    Category { name: "User temporary files", group: "Windows", help: "The Temp folder of your account", default_on: true, needs_admin: false, kind: Kind::Folders },
+    Category { name: "Windows temporary files", group: "Windows", help: "The Windows Temp folder", default_on: true, needs_admin: true, kind: Kind::Folders },
+    Category { name: "Memory dumps", group: "Windows", help: "Files created when a program or Windows crashes", default_on: true, needs_admin: false, kind: Kind::Folders },
+    Category { name: "Windows log files", group: "Windows", help: "Installation and maintenance logs", default_on: true, needs_admin: true, kind: Kind::Folders },
+    Category { name: "Windows Error Reporting", group: "Windows", help: "Error reports already sent or queued", default_on: true, needs_admin: false, kind: Kind::Folders },
+    Category { name: "Thumbnail cache", group: "Windows", help: "Image previews: Windows recreates them", default_on: false, needs_admin: false, kind: Kind::Folders },
+    Category { name: "Old Prefetch data", group: "Windows", help: "Startup data of programs older than 14 days", default_on: false, needs_admin: true, kind: Kind::Folders },
+    Category { name: "Delivery Optimization files", group: "Windows", help: "Copies of updates already installed", default_on: false, needs_admin: true, kind: Kind::Folders },
 ];
 
 fn t(dir: PathBuf, patterns: &[&'static str], recursive: bool) -> Target {

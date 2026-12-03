@@ -199,6 +199,20 @@ test('a folder adds up the projects inside it and inside its folders, not their 
   assert.equal(headerBytes(flat, 'h:x'), 16, 'a plain sub-heading: its top rows up to the next sub-heading');
 });
 
+test('a count column sorts descending first and shares cell positions with text columns', () => {
+  const cols: ColumnView[] = [
+    { title: 'Name', kind: 'name' }, { title: 'Files', kind: 'count' }, { title: 'Share', kind: 'cell' }, { title: 'Size', kind: 'size' },
+  ];
+  assert.deepEqual(nextSort(cols, null, 'Files'), { column: 'Files', desc: true });
+  assert.deepEqual(nextSort(cols, { column: 'Files', desc: true }, 'Files'), { column: 'Files', desc: false });
+  assert.deepEqual(nextSort(cols, null, 'Share'), { column: 'Share', desc: false });
+  const rows = [
+    row('a', 0, { cells: ['2,311', '20%'] }), row('b', 0, { cells: ['18,204', '5%'] }), row('c', 0, { cells: ['—', '60%'] }),
+  ];
+  assert.deepEqual(ids(sortRows(rows, orderFor(cols, { column: 'Files', desc: true }))), ['b', 'a', 'c']);
+  assert.deepEqual(ids(sortRows(rows, orderFor(cols, { column: 'Share', desc: false }))), ['b', 'a', 'c']);
+});
+
 test('a folder is open unless folded, and folding it hides everything inside it', () => {
   const all = new Set(['a']);
   assert.deepEqual(ids(visibleRows(TREE, all)), ids(TREE), 'folders start open; a project shows its folders when expanded');

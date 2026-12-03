@@ -613,6 +613,9 @@ impl DevState {
             if r.artifacts.is_empty() {
                 return Err(NO_FOLDERS.into());
             }
+            if r.artifacts.iter().all(|a| a.level == Level::Caution) {
+                return Err(crate::cleanup::NOTHING_TO_TICK.into());
+            }
             toggle_project(r, &mut self.sel_artifacts);
         } else if let Some(id) = row.strip_prefix("a:") {
             let (r, a) = scan
@@ -650,7 +653,9 @@ impl DevState {
             for id in &ids {
                 if let Some(r) = id.strip_prefix("p:").and_then(|p| scan.projects.iter().find(|r| r.id == p)) {
                     for a in &r.artifacts {
-                        set_artifact(&mut self.sel_artifacts, a, on);
+                        if !on || a.level != Level::Caution {
+                            set_artifact(&mut self.sel_artifacts, a, on);
+                        }
                     }
                 } else if let Some(i) = id.strip_prefix("w:").and_then(|w| scan.worktrees.iter().position(|r| r.id == w)) {
                     self.sel_worktrees[i] = on;
@@ -1201,23 +1206,39 @@ pub enum Tri {
 }
 
 pub fn tri_state(r: &ProjectReport, sel: &HashSet<String>) -> Tri {
-    let on = r.artifacts.iter().filter(|a| sel.contains(&a.id)).count();
-    match on {
-        0 => Tri::None,
-        n if n == r.artifacts.len() => Tri::All,
-        _ => Tri::Some,
+    let eligible_total = r.artifacts.iter().filter(|a| a.level != Level::Caution).count();
+    let eligible_on = r.artifacts.iter().filter(|a| a.level != Level::Caution && sel.contains(&a.id)).count();
+    let any_on = r.artifacts.iter().any(|a| sel.contains(&a.id));
+    if eligible_total == 0 {
+        if any_on { Tri::Some } else { Tri::None }
+    } else if eligible_on == eligible_total {
+        Tri::All
+    } else if any_on {
+        Tri::Some
+    } else {
+        Tri::None
     }
 }
 
-/// Clic sulla casella del progetto: da «tutte» a nessuna, da «nessuna» o «alcune» a tutte.
-/// Un progetto in uso o bloccato non cambia.
+/// Clicking a project's checkbox ticks all non-Caution folders (never Caution in one go), or clears
+/// all folders of the project (including ticked Caution folders) when every non-Caution folder is
+/// already ticked. A locked or in-use project never changes.
 pub fn toggle_project(r: &ProjectReport, sel: &mut HashSet<String>) {
     if !status_allows(r) {
         return;
     }
-    let all = tri_state(r, sel) != Tri::All;
+    let has_non_caution = r.artifacts.iter().any(|a| a.level != Level::Caution);
+    if !has_non_caution {
+        for a in &r.artifacts {
+            set_artifact(sel, a, false);
+        }
+        return;
+    }
+    let tick = tri_state(r, sel) != Tri::All;
     for a in &r.artifacts {
-        set_artifact(sel, a, all);
+        if !tick || a.level != Level::Caution {
+            set_artifact(sel, a, tick);
+        }
     }
 }
 
@@ -1238,11 +1259,17 @@ pub fn preselect_artifacts(reports: &[ProjectReport]) -> HashSet<String> {
         .collect()
 }
 
-/// «Tutti» e «Nessuno» nei progetti: ogni cartella dei progetti liberi, qualunque livello.
+/// «All» ticks every non-Caution folder of unlocked projects (Caution folders stay one-by-one);
+/// «None» clears every ticked folder, including Caution folders.
 pub fn select_all_artifacts(reports: &[ProjectReport], sel: &mut HashSet<String>, all: bool) {
     sel.clear();
     if all {
-        sel.extend(reports.iter().filter(|r| status_allows(r)).flat_map(|r| r.artifacts.iter().map(|a| a.id.clone())));
+        sel.extend(
+            reports
+                .iter()
+                .filter(|r| status_allows(r))
+                .flat_map(|r| r.artifacts.iter().filter(|a| a.level != Level::Caution).map(|a| a.id.clone())),
+        );
     }
 }
 
