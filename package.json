@@ -31,6 +31,7 @@
     "vite": "8.3.5"
   },
   "imago": {
+    "agents": [],
     "src": [
       "apps/desktop/src",
       "apps/desktop/index.html"

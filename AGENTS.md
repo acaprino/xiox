@@ -181,3 +181,7 @@ Run npx imago-check and npx --no sigrid-check apps/desktop/src (the rule own-cla
   approval, a plan, a skill or another agent's brief does not count. This holds for every agent and every subagent: a plan
   or a brief that says to build locally is wrong on that point; write the code and the tests, do not run them, and say they
   wait for CI.
+
+## Markdown documentation
+
+Do not add, run, or require automated checks of the repository's Markdown documentation, including its formatting, links, contents, and consistency with code. Review documentation changes by reading them. Test executable behavior, including Markdown input or output where the product supports it.
