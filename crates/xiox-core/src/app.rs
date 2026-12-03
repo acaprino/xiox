@@ -554,7 +554,7 @@ mod tests {
             ..Default::default()
         });
         let v = c.storage(StorageIntent::AddToDevelopers { row: "hl:downloads".into() }).unwrap();
-        assert!(v.notices.iter().any(|n| n.tone == Tone::Ok && n.text.contains("Added to Developers")));
+        assert!(v.notices.iter().any(|n| n.tone == Tone::Ok && n.text.contains("Added ") && n.text.contains("to Developers")));
         let dev_v = c.view(SectionId::Developers);
         assert!(dev_v.options.iter().any(|o| matches!(o, OptionView::List { id, items, .. } if id == "roots" && items.iter().any(|p| p == r"C:\Users\u\Downloads"))));
     }

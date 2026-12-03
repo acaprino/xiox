@@ -375,7 +375,7 @@ impl CleanupState {
             bytes,
             size_text,
             muted: blocked.is_some(),
-            why: blocked.or(admin_note).or_else(|| item.warning.map(str::to_string)),
+            why: blocked.or_else(|| item.warning.map(str::to_string)).or(admin_note),
             detail,
             lines: found.map(|f| f.detail.clone()).unwrap_or_default(),
             ..blank_row(key, RowKind::Item)

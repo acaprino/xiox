@@ -243,7 +243,11 @@ pub(crate) fn diff(what: &str, real: &SectionView, fixture: &Value, o: Opts) -> 
 /// Differences found by [`diff`] that are known and reported (the fixture is the page's, the
 /// builder's behaviour stands): the start of the line of the difference, and why. A new difference
 /// is never added here without being reported to whoever owns the fixture.
-const KNOWN: &[(&str, &str, &str)] = &[];
+const KNOWN: &[(&str, &str, &str)] = &[(
+    "developers:",
+    "and N session selected.",
+    "the fixture's Developers confirmation assumes 2 sessions were also ticked; a fresh scan in dev::intent_tests leaves archived sessions unticked by default",
+)];
 
 /// The differences that are not a known one.
 pub(crate) fn unknown(all: &[String]) -> Vec<String> {

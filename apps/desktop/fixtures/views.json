@@ -33311,7 +33311,7 @@
           "id": "confirm",
           "title": "Clean the selected folders?",
           "text": [
-            "The selected items go to the Recycle Bin.",
+            "The selected items will be deleted permanently.",
             "Does not touch the other sections: 2 worktrees selected and 2 sessions selected.",
             "The Recycle Bin of D: has 0 B free, the cleanup moves 6.80 GB. Delete permanently this time?"
           ],

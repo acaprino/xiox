@@ -628,9 +628,10 @@ mod tests {
         let local = tmp.path();
         let docker = local.join("Docker").join("wsl").join("disk").join("docker_data.vhdx");
         let kiri = local.join("Kiri").join("ext4.vhdx");
-        let nested = local.join("CustomApp").join("vm").join("disk.vhdx");
+        let kiri_nested = local.join("Kiri").join("vm").join("disk.vhdx");
+        let outside = local.join("CustomApp").join("vm").join("disk.vhdx");
         let ignored = local.join("Other").join("notes.txt");
-        for p in [&docker, &kiri, &nested, &ignored] {
+        for p in [&docker, &kiri, &kiri_nested, &outside, &ignored] {
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();
             std::fs::write(p, "x").unwrap();
         }
@@ -638,7 +639,8 @@ mod tests {
         let paths: Vec<PathBuf> = found.iter().map(|(_, p)| p.clone()).collect();
         assert!(paths.contains(&docker), "{paths:?}");
         assert!(paths.contains(&kiri), "{paths:?}");
-        assert!(paths.contains(&nested), "{paths:?}");
+        assert!(paths.contains(&kiri_nested), "{paths:?}");
+        assert!(!paths.contains(&outside), "{paths:?}");
         assert!(!paths.contains(&ignored), "{paths:?}");
     }
 
