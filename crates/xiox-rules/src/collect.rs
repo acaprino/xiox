@@ -241,6 +241,13 @@ fn has_real_match(path: &Path, guard: &Guard, env: &Env) -> bool {
     if prefix.as_os_str().is_empty() || chain_has_link(&prefix, env) || !is_real_dir(&prefix) {
         return false;
     }
+    // Directly under a protected folder (%UserProfile%, %LocalAppData%, drive root…), a bare
+    // wildcard like `*` or `*.*` would scan unrelated user folders: require at least one literal
+    // character in that component (e.g. `ms-playwright*` or `Demo*`).
+    let first_pat = comps[first].as_os_str().to_string_lossy();
+    if guard.protected(&prefix).is_some() && first_pat.chars().all(|c| matches!(c, '*' | '?' | '.')) {
+        return false;
+    }
     let mut budget = PRESENT_BUDGET;
     let mut stack = vec![(prefix, first)];
     while let Some((dir, i)) = stack.pop() {
