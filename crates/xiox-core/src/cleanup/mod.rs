@@ -545,30 +545,41 @@ impl CleanupState {
     /// `Development & AI`, `Apps`, any extra groups alphabetically) followed by `Community (Winapp2)`
     /// when Winapp2 sections are loaded.
     pub(crate) fn groups(&self) -> Vec<Group> {
-        let mut unified: Vec<(String, Vec<usize>, Vec<usize>, Vec<usize>)> = Vec::new();
+        struct UnifiedGroup {
+            name: String,
+            builtin: Vec<usize>,
+            natives: Vec<usize>,
+            cleaners: Vec<usize>,
+        }
+        let mut unified: Vec<UnifiedGroup> = Vec::new();
         for (i, c) in cleaner::CATEGORIES.iter().enumerate() {
-            match unified.iter_mut().find(|(g, _, _, _)| g == c.group) {
-                Some((_, b, _, _)) => b.push(i),
-                None => unified.push((c.group.to_string(), vec![i], Vec::new(), Vec::new())),
+            match unified.iter_mut().find(|g| g.name == c.group) {
+                Some(g) => g.builtin.push(i),
+                None => unified.push(UnifiedGroup {
+                    name: c.group.to_string(),
+                    builtin: vec![i],
+                    natives: Vec::new(),
+                    cleaners: Vec::new(),
+                }),
             }
         }
         for (g, nat, idx) in self.rule_groups() {
-            match unified.iter_mut().find(|(name, _, _, _)| *name == g) {
-                Some((_, _, n, c)) => {
-                    n.extend(nat);
-                    c.extend(idx);
+            match unified.iter_mut().find(|u| u.name == g) {
+                Some(u) => {
+                    u.natives.extend(nat);
+                    u.cleaners.extend(idx);
                 }
-                None => unified.push((g, Vec::new(), nat, idx)),
+                None => unified.push(UnifiedGroup { name: g, builtin: Vec::new(), natives: nat, cleaners: idx }),
             }
         }
         let rank = |g: &str| rules::GROUP_ORDER.iter().position(|o| *o == g).unwrap_or(rules::GROUP_ORDER.len());
-        unified.sort_by_key(|(g, _, _, _)| (rank(g), g.to_lowercase()));
+        unified.sort_by_key(|g| (rank(&g.name), g.name.to_lowercase()));
         let mut groups: Vec<Group> = unified
             .into_iter()
-            .map(|(name, builtin, natives, cleaners)| Group {
-                id: format!("{GROUP_PREFIX}{name}"),
-                name,
-                members: Members::Unified { builtin, natives, cleaners },
+            .map(|g| Group {
+                id: format!("{GROUP_PREFIX}{}", g.name),
+                name: g.name,
+                members: Members::Unified { builtin: g.builtin, natives: g.natives, cleaners: g.cleaners },
             })
             .collect();
         if self.rules.as_ref().is_some_and(|rs| !rs.sections.is_empty()) {
