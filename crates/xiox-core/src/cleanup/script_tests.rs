@@ -88,6 +88,7 @@ fn script_state(name: &str) -> CleanupState {
     land(&mut st);
     if name == "report" {
         st.request_clean().unwrap();
+        st.set_ack(true).unwrap();
         st.confirm(notifier()).unwrap();
         land(&mut st);
     }
@@ -116,15 +117,17 @@ fn shape(st: &CleanupState) -> &'static str {
 /// report the page's «Close» is `release()`.
 fn apply(st: &mut CleanupState, intent: CleanupIntent) -> Result<(), String> {
     match intent {
-        CleanupIntent::Toggle { row } => st.toggle(&row),
+        CleanupIntent::Toggle { row } => st.toggle(real_id(&row)),
         CleanupIntent::SelectAll { on } => st.select_all(on),
         CleanupIntent::SetOnlyOld { on } => st.set_only_old(on),
+        CleanupIntent::SetHideEmpty { on } => st.set_hide_empty(on),
         // The script's own note: a search is outside the table, the list is not filtered by the mock.
         // The filtering the real list does is tested in `intent_tests`; here it would hide the rows the
         // later steps tick.
         CleanupIntent::Search { .. } => Ok(()),
         CleanupIntent::Analyze => st.analyze(notifier()),
         CleanupIntent::OpenConfirm => st.request_clean(),
+        CleanupIntent::SetAck { on } => st.set_ack(on),
         CleanupIntent::Confirm => st.confirm(notifier()),
         CleanupIntent::CloseDialog if st.confirm_clean => {
             st.close_confirm();
@@ -138,6 +141,10 @@ fn apply(st: &mut CleanupState, intent: CleanupIntent) -> Result<(), String> {
         CleanupIntent::Cancel => st.cancel_job(),
         // The real one starts an editor: the script never sends it, and a replay must not either.
         CleanupIntent::OpenKeepList => Err("not replayed".into()),
+        CleanupIntent::RefreshProcesses => {
+            st.refresh_processes();
+            Ok(())
+        }
     }
 }
 
@@ -145,7 +152,7 @@ fn apply(st: &mut CleanupState, intent: CleanupIntent) -> Result<(), String> {
 /// state `name` (see `crate::drift`). The nav groups that come from the rules on the machine and the
 /// heading (the subtitle counts the rows) are not compared.
 fn drift_check(doc: &serde_json::Value, st: &CleanupState, name: &str, out: &mut Vec<String>, seen: &mut std::collections::BTreeSet<String>) {
-    let opts = crate::drift::Opts { nav: |id| id.starts_with("builtin:") || id == "winapp2", heading: false, ..crate::drift::Opts::all() };
+    let opts = crate::drift::Opts { nav: |id| id == "group:Windows" || id == "group:Browser" || id == "winapp2", heading: false, ..crate::drift::Opts::all() };
     out.extend(crate::drift::diff(&format!("cleanup:{name}"), &st.view(false), &crate::drift::fixture_view(doc, "cleanup", name), opts));
     out.extend(crate::drift::view_problems(&format!("real cleanup:{name}"), &serde_json::to_value(st.view(false)).unwrap()));
     seen.insert(name.to_string());
@@ -244,6 +251,13 @@ fn replays_the_cleanup_steps_of_the_shared_script() {
                     if let Some(want) = step["expect"][key].as_bool() {
                         assert_eq!(got, want, "{note}: {key}");
                     }
+                }
+                if let Some(ack) = step["expect"]["ack"].as_bool() {
+                    assert_eq!(v.dialog.as_ref().unwrap().ack, Some(ack), "{note}: ack");
+                }
+                if let Some(on) = step["expect"]["primaryEnabled"].as_bool() {
+                    let d = v.dialog.as_ref().unwrap();
+                    assert_eq!(d.buttons.iter().find(|b| b.primary).unwrap().enabled, on, "{note}: primary button");
                 }
                 if step["expect"]["fraction"] == 0 {
                     assert_eq!(v.job.as_ref().map(|j| j.fraction), Some(0.0), "{note}: a job starts at 0");

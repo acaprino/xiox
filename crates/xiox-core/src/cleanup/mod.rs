@@ -25,10 +25,10 @@ mod tests;
 pub mod prefs;
 mod view;
 
-// Why an intent is refused (English: the page shows them as they are). The first four are
+// Why an intent is refused (English: the page shows them as they are). The first ones are
 // Developers' own, so both sections say the same thing.
-pub use crate::dev::{BUSY, DIALOG_OPEN, NOTHING_TO_CANCEL, NO_DIALOG};
-pub const NOTHING: &str = "Select something to analyze or clean first.";
+pub use crate::dev::{BUSY, DIALOG_OPEN, NOTHING_TO_CANCEL, NOT_READY, NO_DIALOG, NO_WARNINGS};
+pub const NOTHING: &str = "Select something to clean first.";
 /// «Clean» works on the analysis on screen: after a report, or with none, there is nothing to clean.
 pub const NO_ANALYSIS: &str = "Analyze first: Clean works on the analysis on screen.";
 pub const REPORT_OPEN: &str = "Close the report first.";
@@ -39,15 +39,14 @@ pub const NOTHING_TO_TICK: &str = "Nothing here can be ticked in one go: blocked
 /// The box of a category the search hides.
 pub const CATEGORY_HIDDEN: &str = "That category is hidden by the search.";
 
-/// Prefix of the nav ids: a group of the built-in categories, a group of the rules.
-const BUILTIN: &str = "builtin:";
-const RULES: &str = "rules:";
+/// Prefix of unified category nav/group ids (`group:Windows`, `group:Browser`, ...).
+pub const GROUP_PREFIX: &str = "group:";
 /// The nav id of the Winapp2 entries.
 pub const WINAPP2: &str = "winapp2";
 
 /// A category of the list: what the page's menu names and its box ticks.
 pub(crate) struct Group {
-    /// `builtin:<group>`, `rules:<group>` or `winapp2`: the id of its `NavItem` and of its `Group` row.
+    /// `group:<name>` or `winapp2`: the id of its `NavItem` and of its `Group` row.
     pub id: String,
     pub name: String,
     pub members: Members,
@@ -55,12 +54,14 @@ pub(crate) struct Group {
 
 /// What a category holds.
 pub(crate) enum Members {
-    /// Indexes into `cleaner::CATEGORIES`.
-    Builtin(Vec<usize>),
-    /// The native items (indexes into `natives`), then the cleaners that came with the program
-    /// (indexes into the rule set's cleaners).
-    Rules(Vec<usize>, Vec<usize>),
-    /// The sections of Winapp2.
+    /// Unified category: built-in categories (`cleaner::CATEGORIES`), native items (`natives`),
+    /// and embedded cleaners (`rs.cleaners`) that belong to the same group.
+    Unified {
+        builtin: Vec<usize>,
+        natives: Vec<usize>,
+        cleaners: Vec<usize>,
+    },
+    /// The sections of Winapp2 (`Community (Winapp2)`).
     Winapp2,
 }
 
@@ -106,6 +107,7 @@ pub enum CleanView {
 pub struct CleanupState {
     pub(crate) clean_sel: Vec<bool>,
     only_old: bool,
+    hide_empty: bool,
     pub(crate) clean_job: Option<Receiver<CleanMsg>>,
     clean_text: String,
     clean_progress: f32,
@@ -125,9 +127,14 @@ pub struct CleanupState {
     /// Esito di «Salva come testo…»: (testo, riuscito).
     clean_saved: Option<(String, bool)>,
     pub(crate) confirm_clean: bool,
-    /// Avvisi della finestra di conferma, calcolati una volta all'apertura
-    /// (la lista dei cookie si legge lì, non a ogni fotogramma).
+    /// Preview notes shown in the confirmation dialog (computed once on open).
     confirm_warnings: Vec<String>,
+    /// Itemized `(name, size)` list shown in the confirmation dialog.
+    confirm_rows: Vec<(String, String)>,
+    /// Caution items `(name, warning)` requiring explicit acknowledgement before cleaning.
+    confirm_cautions: Vec<(String, String)>,
+    /// Whether the user has ticked "I have read the warnings" in the open confirmation dialog.
+    confirm_ack: bool,
 
     pub(crate) rules: Option<rules::RuleSet>,
     /// Aperto finché il thread delle regole (caricamento e aggiornamento di Winapp2) vive.
@@ -196,6 +203,7 @@ impl CleanupState {
         CleanupState {
             clean_sel: cleaner::CATEGORIES.iter().map(|c| c.default_on).collect(),
             only_old: true,
+            hide_empty: true,
             clean_job: None,
             clean_text: String::new(),
             clean_progress: 0.0,
@@ -210,6 +218,9 @@ impl CleanupState {
             clean_saved: None,
             confirm_clean: false,
             confirm_warnings: vec![],
+            confirm_rows: vec![],
+            confirm_cautions: vec![],
+            confirm_ack: false,
             rules: None,
             rules_rx: None,
             winapp2_update: None,
@@ -231,7 +242,7 @@ impl CleanupState {
     /// change of a choice is written there.
     pub fn persisted(mut self, store: xiox_app::prefs::Store) -> Self {
         let saved: prefs::Prefs = store.read(xiox_app::prefs::CLEANUP).unwrap_or_default();
-        saved.apply(&mut self.clean_sel, &mut self.rule_sel, &mut self.only_old);
+        saved.apply(&mut self.clean_sel, &mut self.rule_sel, &mut self.only_old, &mut self.hide_empty);
         self.store = Some(store);
         self
     }
@@ -239,7 +250,7 @@ impl CleanupState {
     /// Writes the choices to the store, if there is one.
     fn save(&mut self) {
         let Some(store) = &self.store else { return };
-        let choices = prefs::Prefs::capture(&self.clean_sel, &self.rule_sel, &self.natives, self.only_old);
+        let choices = prefs::Prefs::capture(&self.clean_sel, &self.rule_sel, &self.natives, self.only_old, self.hide_empty);
         self.store_err = store.write(xiox_app::prefs::CLEANUP, &choices).err();
     }
 
@@ -274,11 +285,40 @@ impl CleanupState {
             .collect()
     }
 
+    /// Every supported rule option present on this PC: analyzed read-only on «Analyze» regardless of ticks.
+    fn all_analyzable_rules(&self) -> Vec<(xiox_rules::Cleaner, xiox_rules::Opt)> {
+        let Some(rs) = &self.rules else { return vec![] };
+        rs.cleaners
+            .iter()
+            .flat_map(|c| c.options.iter().map(move |o| (c, o)))
+            .filter(|(_, o)| o.unsupported.is_none())
+            .map(|(c, o)| (c.clone(), o.clone()))
+            .collect()
+    }
+
+    /// Refreshes the running process snapshot (e.g. when returning to Cleanup or focusing the window)
+    /// so items blocked by a closed app unlock automatically.
+    pub fn refresh_processes(&mut self) {
+        if !self.busy() && !self.confirm_clean {
+            self.processes = rules::processes();
+        }
+    }
+
     pub fn start(&mut self, also_clean: bool, notifier: SharedNotifier) {
-        let cats: Vec<usize> = (0..self.clean_sel.len()).filter(|&i| self.clean_sel[i]).collect();
         self.processes = rules::processes();
-        let dynamic = self.chosen_rules();
-        let natives: Vec<native::NativeItem> = self.natives.iter().filter(|i| self.rule_sel.contains(&rules::native_key(i))).copied().collect();
+        let (cats, dynamic, natives) = if also_clean {
+            (
+                (0..self.clean_sel.len()).filter(|&i| self.clean_sel[i]).collect(),
+                self.chosen_rules(),
+                self.natives.iter().filter(|i| self.rule_sel.contains(&rules::native_key(i))).copied().collect(),
+            )
+        } else {
+            (
+                (0..self.clean_sel.len()).collect(),
+                self.all_analyzable_rules(),
+                self.natives.clone(),
+            )
+        };
         let env = self.rules.as_ref().map(|r| r.env.clone());
         self.clean_chosen = Chosen {
             cats: cats.clone(),
@@ -302,7 +342,11 @@ impl CleanupState {
         // ciò che l'ultima «Analisi» ha mostrato, se la vista è ancora quella.
         let previews: std::collections::HashMap<String, native::NativeFound> =
             if also_clean && self.clean_view == CleanView::Analyzed {
-                self.native_found.iter().map(|(k, _, f)| (k.clone(), f.clone())).collect()
+                self.native_found
+                    .iter()
+                    .filter(|(k, _, _)| self.rule_sel.contains(k))
+                    .map(|(k, _, f)| (k.clone(), f.clone()))
+                    .collect()
             } else {
                 std::collections::HashMap::new()
             };
@@ -404,6 +448,7 @@ impl CleanupState {
                         // The warnings of an open confirmation describe the rules it was opened
                         // for: new ones close it, and «Clean» opens it again with theirs.
                         self.confirm_clean = false;
+                        self.confirm_ack = false;
                     }
                     Ok(rules::RulesMsg::Updated(outcome)) => self.winapp2_update = Some(outcome),
                     Err(TryRecvError::Empty) => break,
@@ -496,21 +541,36 @@ impl CleanupState {
         Ok(())
     }
 
-    /// The categories of the list, in the order the page shows them (and its menu lists them): a
-    /// group of the built-in categories (`builtin:<group>`), a group of the rules (`rules:<group>`: the
-    /// natives first, then the cleaners that came with the program), and Winapp2 when it has sections.
+    /// The unified categories of the list in `rules::GROUP_ORDER` order (`Windows`, `Browser`,
+    /// `Development & AI`, `Apps`, any extra groups alphabetically) followed by `Community (Winapp2)`
+    /// when Winapp2 sections are loaded.
     pub(crate) fn groups(&self) -> Vec<Group> {
-        let mut groups: Vec<Group> = Vec::new();
+        let mut unified: Vec<(String, Vec<usize>, Vec<usize>, Vec<usize>)> = Vec::new();
         for (i, c) in cleaner::CATEGORIES.iter().enumerate() {
-            let id = format!("{BUILTIN}{}", c.group);
-            match groups.iter_mut().find(|g| g.id == id) {
-                Some(Group { members: Members::Builtin(idx), .. }) => idx.push(i),
-                _ => groups.push(Group { id, name: c.group.to_string(), members: Members::Builtin(vec![i]) }),
+            match unified.iter_mut().find(|(g, _, _, _)| g == c.group) {
+                Some((_, b, _, _)) => b.push(i),
+                None => unified.push((c.group.to_string(), vec![i], Vec::new(), Vec::new())),
             }
         }
-        groups.extend(
-            self.rule_groups().into_iter().map(|(g, nat, idx)| Group { id: format!("{RULES}{g}"), name: g, members: Members::Rules(nat, idx) }),
-        );
+        for (g, nat, idx) in self.rule_groups() {
+            match unified.iter_mut().find(|(name, _, _, _)| *name == g) {
+                Some((_, _, n, c)) => {
+                    n.extend(nat);
+                    c.extend(idx);
+                }
+                None => unified.push((g, Vec::new(), nat, idx)),
+            }
+        }
+        let rank = |g: &str| rules::GROUP_ORDER.iter().position(|o| *o == g).unwrap_or(rules::GROUP_ORDER.len());
+        unified.sort_by_key(|(g, _, _, _)| (rank(g), g.to_lowercase()));
+        let mut groups: Vec<Group> = unified
+            .into_iter()
+            .map(|(name, builtin, natives, cleaners)| Group {
+                id: format!("{GROUP_PREFIX}{name}"),
+                name,
+                members: Members::Unified { builtin, natives, cleaners },
+            })
+            .collect();
         if self.rules.as_ref().is_some_and(|rs| !rs.sections.is_empty()) {
             groups.push(Group { id: WINAPP2.into(), name: rules::WINAPP2_GROUP.into(), members: Members::Winapp2 });
         }
@@ -601,11 +661,23 @@ impl CleanupState {
         Ok(())
     }
 
-    /// «Select all» / «None» of the list: every row it shows that can be ticked in one go, on or off.
+    /// «Select all» / «None» of the list: `on == true` ticks every visible non-Caution row;
+    /// `on == false` clears every visible ticked row, including Caution rows.
     pub fn select_all(&mut self, on: bool) -> Result<(), String> {
         self.editable()?;
-        let ids: Vec<String> =
-            self.shown_groups(false).into_iter().flat_map(|g| g.entries).filter(|e| view::eligible(&e.row)).map(|e| e.row.id).collect();
+        let ids: Vec<String> = self
+            .shown_groups(false)
+            .into_iter()
+            .flat_map(|g| g.entries)
+            .filter(|e| {
+                if on {
+                    view::eligible(&e.row)
+                } else {
+                    e.row.kind == crate::view::RowKind::Item && e.row.enabled && e.row.check != crate::view::Check::None
+                }
+            })
+            .map(|e| e.row.id)
+            .collect();
         if ids.is_empty() {
             return Err(NOTHING_TO_TICK.into());
         }
@@ -635,26 +707,107 @@ impl CleanupState {
         Ok(())
     }
 
+    pub fn set_hide_empty(&mut self, on: bool) -> Result<(), String> {
+        self.editable()?;
+        self.hide_empty = on;
+        self.save();
+        Ok(())
+    }
+
     /// The search box: it filters every category of the list and only changes what is shown, so it is
     /// never refused.
     pub fn set_search(&mut self, text: &str) {
         self.rule_search = text.to_string();
     }
 
-    /// «Analyze»: what is chosen, analysed, nothing deleted. A report on screen is replaced.
+    /// «Analyze»: scans all present items read-only (including unticked, Caution, and running apps),
+    /// nothing deleted. A report on screen is replaced.
     pub fn analyze(&mut self, notifier: SharedNotifier) -> Result<(), String> {
         self.unlocked()?;
-        if !self.any_selected() {
-            return Err(NOTHING.into());
-        }
         self.start(false, notifier);
         Ok(())
     }
 
-    /// «Clean N items»: opens the confirmation, with the warnings of what is chosen, for the
-    /// analysis on screen. With none (nothing analysed yet, or a report is showing) there is nothing
-    /// to clean from: that is the contract of the page, stricter than the old button (which cleaned
-    /// without an analysis); the PATH preview needs an analysis on screen anyway.
+    /// Preview notes (for `needs_preview` items) shown in the confirmation dialog.
+    fn preview_warnings(&self) -> Vec<String> {
+        let active = rules::active_natives(&self.natives, &self.rule_sel, &self.processes);
+        let analyzed = self.clean_view == CleanView::Analyzed;
+        let shown = |i: &native::NativeItem| {
+            let key = rules::native_key(i);
+            analyzed.then(|| self.native_found.iter().find(|(k, _, _)| *k == key).map(|(_, _, f)| f.items.len() as u64)).flatten()
+        };
+        rules::preview_notes(&active, &shown)
+    }
+
+    /// Caution items `(label, warning)` among the currently ticked and unblocked choices.
+    fn active_cautions(&self) -> Vec<(String, String)> {
+        let mut out = Vec::new();
+        for item in rules::active_natives(&self.natives, &self.rule_sel, &self.processes) {
+            if let Some(w) = item.warning {
+                let text = match item.warning_extra {
+                    Some(extra) => format!("{w} ({})", extra()),
+                    None => w.to_string(),
+                };
+                out.push((item.label.to_string(), text));
+            }
+        }
+        if let Some(rs) = &self.rules {
+            for (c, o) in rules::active_choices(&rs.cleaners, &self.rule_sel, &self.processes) {
+                if let Some(w) = &o.warning {
+                    out.push((rules::row_label(c, o), w.clone()));
+                }
+            }
+        }
+        out
+    }
+
+    /// Itemized `(label, size)` rows for the confirmation dialog, largest first.
+    fn active_confirm_rows(&self) -> Vec<(String, String)> {
+        let mut entries: Vec<(u64, String, String)> = Vec::new();
+        for (i, c) in cleaner::CATEGORIES.iter().enumerate() {
+            if !self.clean_sel[i] {
+                continue;
+            }
+            let found = self.found[i].as_ref().filter(|_| self.clean_view == CleanView::Analyzed);
+            let bytes = found.map_or(0, |f| f.bytes);
+            let size = found.map_or_else(|| "—".into(), |f| sys::fmt_size(f.bytes));
+            entries.push((bytes, c.name.to_string(), size));
+        }
+        for item in rules::active_natives(&self.natives, &self.rule_sel, &self.processes) {
+            let key = rules::native_key(item);
+            let found = self
+                .native_found
+                .iter()
+                .find(|(k, _, _)| *k == key)
+                .map(|(_, _, f)| f)
+                .filter(|_| self.clean_view == CleanView::Analyzed);
+            let bytes = found.map_or(0, |f| f.bytes);
+            let size = match found {
+                Some(f) => f.size_text.clone().unwrap_or_else(|| sys::fmt_size(f.bytes)),
+                None => "—".into(),
+            };
+            entries.push((bytes, item.label.to_string(), size));
+        }
+        if let Some(rs) = &self.rules {
+            for (c, o) in rules::active_choices(&rs.cleaners, &self.rule_sel, &self.processes) {
+                let key = rules::key(c, o);
+                let found = self
+                    .rule_found
+                    .iter()
+                    .find(|(k, _, _)| *k == key)
+                    .map(|(_, _, f)| f)
+                    .filter(|_| self.clean_view == CleanView::Analyzed);
+                let bytes = found.map_or(0, |f| f.bytes);
+                let size = found.map_or_else(|| "—".into(), |f| sys::fmt_size(f.bytes));
+                entries.push((bytes, rules::row_label(c, o), size));
+            }
+        }
+        entries.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+        entries.into_iter().map(|(_, name, size)| (name, size)).collect()
+    }
+
+    /// «Clean N items»: opens the confirmation, with itemized rows, Caution warnings and preview
+    /// notes of what is chosen, for the analysis on screen.
     pub fn request_clean(&mut self) -> Result<(), String> {
         self.unlocked()?;
         if self.clean_view != CleanView::Analyzed {
@@ -663,18 +816,39 @@ impl CleanupState {
         if !self.any_selected() {
             return Err(NOTHING.into());
         }
-        self.confirm_warnings = self.rule_warnings();
+        self.confirm_warnings = self.preview_warnings();
+        self.confirm_rows = self.active_confirm_rows();
+        self.confirm_cautions = self.active_cautions();
+        self.confirm_ack = false;
         self.confirm_clean = true;
         Ok(())
     }
 
-    /// «Continue» in the confirmation: closes it and cleans. Only from the open dialog.
+    /// The «I have read the warnings» box of the open confirmation dialog.
+    pub fn set_ack(&mut self, on: bool) -> Result<(), String> {
+        self.idle()?;
+        if !self.confirm_clean {
+            return Err(NO_DIALOG.into());
+        }
+        if self.confirm_cautions.is_empty() {
+            return Err(NO_WARNINGS.into());
+        }
+        self.confirm_ack = on;
+        Ok(())
+    }
+
+    /// «Continue» in the confirmation: closes it and cleans. Only from the open dialog; refuses
+    /// until Caution warnings are acknowledged when any Caution item is selected.
     pub fn confirm(&mut self, notifier: SharedNotifier) -> Result<(), String> {
         self.idle()?;
         if !self.confirm_clean {
             return Err(NO_DIALOG.into());
         }
+        if !self.confirm_cautions.is_empty() && !self.confirm_ack {
+            return Err(NOT_READY.into());
+        }
         self.confirm_clean = false;
+        self.confirm_ack = false;
         if !self.any_selected() {
             return Err(NOTHING.into());
         }
@@ -685,6 +859,7 @@ impl CleanupState {
     /// «Cancel» in the confirmation (and Esc): nothing runs.
     pub fn close_confirm(&mut self) {
         self.confirm_clean = false;
+        self.confirm_ack = false;
     }
 
     /// «Cancel» during an analysis or a cleaning: the workers stop before the next item. A
@@ -716,6 +891,9 @@ impl CleanupState {
         self.clean_chosen = Chosen::default();
         self.clean_end = None;
         self.confirm_clean = false;
+        self.confirm_ack = false;
+        self.confirm_rows.clear();
+        self.confirm_cautions.clear();
     }
 
     /// Opens the cookie keep list in the editor (the real one starts it: call it off the UI thread).

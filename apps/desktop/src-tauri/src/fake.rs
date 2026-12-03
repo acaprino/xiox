@@ -30,7 +30,7 @@ const TICK_MS: u64 = 200;
 /// Ticks a fake job shows its fraction for before it lands (`TICKS` of the mock).
 const TICKS: u32 = 3;
 
-const SECTIONS: [SectionId; 3] = [SectionId::Cleanup, SectionId::Registry, SectionId::Developers];
+const SECTIONS: [SectionId; 4] = [SectionId::Cleanup, SectionId::Registry, SectionId::Developers, SectionId::Storage];
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -45,7 +45,7 @@ pub struct Fixture {
 
 fn initial(s: SectionId) -> &'static str {
     match s {
-        SectionId::Cleanup | SectionId::Registry | SectionId::Developers => "idle",
+        SectionId::Cleanup | SectionId::Registry | SectionId::Developers | SectionId::Storage => "idle",
     }
 }
 
@@ -54,6 +54,7 @@ fn home(s: SectionId) -> &'static str {
     match s {
         SectionId::Cleanup | SectionId::Registry => "analyzed",
         SectionId::Developers => "projects",
+        SectionId::Storage => "highlights",
     }
 }
 
@@ -63,10 +64,12 @@ fn analyzed(s: SectionId) -> &'static [&'static str] {
         SectionId::Cleanup => &["analyzed", "interrupted"],
         SectionId::Registry => &["analyzed"],
         SectionId::Developers => &["projects", "worktrees", "copies", "sessions"],
+        SectionId::Storage => &[],
     }
 }
 
 const DEV_CATEGORIES: [&str; 4] = ["projects", "worktrees", "copies", "sessions"];
+const STORAGE_VIEWS: [&str; 2] = ["highlights", "drive"];
 
 /// The state a busy state lands on after its ticks; `None`: the state is not busy.
 fn lands(s: SectionId, state: &str) -> Option<&'static str> {
@@ -77,13 +80,14 @@ fn lands(s: SectionId, state: &str) -> Option<&'static str> {
         (SectionId::Registry, "fixing") => Some("fixed"),
         (SectionId::Developers, "analyzing") => Some("projects"),
         (SectionId::Developers, "cleaning") => Some("report"),
+        (SectionId::Storage, "analyzing") => Some("highlights"),
         _ => None,
     }
 }
 
 fn analyze_busy(s: SectionId) -> &'static str {
     match s {
-        SectionId::Cleanup | SectionId::Developers => "analyzing",
+        SectionId::Cleanup | SectionId::Developers | SectionId::Storage => "analyzing",
         SectionId::Registry => "scanning",
     }
 }
@@ -91,7 +95,7 @@ fn analyze_busy(s: SectionId) -> &'static str {
 /// The intent that starts the section's analysis.
 fn analyze_kind(s: SectionId) -> &'static str {
     match s {
-        SectionId::Cleanup | SectionId::Developers => "analyze",
+        SectionId::Cleanup | SectionId::Developers | SectionId::Storage => "analyze",
         SectionId::Registry => "scan",
     }
 }
@@ -414,6 +418,15 @@ impl FakeModel {
             if DEV_CATEGORIES.contains(&here.as_str()) && DEV_CATEGORIES.contains(&category) {
                 self.go_to(s, category);
             }
+        } else if kind == "select" && s == SectionId::Storage {
+            if self.frozen(s) {
+                return;
+            }
+            let target = intent["target"].as_str().unwrap_or("");
+            let next = if target == "highlights" { "highlights" } else if target.starts_with("drive:") { "drive" } else { "" };
+            if STORAGE_VIEWS.contains(&here.as_str()) && STORAGE_VIEWS.contains(&next) {
+                self.go_to(s, next);
+            }
         } else if kind == "toggle" {
             if !self.frozen(s) {
                 self.toggle(s, intent["row"].as_str().unwrap_or(""));
@@ -430,8 +443,8 @@ impl FakeModel {
             self.back.insert(s, here);
             self.go_to(s, dialog_state(s));
             self.reset_ack(s);
-        } else if kind == "setAck" && s == SectionId::Developers {
-            self.set_ack(intent["on"].as_bool().unwrap_or(false));
+        } else if kind == "setAck" && (s == SectionId::Developers || s == SectionId::Cleanup) {
+            self.set_ack(s, intent["on"].as_bool().unwrap_or(false));
         } else if run_rule(s, kind, intent).is_some() {
             self.run(s, kind, intent);
         } else if kind == "closeDialog" {
@@ -484,18 +497,25 @@ impl FakeModel {
         recount(rows);
     }
 
-    /// Every eligible row of the view goes on / off; a caution row and a blocked row keep what they had.
+    /// Every eligible row of the view goes on when `on` is true (caution and blocked rows stay);
+    /// when `on` is false every enabled ticked row goes off, including caution rows.
     fn select_all(&mut self, s: SectionId, on: bool) {
         let rows = &mut self.current_mut(s).rows;
         let to = if on { Check::On } else { Check::Off };
-        for r in rows.iter_mut().filter(|r| eligible(r)) {
+        for r in rows.iter_mut().filter(|r| {
+            if on {
+                eligible(r)
+            } else {
+                matches!(r.kind, RowKind::Item | RowKind::Child) && r.enabled && r.check != Check::None
+            }
+        }) {
             r.check = to;
         }
         recount(rows);
     }
 
-    fn set_ack(&mut self, on: bool) {
-        let Some(dialog) = self.current_mut(SectionId::Developers).dialog.as_mut() else { return };
+    fn set_ack(&mut self, s: SectionId, on: bool) {
+        let Some(dialog) = self.current_mut(s).dialog.as_mut() else { return };
         if dialog.ack.is_none() {
             return;
         }
@@ -608,6 +628,10 @@ impl Backend for FakeBackend {
         self.intent(SectionId::Developers, &i)
     }
 
+    fn storage(&self, i: StorageIntent) -> CmdResult<SectionView> {
+        self.intent(SectionId::Storage, &i)
+    }
+
     /// The fixtures have no extra folder to add: the view stays as it is.
     fn add_root(&self, _dir: PathBuf) -> CmdResult<SectionView> {
         Ok(self.model().view(SectionId::Developers))
@@ -640,7 +664,7 @@ mod tests {
     }
 
     /// Every state of the table of `mockmodel.ts`.
-    const STATES: [(SectionId, &[&str]); 3] = [
+    const STATES: [(SectionId, &[&str]); 4] = [
         (
             SectionId::Cleanup,
             &["idle", "analyzing", "analyzed", "interrupted", "confirm", "cleaning", "report", "cancelled"],
@@ -650,6 +674,7 @@ mod tests {
             SectionId::Developers,
             &["idle", "analyzing", "projects", "worktrees", "copies", "sessions", "confirm", "shortfall", "cleaning", "report", "cancelled"],
         ),
+        (SectionId::Storage, &["idle", "analyzing", "highlights", "drive"]),
     ];
 
     /// Where two JSON values first differ, as a path (the message of a failed round trip).
@@ -874,6 +899,7 @@ mod tests {
             SectionId::Cleanup => serde_json::from_value::<CleanupIntent>(intent.clone()).is_ok(),
             SectionId::Registry => serde_json::from_value::<RegistryIntent>(intent.clone()).is_ok(),
             SectionId::Developers => serde_json::from_value::<DevIntent>(intent.clone()).is_ok(),
+            SectionId::Storage => serde_json::from_value::<StorageIntent>(intent.clone()).is_ok(),
         };
         assert!(ok, "{section:?}: `{intent}` is not an intent of the contract");
     }

@@ -2,6 +2,7 @@
 // to one of them and marks the one the list is at), the kinds of issue Registry looks for (each a check), the lists of Developers (each
 // asks Rust for its own) and the pages of Settings. Its head is the name of the list and its count; its rows have an icon (the initials
 // of the category, as the rail shows them) and, at the end, how much each adds up to.
+import { useState } from 'react';
 import type { SidebarState } from '@acaprino/imago';
 import { Avatar, Checkbox, Count, Icon, Text } from '@acaprino/sigrid/primitives';
 import { NavItem, Sidebar, SidebarGroup, SidebarRow } from '@acaprino/sigrid/layout';
@@ -84,17 +85,19 @@ function Kinds({ c, view }: { c: Controller; view: SectionView }) {
 
 const head = (title: string, count: number) => <SidebarRow>{title} <Count value={count} label="entries" /></SidebarRow>;
 
-/** The pages of Settings: a click goes to the section of the page. */
+/** The pages of Settings: a click goes to the section of the page and marks it current. */
 function Pages({ state, sentinel }: { state: SidebarState; sentinel: boolean }) {
-  const go = (id: string): void => {
+  const [active, setActive] = useState<'settings-appearance' | 'settings-sentinel' | 'settings-about'>('settings-appearance');
+  const go = (id: 'settings-appearance' | 'settings-sentinel' | 'settings-about'): void => {
+    setActive(id);
     state.onOpenChange(false);
     document.getElementById(id)?.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   };
   return (
     <SidebarGroup>
-      <NavItem icon={<Icon name="appearance" />} current onClick={() => go('settings-appearance')}>Appearance</NavItem>
-      {sentinel ? <NavItem icon={<Icon name="pin" />} onClick={() => go('settings-sentinel')}>Sentinel</NavItem> : null}
-      <NavItem icon={<Icon name="info" />} onClick={() => go('settings-about')}>About</NavItem>
+      <NavItem icon={<Icon name="appearance" />} current={active === 'settings-appearance'} onClick={() => go('settings-appearance')}>Appearance</NavItem>
+      {sentinel ? <NavItem icon={<Icon name="pin" />} current={active === 'settings-sentinel'} onClick={() => go('settings-sentinel')}>Sentinel</NavItem> : null}
+      <NavItem icon={<Icon name="info" />} current={active === 'settings-about'} onClick={() => go('settings-about')}>About</NavItem>
     </SidebarGroup>
   );
 }
@@ -106,7 +109,7 @@ export function SectionSidebar({ c, state }: { c: Controller; state: SidebarStat
   if (view === undefined) return <Sidebar aria-label="Sections" {...state} />;
   // Registry's options are the kinds of issue the scan looks for: they are its categories, rows with their check boxes.
   const kinds = view.nav.length === 0 && view.section === 'registry';
-  const title = view.nav.length > 0 ? 'Categories' : kinds ? 'Look for' : 'Options';
+  const title = view.section === 'storage' ? 'Drives' : view.nav.length > 0 ? 'Categories' : kinds ? 'Look for' : 'Options';
   const count = kinds ? view.options.filter((o) => o.kind === 'toggle').length : view.nav.length;
   return (
     <Sidebar aria-label={title} header={head(title, count)} {...state}>

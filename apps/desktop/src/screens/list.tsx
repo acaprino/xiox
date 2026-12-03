@@ -64,6 +64,10 @@ function columnsOf(view: SectionView, narrow: boolean): DataColumn<RowView>[] {
       case 'name': return { ...common, grow: true, cell: (row) => <Name row={row} withLevel={narrow} /> };
       case 'cell': {
         const at = cell++;
+        return { ...common, cell: (row) => <Text>{row.cells[at] ?? ''}</Text> };
+      }
+      case 'count': {
+        const at = cell++;
         return { ...common, align: 'end', cell: (row) => <Text>{row.cells[at] ?? ''}</Text> };
       }
       case 'level': return { ...common, cell: (row) => (row.level && row.kind !== 'group' ? <Level level={row.level} /> : null) };

@@ -243,18 +243,7 @@ pub(crate) fn diff(what: &str, real: &SectionView, fixture: &Value, o: Opts) -> 
 /// Differences found by [`diff`] that are known and reported (the fixture is the page's, the
 /// builder's behaviour stands): the start of the line of the difference, and why. A new difference
 /// is never added here without being reported to whoever owns the fixture.
-const KNOWN: &[(&str, &str, &str)] = &[
-    (
-        "registry:scanning: subtitle",
-        "No scan yet",
-        "the fixture's scanning view says `No scan yet`; the real one counts the issues found so far (`0 issues found`, growing)",
-    ),
-    (
-        "developers:",
-        "Also chosen in the other lists",
-        "the fixture's confirm dialog says `Also chosen in the other lists (not cleaned now): ...`; the real one says `Does not touch the other sections: ... selected.`",
-    ),
-];
+const KNOWN: &[(&str, &str, &str)] = &[];
 
 /// The differences that are not a known one.
 pub(crate) fn unknown(all: &[String]) -> Vec<String> {

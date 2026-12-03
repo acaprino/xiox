@@ -122,13 +122,14 @@ export interface Fixture {
   views: Record<SectionId, Record<string, SectionView>>;
 }
 
-const SECTIONS: readonly SectionId[] = ['cleanup', 'registry', 'developers'];
+const SECTIONS: readonly SectionId[] = ['cleanup', 'registry', 'developers', 'storage'];
 
-const INITIAL: Record<SectionId, string> = { cleanup: 'idle', registry: 'idle', developers: 'idle' };
-const HOME: Record<SectionId, string> = { cleanup: 'analyzed', registry: 'analyzed', developers: 'projects' };
+const INITIAL: Record<SectionId, string> = { cleanup: 'idle', registry: 'idle', developers: 'idle', storage: 'idle' };
+const HOME: Record<SectionId, string> = { cleanup: 'analyzed', registry: 'analyzed', developers: 'projects', storage: 'highlights' };
 const ANALYZED: Record<SectionId, readonly string[]> = {
   cleanup: ['analyzed', 'interrupted'], registry: ['analyzed'],
   developers: ['projects', 'worktrees', 'copies', 'sessions'],
+  storage: ['highlights', 'drive'],
 };
 /** What the Save as text… command writes (Rust names the real file; the page never sees a path). */
 const SAVED = 'Report saved.';
@@ -136,9 +137,10 @@ const LANDS: Record<SectionId, Record<string, string>> = {
   cleanup: { analyzing: 'analyzed', cleaning: 'report' },
   registry: { scanning: 'analyzed', fixing: 'fixed' },
   developers: { analyzing: 'projects', cleaning: 'report' },
+  storage: { analyzing: 'highlights' },
 };
-const ANALYZE_BUSY: Record<SectionId, string> = { cleanup: 'analyzing', registry: 'scanning', developers: 'analyzing' };
-const ANALYZE_KIND: Record<SectionId, string> = { cleanup: 'analyze', registry: 'scan', developers: 'analyze' };
+const ANALYZE_BUSY: Record<SectionId, string> = { cleanup: 'analyzing', registry: 'scanning', developers: 'analyzing', storage: 'analyzing' };
+const ANALYZE_KIND: Record<SectionId, string> = { cleanup: 'analyze', registry: 'scan', developers: 'analyze', storage: 'analyze' };
 /** The state a report is closed to (Rust `release()`: the section is empty again). */
 const EMPTY: Partial<Record<SectionId, string>> = { cleanup: 'idle', developers: 'idle' };
 /** Where `cancel` goes from a busy state: a state name, or null when that job cannot be cancelled. Missing = `back`, else Home. */
@@ -146,9 +148,10 @@ const CANCEL_TO: Partial<Record<SectionId, Record<string, string | null>>> = {
   cleanup: { analyzing: 'interrupted', cleaning: 'cancelled' },
   developers: { analyzing: null, cleaning: 'cancelled' },
 };
-const OPEN_KIND: Record<SectionId, string> = { cleanup: 'openConfirm', registry: 'openFix', developers: 'openConfirm' };
-const DIALOG: Record<SectionId, string> = { cleanup: 'confirm', registry: 'backup', developers: 'confirm' };
+const OPEN_KIND: Record<SectionId, string> = { cleanup: 'openConfirm', registry: 'openFix', developers: 'openConfirm', storage: '' };
+const DIALOG: Record<SectionId, string> = { cleanup: 'confirm', registry: 'backup', developers: 'confirm', storage: '' };
 const DEV_CATEGORIES = ['projects', 'worktrees', 'copies', 'sessions'];
+const STORAGE_VIEWS = ['highlights', 'drive'];
 const TICKS = 3;
 
 /** What it takes to run: the dialog state, the dialog button and the busy state it starts; null when the intent is not a run. */
@@ -198,14 +201,14 @@ export class MockModel {
   private readonly revs: Record<SectionId, number>;
   /** Where closeDialog and cancel go back to; undefined = Home. */
   private readonly back: Partial<Record<SectionId, string>> = {};
-  private readonly ticks: Record<SectionId, number> = { cleanup: 0, registry: 0, developers: 0 };
+  private readonly ticks: Record<SectionId, number> = { cleanup: 0, registry: 0, developers: 0, storage: 0 };
 
   constructor(fixture: Fixture) {
     this.tray = structuredClone(fixture.sentinel);
     // A working copy: toggles and acks change it, the fixture stays as loaded.
     this.work = structuredClone(fixture.views);
     this.state = { ...INITIAL };
-    this.revs = { cleanup: 0, registry: 0, developers: 0 };
+    this.revs = { cleanup: 0, registry: 0, developers: 0, storage: 0 };
     for (const s of SECTIONS) {
       if (!this.work[s][this.state[s]]) throw new Error(`the fixture has no ${s}:${this.state[s]}`);
     }
@@ -338,6 +341,11 @@ export class MockModel {
       if (this.frozen(s)) return;
       const category = (intent as { category: string }).category;
       if (DEV_CATEGORIES.includes(here) && DEV_CATEGORIES.includes(category)) this.goTo(s, category);
+    } else if (kind === 'select' && s === 'storage') {
+      if (this.frozen(s)) return;
+      const target = (intent as { target: string }).target;
+      const next = target === 'highlights' ? 'highlights' : target.startsWith('drive:') ? 'drive' : '';
+      if (STORAGE_VIEWS.includes(here) && STORAGE_VIEWS.includes(next)) this.goTo(s, next);
     } else if (kind === 'toggle') {
       if (!this.frozen(s)) this.toggle(s, (intent as { row: string }).row);
     } else if (kind === 'selectAll') {
@@ -348,8 +356,8 @@ export class MockModel {
       this.back[s] = here;
       this.goTo(s, DIALOG[s]);
       this.resetAck(s);
-    } else if (kind === 'setAck' && s === 'developers') {
-      this.setAck((intent as { on: boolean }).on);
+    } else if (kind === 'setAck' && (s === 'developers' || s === 'cleanup')) {
+      this.setAck(s, (intent as { on: boolean }).on);
     } else if (runRule(s, intent) !== null) {
       this.run(s, intent);
     } else if (kind === 'closeDialog') {
@@ -386,12 +394,15 @@ export class MockModel {
 
   private selectAll(s: SectionId, on: boolean): void {
     const rows = this.current(s).rows;
-    for (const r of rows) if (eligible(r)) r.check = on ? 'on' : 'off';
+    for (const r of rows) {
+      const match = on ? eligible(r) : (r.kind === 'item' || r.kind === 'child') && r.enabled && r.check !== 'none';
+      if (match) r.check = on ? 'on' : 'off';
+    }
     recount(rows);
   }
 
-  private setAck(on: boolean): void {
-    const dialog: DialogView | null = this.current('developers').dialog;
+  private setAck(s: SectionId, on: boolean): void {
+    const dialog: DialogView | null = this.current(s).dialog;
     if (!dialog || dialog.ack === null) return;
     dialog.ack = on;
     const primary = dialog.buttons.find((b) => b.primary);

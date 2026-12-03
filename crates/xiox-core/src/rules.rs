@@ -26,11 +26,10 @@ use crate::{regbackup, sys};
 /// Titolo del gruppo dei cleaner inglobati.
 pub const EMBEDDED_GROUP: &str = "Development & AI";
 /// Titolo del gruppo delle voci di Winapp2.
-pub const WINAPP2_GROUP: &str = "Applications";
+pub const WINAPP2_GROUP: &str = "Community (Winapp2)";
 /// Ordine dei gruppi dei cleaner inglobati nel pannello; un gruppo fuori
-/// elenco va dopo questi, in ordine alfabetico. "Applicazioni" (Winapp2) viene
-/// sempre per ultimo.
-pub const GROUP_ORDER: [&str; 3] = ["Windows", "Browser", EMBEDDED_GROUP];
+/// elenco va dopo questi, in ordine alfabetico. Winapp2 viene sempre per ultimo.
+pub const GROUP_ORDER: [&str; 4] = ["Windows", "Browser", EMBEDDED_GROUP, "Apps"];
 /// Attribuzione delle regole nella finestra Informazioni.
 pub const ABOUT_RULES: &str = "The cleaning rules for applications come from Winapp2 \
      (https://github.com/MoscaDotTo/Winapp2), licence CC-BY-SA-4.0, downloaded at every start.";
@@ -171,7 +170,7 @@ pub fn load_with(
             let hidden = before - winapp.len();
             if hidden > 0 {
                 let what = sys::plural(hidden, "item", "items");
-                warnings.push(format!("Winapp2: {what} hidden because already covered by {EMBEDDED_GROUP}"));
+                warnings.push(format!("Winapp2: {what} hidden because already covered by built-in rules"));
             }
             (status_text(Winapp2Status::Loaded(&version)), Some(version))
         }
@@ -749,10 +748,15 @@ pub fn run_options(
         let label = row_label(c, o);
         progress(k, format!("{verb} – {label}"));
         let key = key(c, o);
-        if let Some(why) = blocked(c, o, &(run.processes)()) {
-            let mut skipped = RuleCleaned::default();
-            skipped.note(format!("Skipped: {why}"));
-            emit(key, label, RuleFound::default(), also_clean.then_some(skipped));
+        if also_clean {
+            if let Some(why) = blocked(c, o, &(run.processes)()) {
+                let mut skipped = RuleCleaned::default();
+                skipped.note(format!("Skipped: {why}"));
+                emit(key, label, RuleFound::default(), Some(skipped));
+                continue;
+            }
+        } else if o.unsupported.is_some() {
+            emit(key, label, RuleFound::default(), None);
             continue;
         }
         let tick = |n: u64| progress(k, format!("{verb} – {label} ({})", sys::plural(n, "item", "items")));
@@ -1792,12 +1796,18 @@ mod tests {
         let b_done = rows[1].2.as_ref().unwrap();
         assert_eq!(b_done.removed, 0);
         assert!(b_done.notes.iter().any(|n| n.contains("Close b.exe")), "{:?}", b_done.notes);
-        // Solo analisi: una lettura per opzione.
+        // Solo analisi (read-only): non blocca né rilegge i processi, misura anche le app aperte.
         calls.store(0, Ordering::SeqCst);
+        let busy_procs = || {
+            calls.fetch_add(1, Ordering::SeqCst);
+            vec!["a.exe".to_string(), "b.exe".to_string()]
+        };
+        let run_ro = RunCtx { env: &env, guard: &guard, reg: &reg, reg_exists: &never, processes: &busy_procs, cancel: &cancel };
         let mut rows = Vec::new();
-        run_options(&chosen, false, &run, &|_, _| {}, &mut |key, _, f, c| rows.push((key, f, c)));
-        assert_eq!(calls.load(Ordering::SeqCst), 2);
+        run_options(&chosen, false, &run_ro, &|_, _| {}, &mut |key, _, f, c| rows.push((key, f, c)));
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
         assert!(rows.iter().all(|r| r.2.is_none()));
+        assert_eq!(rows[1].1.count, 1, "b.tmp is still measured read-only even while b.exe runs");
     }
 
     /// M9: le opzioni bloccate non abilitano «Avvia pulizia» e non mostrano avvisi.

@@ -85,6 +85,6 @@ export function OptionControl({ c, section, option }: { c: Controller; section: 
     case 'choice': return <Choice c={c} section={section} option={option} />;
     case 'list': return <Folders c={c} section={section} option={option} />;
     case 'button': return <Button variant="outline" size="sm" disabled={!option.enabled} title={option.hint ?? undefined} onClick={() => send(c, section, option, null)}>{option.label}</Button>;
-    case 'text': return <Note tone={noteTone(option.tone)} title={option.text} />;
+    case 'text': return <Note tone={noteTone(option.tone)} title={option.text}>{option.hint ?? undefined}</Note>;
   }
 }

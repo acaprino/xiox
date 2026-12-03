@@ -62,7 +62,7 @@ const EXPECTED: [(&str, &[&str]); 19] = [
     ("vagrant", &["boxes"]),
     ("kubectl", &["helm_cache"]),
     ("terraform", &["terraform_plugins", "pulumi_plugins"]),
-    ("scoop", &["scoop_cache", "chocolatey_cache", "winget_cache", "winget_logs"]),
+    ("scoop", &["scoop_cache", "chocolatey_cache", "chocolatey_logs", "winget_cache", "winget_logs"]),
     ("bazel", &["output_root"]),
 ];
 
@@ -99,6 +99,7 @@ fn base_map(profile: &Path) -> HashMap<String, String> {
         ("userprofile".to_string(), s(profile.to_path_buf())),
         ("appdata".to_string(), s(profile.join("AppData").join("Roaming"))),
         ("localappdata".to_string(), s(profile.join("AppData").join("Local"))),
+        ("programdata".to_string(), s(profile.join("ProgramData"))),
         (
             "temp".to_string(),
             s(profile.join("AppData").join("Local").join("Temp")),
@@ -310,6 +311,7 @@ fn running_processes_block_the_cleaners_that_the_table_names() {
         running(&load("bbag_cargo", &full), &active(&["cargo.exe", "rustc.exe"])),
         vec!["cargo.exe", "rustc.exe"]
     );
+    assert_eq!(running(&load("rustup", &full), &active(&["rustup.exe"])), vec!["rustup.exe"]);
     assert!(running(&load("bazel", &full), &active(&["notepad.exe"])).is_empty());
 }
 

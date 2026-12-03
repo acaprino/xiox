@@ -8,8 +8,7 @@ import { Empty, Note } from '@acaprino/sigrid/components';
 import { Button, Progress, Text } from '@acaprino/sigrid/primitives';
 import { Controller, type ViewId } from '../controller.ts';
 import { footerEntries } from '../commands.ts';
-import { actionIntent } from '../intents.ts';
-import { disabledReason } from '../policy.ts';
+import { barActions, disabledReason } from '../policy.ts';
 import { shownRows } from '../state.ts';
 import { useXioxCommands } from './commands.tsx';
 import { Confirm } from './confirm.tsx';
@@ -24,10 +23,13 @@ const VIEWS: AppView<ViewId>[] = [
   { id: 'cleanup', label: 'Cleanup', icon: 'delete', command: 'Go to Cleanup' },
   { id: 'registry', label: 'Registry', icon: 'key', command: 'Go to Registry' },
   { id: 'developers', label: 'Developers', icon: 'code', command: 'Go to Developers' },
+  { id: 'storage', label: 'Storage', icon: 'bulletList', command: 'Go to Storage' },
   { id: 'settings', label: 'Settings', icon: 'settings', command: 'Go to Settings' },
 ];
 
-const TITLES: Record<ViewId, string> = { cleanup: 'Cleanup', registry: 'Registry', developers: 'Developers', settings: 'Settings' };
+const TITLES: Record<ViewId, string> = {
+  cleanup: 'Cleanup', registry: 'Registry', developers: 'Developers', storage: 'Storage', settings: 'Settings',
+};
 
 function Window() {
   const c = useController();
@@ -49,11 +51,12 @@ function Window() {
   // list takes it, so that the keys work without a click.
   useEffect(() => {
     const back = (): void => {
+      c.refreshProcesses();
       if (document.activeElement === null || document.activeElement === document.body) focusCurrent();
     };
     window.addEventListener('focus', back);
     return () => window.removeEventListener('focus', back);
-  }, []);
+  }, [c]);
 
   const view = c.view;
   const settings = c.ui.settings;
@@ -81,7 +84,7 @@ function Window() {
       inspector={!settings && view !== undefined && view.report === null ? <SectionInspector c={c} view={view} row={row} /> : undefined}
       actions={settings || view === undefined ? undefined : (
         <>
-          {view.actions.map((action) => {
+          {barActions(view).map((action) => {
             const reason = disabledReason(view, action);
             return (
               <Button
@@ -90,11 +93,11 @@ function Window() {
                 disabled={!action.enabled}
                 title={reason ?? undefined}
                 aria-describedby={reason === null ? undefined : `why-${action.id}`}
-                onClick={() => { void c.send(view.section, actionIntent(view.section, action.id)); }}
+                onClick={() => { c.runAction(view, action.id); }}
               >{action.label}</Button>
             );
           })}
-          {view.actions.map((action) => disabledReason(view, action) === null ? null : <Text srOnly key={action.id} id={`why-${action.id}`}>{disabledReason(view, action)}</Text>)}
+          {barActions(view).map((action) => disabledReason(view, action) === null ? null : <Text srOnly key={action.id} id={`why-${action.id}`}>{disabledReason(view, action)}</Text>)}
         </>
       )}
       footer={<Text variant="muted" truncate>{settings ? '' : (view?.footer ?? '')}</Text>}

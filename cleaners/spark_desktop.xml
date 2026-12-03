@@ -9,6 +9,7 @@
     <action command="delete" search="walk.all" path="%LocalAppData%\Spark Desktop\Cache\Cache_Data"/>
     <action command="delete" search="walk.all" path="%LocalAppData%\Spark Desktop\Code Cache"/>
     <action command="delete" search="walk.all" path="%LocalAppData%\Spark Desktop\GPUCache"/>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Spark Desktop\DawnCache"/>
     <action command="delete" search="walk.all" path="%LocalAppData%\Spark Desktop\DawnGraphiteCache"/>
     <action command="delete" search="walk.all" path="%LocalAppData%\Spark Desktop\DawnWebGPUCache"/>
     <action command="delete" search="walk.all" path="%LocalAppData%\Spark Desktop\GrShaderCache"/>

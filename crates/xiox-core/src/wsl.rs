@@ -80,6 +80,7 @@ pub fn is_safe_vhdx_path(p: &Path) -> bool {
 pub fn analyze(lxss: &dyn Lxss, fs: &dyn Files) -> NativeFound {
     let mut out = NativeFound::default();
     let mut seen: HashSet<String> = HashSet::new();
+    let mut total_disk_bytes = 0u64;
     for (name, vhdx) in lxss.distros() {
         if !is_safe_vhdx_path(&vhdx) {
             out.skipped += 1;
@@ -92,13 +93,13 @@ pub fn analyze(lxss: &dyn Lxss, fs: &dyn Files) -> NativeFound {
         match fs.stat(&vhdx) {
             FileState::File(bytes) => {
                 out.detail.push(format!(
-                    "{name} — {} (current size: {}; compaction reclaims unused space)",
+                    "{name} — {} (current disk: {}; compaction reclaims unused blocks only)",
                     vhdx.display(),
                     crate::sys::fmt_size(bytes)
                 ));
                 out.count += 1;
                 out.files += 1;
-                out.bytes = out.bytes.saturating_add(bytes);
+                total_disk_bytes = total_disk_bytes.saturating_add(bytes);
                 out.items.push(vhdx.to_string_lossy().into_owned());
             }
             FileState::Missing => {}
@@ -106,6 +107,9 @@ pub fn analyze(lxss: &dyn Lxss, fs: &dyn Files) -> NativeFound {
                 out.skipped += 1;
             }
         }
+    }
+    if total_disk_bytes > 0 {
+        out.size_text = Some(format!("{} disk", crate::sys::fmt_size(total_disk_bytes)));
     }
     out
 }
@@ -181,8 +185,11 @@ pub fn clean(
     out
 }
 
-fn run_analyze(_ctx: &NativeCtx) -> NativeFound {
-    analyze(&win::RealLxss, &win::RealFiles)
+fn run_analyze(ctx: &NativeCtx) -> NativeFound {
+    let lxss = win::RealLxss {
+        local_app_data: ctx.env.get("localappdata").map(PathBuf::from),
+    };
+    analyze(&lxss, &win::RealFiles)
 }
 
 fn run_clean(ctx: &NativeCtx, found: &NativeFound) -> NativeCleaned {
@@ -195,7 +202,7 @@ fn run_clean(ctx: &NativeCtx, found: &NativeFound) -> NativeCleaned {
 pub fn items() -> Vec<NativeItem> {
     vec![NativeItem {
         id: ID,
-        group: crate::sysclean::GROUP,
+        group: crate::rules::EMBEDDED_GROUP,
         label: LABEL,
         description: DESCRIPTION,
         warning: Some(WARNING),
@@ -207,6 +214,86 @@ pub fn items() -> Vec<NativeItem> {
         analyze: run_analyze,
         clean: run_clean,
     }]
+}
+
+/// Lists all discovered WSL / Docker / Kiri `.vhdx` files with their current on-disk size,
+/// deduplicated by path (read-only; used by the Storage inspector).
+pub(crate) fn inspect_vhdx(local_app_data: Option<PathBuf>) -> Vec<(String, PathBuf, u64)> {
+    let lxss = win::RealLxss { local_app_data };
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut out = Vec::new();
+    for (name, vhdx) in lxss.distros() {
+        if !is_safe_vhdx_path(&vhdx) {
+            continue;
+        }
+        let key = vhdx.to_string_lossy().to_lowercase();
+        if !seen.insert(key) {
+            continue;
+        }
+        if let FileState::File(bytes) = win::RealFiles.stat(&vhdx) {
+            out.push((name, vhdx, bytes));
+        }
+    }
+    out
+}
+
+/// Discovers well-known WSL virtual disks outside `Lxss` (modern Docker Desktop 4.30+
+/// `docker_data.vhdx`, and Kiri `.vhdx` under `%LocalAppData%\Kiri`, depth <= 2, no links).
+pub fn discover_local_vhdx(local_app_data: &Path) -> Vec<(String, PathBuf)> {
+    let mut out = Vec::new();
+    for (label, rel) in [
+        ("Docker Desktop (docker_data)", r"Docker\wsl\disk\docker_data.vhdx"),
+        ("Docker Desktop (data)", r"Docker\wsl\data\ext4.vhdx"),
+    ] {
+        let p = local_app_data.join(rel);
+        if p.is_file() {
+            out.push((label.to_string(), p));
+        }
+    }
+    let kiri = local_app_data.join("Kiri");
+    collect_vhdx_bounded(&kiri, "Kiri", 2, &mut out);
+    out
+}
+
+fn collect_vhdx_bounded(dir: &Path, label: &str, max_depth: usize, out: &mut Vec<(String, PathBuf)>) {
+    use std::os::windows::fs::MetadataExt;
+    use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
+    let is_link = |md: &std::fs::Metadata| {
+        md.file_type().is_symlink() || md.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+    };
+    let Ok(md) = std::fs::symlink_metadata(dir) else {
+        return;
+    };
+    if !md.is_dir() || is_link(&md) {
+        return;
+    }
+    let mut stack = vec![(dir.to_path_buf(), 0usize)];
+    while let Some((cur, depth)) = stack.pop() {
+        let Ok(rd) = std::fs::read_dir(&cur) else {
+            continue;
+        };
+        for e in rd.flatten() {
+            let path = e.path();
+            let Ok(emd) = std::fs::symlink_metadata(&path) else {
+                continue;
+            };
+            if is_link(&emd) {
+                continue;
+            }
+            if emd.is_dir() {
+                if depth < max_depth {
+                    stack.push((path, depth + 1));
+                }
+            } else if emd.is_file()
+                && path
+                    .extension()
+                    .and_then(|x| x.to_str())
+                    .is_some_and(|x| x.eq_ignore_ascii_case("vhdx"))
+            {
+                out.push((label.to_string(), path));
+            }
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -236,30 +323,40 @@ mod win {
         (n > 0 && n < buf.len()).then(|| PathBuf::from(OsString::from_wide(&buf[..n])))
     }
 
-    pub struct RealLxss;
+    pub struct RealLxss {
+        pub local_app_data: Option<PathBuf>,
+    }
 
     impl Lxss for RealLxss {
         fn distros(&self) -> Vec<(String, PathBuf)> {
-            let hkcu = RegKey::predef(HKEY_CURRENT_USER);
-            let Ok(lxss) = hkcu.open_subkey(LXSS_KEY) else {
-                return Vec::new();
-            };
             let mut out = Vec::new();
-            for sub in lxss.enum_keys().flatten() {
-                let Ok(key) = lxss.open_subkey(&sub) else {
-                    continue;
-                };
-                let Ok(base) = key.get_value::<String, _>("BasePath") else {
-                    continue;
-                };
-                let trimmed = strip_verbatim_prefix(base.trim());
-                if trimmed.is_empty() {
-                    continue;
+            let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+            if let Ok(lxss) = hkcu.open_subkey(LXSS_KEY) {
+                for sub in lxss.enum_keys().flatten() {
+                    let Ok(key) = lxss.open_subkey(&sub) else {
+                        continue;
+                    };
+                    let Ok(base) = key.get_value::<String, _>("BasePath") else {
+                        continue;
+                    };
+                    let trimmed = strip_verbatim_prefix(base.trim());
+                    if trimmed.is_empty() {
+                        continue;
+                    }
+                    let name = key
+                        .get_value::<String, _>("DistributionName")
+                        .unwrap_or(sub);
+                    let base_dir = PathBuf::from(trimmed);
+                    let direct = base_dir.join(VHDX_NAME);
+                    if direct.is_file() {
+                        out.push((name, direct));
+                    } else {
+                        super::collect_vhdx_bounded(&base_dir, &name, 1, &mut out);
+                    }
                 }
-                let name = key
-                    .get_value::<String, _>("DistributionName")
-                    .unwrap_or(sub);
-                out.push((name, PathBuf::from(trimmed).join(VHDX_NAME)));
+            }
+            if let Some(local) = &self.local_app_data {
+                out.extend(super::discover_local_vhdx(local));
             }
             out
         }
@@ -478,7 +575,7 @@ mod tests {
     fn item_metadata_and_registration() {
         let all = crate::native::all();
         let item = all.iter().find(|i| i.id == ID).expect("wsl item registered");
-        assert_eq!(item.group, crate::sysclean::GROUP);
+        assert_eq!(item.group, crate::rules::EMBEDDED_GROUP);
         assert!(!item.default_on);
         assert!(item.needs_admin);
         assert!(item.warning.is_some());
@@ -519,9 +616,30 @@ mod tests {
         let found = analyze(&lxss, &fs);
         assert_eq!(found.files, 2);
         assert_eq!(found.count, 2);
-        assert_eq!(found.bytes, 10_000_000_000);
+        assert_eq!(found.bytes, 0);
+        assert_eq!(found.size_text, Some(format!("{} disk", crate::sys::fmt_size(10_000_000_000))));
         assert_eq!(found.items.len(), 2);
         assert_eq!(found.skipped, 1);
+    }
+
+    #[test]
+    fn discover_local_vhdx_finds_docker_and_kiri_virtual_disks() {
+        let tmp = tempfile::tempdir().unwrap();
+        let local = tmp.path();
+        let docker = local.join("Docker").join("wsl").join("disk").join("docker_data.vhdx");
+        let kiri = local.join("Kiri").join("ext4.vhdx");
+        let nested = local.join("CustomApp").join("vm").join("disk.vhdx");
+        let ignored = local.join("Other").join("notes.txt");
+        for p in [&docker, &kiri, &nested, &ignored] {
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, "x").unwrap();
+        }
+        let found = discover_local_vhdx(local);
+        let paths: Vec<PathBuf> = found.iter().map(|(_, p)| p.clone()).collect();
+        assert!(paths.contains(&docker), "{paths:?}");
+        assert!(paths.contains(&kiri), "{paths:?}");
+        assert!(paths.contains(&nested), "{paths:?}");
+        assert!(!paths.contains(&ignored), "{paths:?}");
     }
 
     #[test]

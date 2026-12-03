@@ -26,7 +26,7 @@ export function errorText(error: unknown): string {
 }
 
 const intentCommand: Record<SectionId, string> = {
-  cleanup: 'cleanup', registry: 'registry', developers: 'developers',
+  cleanup: 'cleanup', registry: 'registry', developers: 'developers', storage: 'storage',
 };
 
 export const api = {

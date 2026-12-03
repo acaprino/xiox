@@ -66,12 +66,24 @@ fn to_delete_text(bytes: u64, files: u64) -> String {
 
 fn level_text(l: LevelView) -> &'static str {
     match l {
-        LevelView::Recommended => "recommended",
-        LevelView::Optional => "optional",
-        LevelView::Caution => "caution",
+        LevelView::Recommended => "Recommended",
+        LevelView::Optional => "Optional",
+        LevelView::Caution => "Caution",
         // Cleanup has no danger level; the word is here for the match to be whole.
-        LevelView::Danger => "danger",
+        LevelView::Danger => "Danger",
     }
+}
+
+/// Whether an analyzed row has nothing to show (0 bytes, 0 files, unticked, no size label, no
+/// detail lines) and should be hidden when `hide_empty` is enabled.
+fn keep_when_hiding_empty(e: &Entry) -> bool {
+    e.row.kind != RowKind::Item
+        || e.row.check == Check::On
+        || (e.row.bytes.is_none() && e.row.size_text.is_none())
+        || e.row.bytes.unwrap_or(0) > 0
+        || e.files > 0
+        || e.row.size_text.is_some()
+        || !e.row.lines.is_empty()
 }
 
 impl CleanupState {
@@ -94,10 +106,10 @@ impl CleanupState {
             options: self.options_view(),
             title: "Cleanup".into(),
             subtitle: if items == 0 { String::new() } else { format!("{} · {} selected", sys::plural(items, "item", "items"), sys::fmt_count(selected as u64)) },
-            columns: [("Item", ColumnKind::Name), ("Level", ColumnKind::Level), ("Files", ColumnKind::Cell), ("Size", ColumnKind::Size)]
+            columns: [("Item", ColumnKind::Name), ("Level", ColumnKind::Level), ("Files", ColumnKind::Count), ("Size", ColumnKind::Size)]
                 .map(|(title, kind)| ColumnView { title: title.into(), kind })
                 .into(),
-            bulk: !busy && report.is_none() && rows.iter().any(eligible),
+            bulk: !busy && !self.confirm_clean && report.is_none() && rows.iter().any(|r| eligible(r) || (r.kind == RowKind::Item && r.enabled && r.check == Check::On)),
             empty: self.empty_view(rows.is_empty() && report.is_none()),
             rows,
             notices: self.notices_view(),
@@ -106,7 +118,7 @@ impl CleanupState {
             search: (!busy && report.is_none()).then(|| SearchView { placeholder: "Search all categories".into(), value: self.rule_search.clone() }),
             dialog: self.dialog_view(),
             report,
-            footer: None,
+            footer: self.footer_view(),
         }
     }
 
@@ -144,17 +156,15 @@ impl CleanupState {
             .map(|g| {
                 let mut t = Tally::default();
                 match &g.members {
-                    Members::Builtin(idx) => {
-                        for &i in idx {
+                    Members::Unified { builtin, natives, cleaners } => {
+                        for &i in builtin {
                             t.add(self.clean_sel[i], self.found_of(i).map(|f| f.bytes));
                         }
-                    }
-                    Members::Rules(nat, idx) => {
-                        for &n in nat {
+                        for &n in natives {
                             let it = &self.natives[n];
                             t.add(self.native_on(it), self.native_found_of(&rules::native_key(it)).map(|f| f.bytes));
                         }
-                        for &i in idx {
+                        for &i in cleaners {
                             self.tally_cleaner(&mut t, i);
                         }
                     }
@@ -201,24 +211,25 @@ impl CleanupState {
         let needle = self.rule_search.trim().to_lowercase();
         let hit = |text: &str| text.to_lowercase().contains(&needle);
         let keep = |r: &RowView| needle.is_empty() || hit(&r.name) || r.sub.as_deref().is_some_and(hit);
+        let hide_empty = self.hide_empty && self.clean_view == CleanView::Analyzed && !self.busy() && needle.is_empty();
         let mut shown = Vec::new();
         for g in self.groups() {
             let mut entries: Vec<Entry> = match &g.members {
-                Members::Builtin(idx) => idx
-                    .iter()
-                    .map(|&i| Entry { row: self.category_row(i, admin), files: self.found_of(i).map_or(0, |f| f.count) })
-                    .collect(),
-                Members::Rules(nat, idx) => {
-                    let mut entries: Vec<Entry> = nat
+                Members::Unified { builtin, natives, cleaners } => {
+                    let mut entries: Vec<Entry> = builtin
                         .iter()
-                        .map(|&n| {
-                            let item = &self.natives[n];
-                            Entry { row: self.native_row(item), files: self.native_found_of(&rules::native_key(item)).map_or(0, |f| f.files) }
-                        })
+                        .map(|&i| Entry { row: self.category_row(i, admin), files: self.found_of(i).map_or(0, |f| f.count) })
                         .collect();
+                    entries.extend(natives.iter().map(|&n| {
+                        let item = &self.natives[n];
+                        Entry { row: self.native_row(item, admin), files: self.native_found_of(&rules::native_key(item)).map_or(0, |f| f.files) }
+                    }));
                     if let Some(rs) = &self.rules {
                         entries.extend(
-                            idx.iter().flat_map(|&i| rs.cleaners[i].options.iter().map(move |o| (i, o))).map(|(i, o)| self.option_entry(&rs.cleaners[i], o)),
+                            cleaners
+                                .iter()
+                                .flat_map(|&i| rs.cleaners[i].options.iter().map(move |o| (i, o)))
+                                .map(|(i, o)| self.option_entry(&rs.cleaners[i], o)),
                         );
                     }
                     entries
@@ -227,19 +238,35 @@ impl CleanupState {
                     let Some(rs) = &self.rules else { continue };
                     let mut entries = Vec::new();
                     for (section, idx) in winapp2_matches(rs, &self.rule_search) {
+                        let mut sec_entries: Vec<Entry> = idx
+                            .iter()
+                            .flat_map(|&i| rs.cleaners[i].options.iter().map(move |o| (i, o)))
+                            .map(|(i, o)| self.option_entry(&rs.cleaners[i], o))
+                            .collect();
+                        if hide_empty {
+                            sec_entries.retain(keep_when_hiding_empty);
+                        }
+                        if sec_entries.is_empty() {
+                            continue;
+                        }
+                        let header_count = if hide_empty { sec_entries.len() } else { idx.len() };
                         entries.push(Entry {
-                            row: RowView { name: format!("{section} ({})", sys::fmt_count(idx.len() as u64)), ..blank_row(format!("{SECTION_ROW}{section}"), RowKind::Header) },
+                            row: RowView {
+                                name: format!("{section} ({})", sys::fmt_count(header_count as u64)),
+                                ..blank_row(format!("{SECTION_ROW}{section}"), RowKind::Header)
+                            },
                             files: 0,
                         });
-                        entries.extend(
-                            idx.iter().flat_map(|&i| rs.cleaners[i].options.iter().map(move |o| (i, o))).map(|(i, o)| self.option_entry(&rs.cleaners[i], o)),
-                        );
+                        entries.extend(sec_entries);
                     }
                     entries
                 }
             };
             if !matches!(g.members, Members::Winapp2) {
                 entries.retain(|e| keep(&e.row));
+                if hide_empty {
+                    entries.retain(keep_when_hiding_empty);
+                }
             }
             if entries.iter().any(|e| e.row.kind != RowKind::Header) {
                 shown.push(Shown { id: g.id, name: g.name, entries });
@@ -268,7 +295,7 @@ impl CleanupState {
     /// the box, and the line says so.
     fn group_row(&self, g: &Shown, busy: bool) -> RowView {
         let check = crate::view::box_of(g.entries.iter().map(|e| &e.row));
-        let analysed = g.entries.iter().any(|e| e.row.bytes.is_some());
+        let analysed = g.entries.iter().any(|e| e.row.bytes.is_some() || e.row.size_text.is_some());
         let caution = g.entries.iter().any(|e| e.row.kind == RowKind::Item && e.row.level == Some(LevelView::Caution));
         RowView {
             check,
@@ -309,9 +336,10 @@ impl CleanupState {
         }
     }
 
-    fn native_row(&self, item: &native::NativeItem) -> RowView {
+    fn native_row(&self, item: &native::NativeItem, admin: bool) -> RowView {
         let key = rules::native_key(item);
         let blocked = rules::native_blocked(item, &self.processes);
+        let admin_note = (blocked.is_none() && item.needs_admin && !admin).then(|| NEEDS_ADMIN.to_string());
         let level = match (item.warning, item.default_on) {
             (Some(_), _) => LevelView::Caution,
             (None, true) => LevelView::Recommended,
@@ -321,12 +349,21 @@ impl CleanupState {
         let mut detail = vec![("item".to_string(), item.label.to_string())];
         if let Some(f) = found {
             detail.push(("files".into(), sys::fmt_count(f.files)));
-            detail.push(("size".into(), sys::fmt_size(f.bytes)));
+            let size_val = match &f.size_text {
+                Some(st) if f.bytes == 0 => st.clone(),
+                _ => sys::fmt_size(f.bytes),
+            };
+            detail.push(("size".into(), size_val));
         }
         detail.extend([("level".to_string(), level_text(level).to_string()), ("mode".into(), MODE.into()), ("why".into(), item.description.into())]);
+        if let Some(note) = &admin_note {
+            detail.push(("note".into(), note.clone()));
+        }
         if let Some(w) = item.warning {
             detail.push(("warning".into(), w.into()));
         }
+        let size_text = found.and_then(|f| f.size_text.clone());
+        let bytes = found.and_then(|f| if f.size_text.is_some() && f.bytes == 0 { None } else { Some(f.bytes) });
         RowView {
             check: if blocked.is_none() && self.rule_sel.contains(&key) { Check::On } else { Check::Off },
             enabled: blocked.is_none(),
@@ -335,9 +372,10 @@ impl CleanupState {
             level: Some(level),
             // Channels, DNS and the clipboard are not files: the number is in the detail.
             cells: found.map(|f| vec![if f.files > 0 { sys::fmt_count(f.files) } else { "—".to_string() }]).unwrap_or_default(),
-            bytes: found.map(|f| f.bytes),
+            bytes,
+            size_text,
             muted: blocked.is_some(),
-            why: blocked.or_else(|| item.warning.map(str::to_string)),
+            why: blocked.or(admin_note).or_else(|| item.warning.map(str::to_string)),
             detail,
             lines: found.map(|f| f.detail.clone()).unwrap_or_default(),
             ..blank_row(key, RowKind::Item)
@@ -386,15 +424,30 @@ impl CleanupState {
     // ---------- the rest of the view ----------
 
     fn options_view(&self) -> Vec<OptionView> {
-        let mut v = vec![OptionView::Toggle {
-            id: "onlyOld".into(),
-            label: format!("Only delete Temp files older than {} hours", cleaner::TEMP_MIN_AGE_HOURS),
-            on: self.only_old,
-            enabled: self.editable().is_ok(),
-            hint: None,
-        }];
+        let editable = self.editable().is_ok();
+        let mut v = vec![
+            OptionView::Toggle {
+                id: "onlyOld".into(),
+                label: format!("Only delete Temp files older than {} hours", cleaner::TEMP_MIN_AGE_HOURS),
+                on: self.only_old,
+                enabled: editable,
+                hint: None,
+            },
+            OptionView::Toggle {
+                id: "hideEmpty".into(),
+                label: "Hide empty items after analysis".into(),
+                on: self.hide_empty,
+                enabled: editable,
+                hint: None,
+            },
+        ];
         if self.natives.iter().any(|i| i.id == browserdb::COOKIES_ID) {
-            v.push(OptionView::Button { id: "keepList".into(), label: "Edit cookie keep list".into(), enabled: true, hint: Some(KEEP_LIST_HINT.into()) });
+            v.push(OptionView::Button {
+                id: "keepList".into(),
+                label: "Edit cookie keep list".into(),
+                enabled: self.unlocked().is_ok(),
+                hint: Some(KEEP_LIST_HINT.into()),
+            });
         }
         // Winapp2's own line: when no copy came (offline at the first start) it is the only place that says why.
         if let Some(rs) = &self.rules {
@@ -422,16 +475,40 @@ impl CleanupState {
         Some(JobView { label: label.into(), fraction: self.clean_progress, detail: (!self.clean_text.is_empty()).then(|| self.clean_text.clone()) })
     }
 
-    /// What the analysis found: (bytes, files) over the categories, the native items and the options.
+    /// What is selected to delete: `(bytes, files)` over currently ticked and unblocked categories,
+    /// native items and options.
     fn found_totals(&self) -> (u64, u64) {
-        let cats = self.found.iter().flatten();
-        let bytes = cats.clone().map(|f| f.bytes).sum::<u64>()
-            + self.native_found.iter().map(|r| r.2.bytes).sum::<u64>()
-            + self.rule_found.iter().map(|r| r.2.bytes).sum::<u64>();
-        let files = cats.map(|f| f.count).sum::<u64>()
-            + self.native_found.iter().map(|r| r.2.files).sum::<u64>()
-            + self.rule_found.iter().map(|r| r.2.count).sum::<u64>();
+        let mut bytes = 0u64;
+        let mut files = 0u64;
+        for (i, &on) in self.clean_sel.iter().enumerate() {
+            if on && let Some(f) = self.found_of(i) {
+                bytes = bytes.saturating_add(f.bytes);
+                files = files.saturating_add(f.count);
+            }
+        }
+        for item in &self.natives {
+            if self.native_on(item) && let Some(f) = self.native_found_of(&rules::native_key(item)) {
+                bytes = bytes.saturating_add(f.bytes);
+                files = files.saturating_add(f.files);
+            }
+        }
+        if let Some(rs) = &self.rules {
+            for (c, o) in rules::active_choices(&rs.cleaners, &self.rule_sel, &self.processes) {
+                if let Some(f) = self.rule_found_of(&rules::key(c, o)) {
+                    bytes = bytes.saturating_add(f.bytes);
+                    files = files.saturating_add(f.count);
+                }
+            }
+        }
         (bytes, files)
+    }
+
+    fn footer_view(&self) -> Option<String> {
+        if self.clean_view != CleanView::Analyzed || self.busy() {
+            return None;
+        }
+        let (bytes, _) = self.found_totals();
+        Some(format!("Selected: {} · {}", sys::fmt_size(bytes), sys::plural(self.clean_count(), "item", "items")))
     }
 
     fn freed_so_far(&self) -> u64 {
@@ -482,10 +559,16 @@ impl CleanupState {
             return None;
         }
         let search = self.rule_search.trim();
-        Some(if search.is_empty() {
-            EmptyView { title: "Cleanup".into(), text: "Nothing to choose in this list.".into() }
-        } else {
+        Some(if !search.is_empty() {
             EmptyView { title: "No matches".into(), text: format!("Nothing matches “{search}”.") }
+        } else if self.hide_empty && self.clean_view == CleanView::Analyzed && !self.busy() {
+            EmptyView {
+                title: "Everything looks clean".into(),
+                text: "Nothing to free was found across the analyzed items. Turn off “Hide empty items after analysis” in Options to view all items."
+                    .into(),
+            }
+        } else {
+            EmptyView { title: "Cleanup".into(), text: "Nothing to choose in this list.".into() }
         })
     }
 
@@ -498,9 +581,10 @@ impl CleanupState {
 
     fn actions_view(&self) -> Vec<ActionView> {
         let busy = self.busy();
-        let can = !busy && !self.confirm_clean && self.any_selected();
+        let can_analyze = !busy && !self.confirm_clean;
+        let can_clean = can_analyze && self.any_selected() && self.clean_view == CleanView::Analyzed;
         let action = |id: &str, label: String, key: &str, enabled, primary| ActionView { id: id.into(), label, key: Some(key.into()), enabled, primary };
-        let mut v = vec![action("analyze", "Analyze".into(), "a", can, false)];
+        let mut v = vec![action("analyze", "Analyze".into(), "a", can_analyze, false)];
         if busy {
             let cancelling = self.cancelling();
             v.push(action("cancel", if cancelling { "Cancelling…" } else { "Cancel" }.into(), "Esc", !cancelling, false));
@@ -509,7 +593,7 @@ impl CleanupState {
             0 => "Clean".to_string(),
             n => clean_label(n),
         };
-        v.push(action("clean", label, "Enter", can && self.clean_view == CleanView::Analyzed, true));
+        v.push(action("clean", label, "Enter", can_clean, true));
         v
     }
 
@@ -517,7 +601,8 @@ impl CleanupState {
         if !self.confirm_clean {
             return None;
         }
-        let button = |id: &str, label: &str, primary| ButtonView { id: id.into(), label: label.into(), enabled: true, primary };
+        let ready = self.confirm_cautions.is_empty() || self.confirm_ack;
+        let button = |id: &str, label: &str, enabled, primary| ButtonView { id: id.into(), label: label.into(), enabled, primary };
         let (bytes, files) = self.found_totals();
         Some(DialogView {
             id: "confirm".into(),
@@ -525,15 +610,19 @@ impl CleanupState {
             text: vec!["The selected files will be deleted permanently. Files in use are left where they are.".into()],
             summary: vec![clean_label(self.clean_count()), to_delete_text(bytes, files)],
             permanent: true,
-            rows: Vec::new(),
-            warnings_title: (!self.confirm_warnings.is_empty()).then(|| "Warnings for the chosen options".to_string()),
+            rows: self.confirm_rows.clone(),
+            warnings_title: (!self.confirm_warnings.is_empty()).then(|| "Notes for the chosen items".to_string()),
             warnings: self.confirm_warnings.clone(),
-            caution_title: None,
-            cautions: Vec::new(),
-            ack: None,
+            caution_title: (!self.confirm_cautions.is_empty())
+                .then(|| format!("{} at the Caution level:", sys::plural(self.confirm_cautions.len(), "item", "items"))),
+            cautions: self.confirm_cautions.clone(),
+            ack: (!self.confirm_cautions.is_empty()).then_some(self.confirm_ack),
             error: None,
             // The confirming button says what it does and to what, as the action that opened the dialog does: "Clean 8 items".
-            buttons: vec![button("continue", &clean_label(self.clean_count()), true), button("cancel", "Cancel", false)],
+            buttons: vec![
+                button("continue", &clean_label(self.clean_count()), ready, true),
+                button("cancel", "Cancel", true, false),
+            ],
         })
     }
 

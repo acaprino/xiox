@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { disabledReason, emptyAction, flatToggle, layoutChoice, panelOptions } from '../src/policy.ts';
+import { barActions, disabledReason, emptyAction, flatToggle, layoutChoice, panelOptions, storageAddDevAction } from '../src/policy.ts';
 import type { ActionView, DialogView, OptionView, SectionView } from '../src/types.ts';
 
 const action = (id: string, enabled: boolean, label = id): ActionView => ({ id, label, key: null, enabled, primary: false });
@@ -32,6 +32,17 @@ test('a disabled action says why', () => {
   assert.equal(disabledReason(view({ actions: [clean] }), clean), 'Tick at least one item first.');
   assert.match(disabledReason(view({ actions: [clean], job: { label: 'Analyzing', fraction: 0.5, detail: null } }), clean) ?? '', /Analyzing/);
   assert.equal(disabledReason(view({ actions: [clean], dialog: dialog() }), clean), null);
+  const open = action('open', false, 'Open in Explorer');
+  assert.equal(disabledReason(view({ section: 'storage', actions: [analyze, open] }), open), 'Run “Analyze” first.');
+  assert.equal(disabledReason(view({ section: 'storage', actions: [open] }), open), 'Select an item first.');
+});
+
+test('Storage moves Add to Developers from the window action bar to the panel toolbar', () => {
+  const actions = [action('analyze', true, 'Analyze'), action('open', true, 'Open in Explorer'), action('addDev', true, 'Add to Developers')];
+  const storage = view({ section: 'storage', actions });
+  assert.deepEqual(barActions(storage).map((a) => a.id), ['analyze', 'open']);
+  assert.equal(storageAddDevAction(storage)?.id, 'addDev');
+  assert.equal(storageAddDevAction(view({ section: 'cleanup', actions })), null);
 });
 
 test('an empty list offers the enabled action that starts the work', () => {

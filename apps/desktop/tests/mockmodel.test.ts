@@ -7,12 +7,13 @@ import type { SectionId, SectionView } from '../src/types.ts';
 const raw = readFileSync(new URL('../fixtures/views.json', import.meta.url), 'utf8');
 const fixture = JSON.parse(raw) as Fixture;
 const fresh = (): MockModel => new MockModel(JSON.parse(raw) as Fixture);
-const HOME: Record<SectionId, string> = { cleanup: 'analyzed', registry: 'analyzed', developers: 'projects' };
+const HOME: Record<SectionId, string> = { cleanup: 'analyzed', registry: 'analyzed', developers: 'projects', storage: 'highlights' };
 
 const STATES: Record<SectionId, string[]> = {
   cleanup: ['idle', 'analyzing', 'analyzed', 'confirm', 'cleaning', 'report', 'cancelled'],
   registry: ['idle', 'scanning', 'analyzed', 'backup', 'fixing', 'fixed'],
   developers: ['idle', 'analyzing', 'projects', 'worktrees', 'copies', 'sessions', 'confirm', 'shortfall', 'cleaning', 'report', 'cancelled'],
+  storage: ['idle', 'analyzing', 'highlights', 'drive'],
 };
 
 function checks(view: SectionView): Record<string, string> {
@@ -29,7 +30,7 @@ test('the fixture holds every state the table names', () => {
   }
   // Busy states carry a job; dialog states a dialog; the rest none.
   for (const [section, name] of [['cleanup', 'analyzing'], ['cleanup', 'cleaning'], ['registry', 'scanning'], ['registry', 'fixing'],
-    ['developers', 'analyzing'], ['developers', 'cleaning']] as const) {
+    ['developers', 'analyzing'], ['developers', 'cleaning'], ['storage', 'analyzing']] as const) {
     assert.ok(fixture.views[section][name]?.job, `${section}:${name} has no job`);
   }
   for (const [section, name] of [['cleanup', 'confirm'], ['registry', 'backup'], ['developers', 'confirm'], ['developers', 'shortfall']] as const) {
@@ -52,13 +53,14 @@ test('the fixture holds every state the table names', () => {
   assert.ok(!fixture.views.developers.analyzing?.actions.some((a) => a.id === 'cancel'), 'developers:analyzing offers cancel');
   assert.ok(fixture.views.developers.cleaning?.actions.some((a) => a.id === 'cancel' && a.enabled), 'developers:cleaning has no cancel');
   assert.equal(fixture.views.developers.confirm?.dialog?.ack, false);
+  assert.equal(fixture.views.cleanup.confirm?.dialog?.ack, false);
 });
 
 test('the sections start where the table says and every returned view has a newer rev', () => {
   const model = fresh();
   assert.deepEqual(
-    [model.stateOf('cleanup'), model.stateOf('registry'), model.stateOf('developers')],
-    ['idle', 'idle', 'idle'],
+    [model.stateOf('cleanup'), model.stateOf('registry'), model.stateOf('developers'), model.stateOf('storage')],
+    ['idle', 'idle', 'idle', 'idle'],
   );
   const a = model.show('cleanup');
   const b = model.view('cleanup');
@@ -281,6 +283,9 @@ test('a confirmed clean runs three ticks and ends on the report', () => {
   model.go('cleanup', 'analyzed');
   model.intent('cleanup', { kind: 'openConfirm' });
   model.intent('cleanup', { kind: 'confirm' });
+  assert.equal(model.stateOf('cleanup'), 'confirm', 'Caution ack gates Cleanup confirmation too');
+  model.intent('cleanup', { kind: 'setAck', on: true });
+  model.intent('cleanup', { kind: 'confirm' });
   for (let i = 0; i < 4; i += 1) model.tick();
   assert.equal(model.stateOf('cleanup'), 'report');
   model.intent('cleanup', { kind: 'closeDialog' });
@@ -288,6 +293,21 @@ test('a confirmed clean runs three ticks and ends on the report', () => {
   model.go('developers', 'report');
   model.intent('developers', { kind: 'closeDialog' });
   assert.equal(model.stateOf('developers'), 'idle');
+});
+
+test('Storage analyzes into highlights, switches to a drive and cancels back', () => {
+  const model = fresh();
+  model.intent('storage', { kind: 'analyze' });
+  assert.equal(model.stateOf('storage'), 'analyzing');
+  for (let i = 0; i < 4; i += 1) model.tick();
+  assert.equal(model.stateOf('storage'), 'highlights');
+  const drive = model.intent('storage', { kind: 'select', target: 'drive:C' });
+  assert.equal(model.stateOf('storage'), 'drive');
+  assert.equal(drive.nav.find((n) => n.active)?.id, 'drive:C');
+  model.intent('storage', { kind: 'analyze' });
+  assert.equal(model.stateOf('storage'), 'analyzing');
+  model.intent('storage', { kind: 'cancel' });
+  assert.equal(model.stateOf('storage'), 'drive');
 });
 
 test('registry fixes through the backup dialog', () => {
@@ -317,11 +337,11 @@ test('the Cleanup list holds every category one after another, each under its ow
   const apps = view.rows.slice(view.rows.findIndex((r) => r.id === 'winapp2'));
   assert.ok(apps.filter((r) => r.kind === 'item').length > 40, 'Applications is long enough to start folded');
   // A group row carries the count and size of what it holds, and a note about the caution rows it leaves alone.
-  const system = view.rows.find((r) => r.id === 'builtin:System')!;
-  assert.equal(system.check, 'mixed');
-  assert.equal(system.bytes, view.nav.find((n) => n.id === 'builtin:System')?.bytes);
-  assert.equal(system.why, null);
-  assert.match(view.rows.find((r) => r.id === 'rules:Browser')!.why ?? '', /Caution items are not ticked/);
+  const windows = view.rows.find((r) => r.id === 'group:Windows')!;
+  assert.equal(windows.check, 'mixed');
+  assert.equal(windows.bytes, view.nav.find((n) => n.id === 'group:Windows')?.bytes);
+  assert.match(windows.why ?? '', /Caution items are not ticked/);
+  assert.match(view.rows.find((r) => r.id === 'group:Browser')!.why ?? '', /Caution items are not ticked/);
   // A blocked row cannot be ticked, an ordinary one can.
   const blocked = view.rows.find((r) => !r.enabled)!;
   assert.equal(checks(model.intent('cleanup', { kind: 'toggle', row: blocked.id }))[blocked.id], 'off');
@@ -334,33 +354,35 @@ test('the Cleanup list holds every category one after another, each under its ow
   assert.equal(model.stateOf('cleanup'), 'analyzed');
 });
 
-test('a group box ticks what it may, and clears it again; select all and none leave caution and blocked rows as they are', () => {
+test('a group box ticks what it may, and clears it again; select all skips caution and blocked rows while clear all clears caution too', () => {
   const model = fresh();
   model.go('cleanup', 'analyzed');
   const state = (id: string): string => checks(model.view('cleanup'))[id] ?? 'gone';
-  // Mixed turns on, then off; the group row follows its rows.
-  assert.equal(state('builtin:System'), 'mixed');
-  let after = checks(model.intent('cleanup', { kind: 'toggle', row: 'builtin:System' }));
-  assert.deepEqual(['cat:0', 'cat:4', 'cat:5', 'builtin:System'].map((id) => after[id]), ['on', 'on', 'on', 'on']);
-  after = checks(model.intent('cleanup', { kind: 'toggle', row: 'builtin:System' }));
-  assert.deepEqual(['cat:0', 'cat:4', 'cat:5', 'builtin:System'].map((id) => after[id]), ['off', 'off', 'off', 'off']);
-  // Ticking the rows one by one turns the group row on by itself.
-  for (const id of ['cat:0', 'cat:1', 'cat:2', 'cat:3', 'cat:4']) model.intent('cleanup', { kind: 'toggle', row: id });
-  assert.equal(state('builtin:System'), 'mixed');
-  model.intent('cleanup', { kind: 'toggle', row: 'cat:5' });
-  assert.equal(state('builtin:System'), 'on');
+  // Mixed turns on, then off; the group row follows its rows and leaves caution items alone.
+  assert.equal(state('group:Windows'), 'mixed');
+  let after = checks(model.intent('cleanup', { kind: 'toggle', row: 'group:Windows' }));
+  assert.deepEqual(['cat:0', 'cat:4', 'cat:5', 'native:clipboard', 'native:winold', 'group:Windows'].map((id) => after[id]), ['on', 'on', 'on', 'on', 'off', 'on']);
+  after = checks(model.intent('cleanup', { kind: 'toggle', row: 'group:Windows' }));
+  assert.deepEqual(['cat:0', 'cat:4', 'cat:5', 'native:clipboard', 'native:winold', 'group:Windows'].map((id) => after[id]), ['off', 'off', 'off', 'off', 'off', 'off']);
+  // Ticking the eligible rows of a category one by one turns the group row on by itself.
+  assert.equal(state('group:Development & AI'), 'off');
+  for (const id of ['npm/cache', 'pip/cache']) model.intent('cleanup', { kind: 'toggle', row: id });
+  assert.equal(state('group:Development & AI'), 'mixed');
+  model.intent('cleanup', { kind: 'toggle', row: 'cargo/registry' });
+  assert.equal(state('group:Development & AI'), 'on');
   // Select all: caution rows keep what they had (Cookies was ticked, Windows.old was not), a blocked row stays off.
   const all = checks(model.intent('cleanup', { kind: 'selectAll', on: true }));
   assert.equal(all['native:clipboard'], 'on');
   assert.equal(all['native:winold'], 'off');
   assert.equal(all['native:cookies'], 'on');
   assert.equal(all['chrome/cache'], 'off');
-  assert.equal(all['rules:Browser'], 'on');
-  assert.equal(all['rules:Windows'], 'on');
+  assert.equal(all['group:Browser'], 'on');
+  assert.equal(all['group:Windows'], 'on');
+  // Clear all clears caution rows too so nothing stays silently selected.
   const none = checks(model.intent('cleanup', { kind: 'selectAll', on: false }));
-  assert.equal(none['native:cookies'], 'on', 'a caution row that was ticked stays ticked');
-  assert.equal(none['rules:Browser'], 'off');
-  assert.equal(none['builtin:System'], 'off');
+  assert.equal(none['native:cookies'], 'off', 'clear all clears caution rows too');
+  assert.equal(none['group:Browser'], 'off');
+  assert.equal(none['group:Windows'], 'off');
   // A group row with nothing to tick does nothing; select all is refused where `bulk` is off.
   model.go('cleanup', 'cancelled');
   assert.equal(model.intent('cleanup', { kind: 'selectAll', on: true }).rows.length, 0);

@@ -1,13 +1,13 @@
 // The view contract (Rust -> TypeScript). `crates/xiox-core/src/view.rs` mirrors it field for field.
 // The page renders whatever SectionView it receives and sends intents; it decides nothing.
 
-export type SectionId = 'cleanup' | 'registry' | 'developers';
+export type SectionId = 'cleanup' | 'registry' | 'developers' | 'storage';
 export type Tone = 'info' | 'ok' | 'warn' | 'error';
 export type LevelView = 'recommended' | 'optional' | 'caution' | 'danger';
 export type Check = 'on' | 'off' | 'mixed' | 'none';
 /** `group` is a category header of a list that shows its categories one after another: it carries the category's own check box, count and size. `header` is a plain sub-heading. */
 export type RowKind = 'item' | 'header' | 'child' | 'group';
-export type ColumnKind = 'name' | 'cell' | 'level' | 'size';
+export type ColumnKind = 'name' | 'cell' | 'count' | 'level' | 'size';
 
 export interface AppInfo { version: string; admin: boolean; ramTotalBytes: number; profileMismatch: string | null; fake: boolean }
 export interface AboutView { version: string; winapp2: string; attribution: string }
@@ -64,8 +64,9 @@ export interface CmdError { kind: 'refused' | 'failed'; message: string }
 
 export type CleanupIntent =
   | { kind: 'toggle'; row: string } | { kind: 'selectAll'; on: boolean } | { kind: 'setOnlyOld'; on: boolean }
-  | { kind: 'search'; text: string } | { kind: 'analyze' } | { kind: 'openConfirm' } | { kind: 'confirm' }
-  | { kind: 'closeDialog' } | { kind: 'cancel' } | { kind: 'openKeepList' };
+  | { kind: 'setHideEmpty'; on: boolean } | { kind: 'search'; text: string } | { kind: 'analyze' }
+  | { kind: 'openConfirm' } | { kind: 'setAck'; on: boolean } | { kind: 'confirm' }
+  | { kind: 'closeDialog' } | { kind: 'cancel' } | { kind: 'openKeepList' } | { kind: 'refreshProcesses' };
 export type RegistryIntent =
   | { kind: 'toggleCategory'; index: number } | { kind: 'toggle'; row: string } | { kind: 'selectAll'; on: boolean }
   | { kind: 'scan' } | { kind: 'openFix' } | { kind: 'fix'; backup: boolean } | { kind: 'closeDialog' };
@@ -75,4 +76,7 @@ export type DevIntent =
   | { kind: 'setScanRoots'; on: boolean }
   | { kind: 'selectRoot'; index: number | null } | { kind: 'removeRoot' } | { kind: 'analyze' } | { kind: 'openConfirm' }
   | { kind: 'setAck'; on: boolean } | { kind: 'confirm' } | { kind: 'permanent' } | { kind: 'closeDialog' } | { kind: 'cancel' };
-export type AnyIntent = CleanupIntent | RegistryIntent | DevIntent;
+export type StorageIntent =
+  | { kind: 'select'; target: string } | { kind: 'analyze' } | { kind: 'cancel' }
+  | { kind: 'openFolder'; row: string } | { kind: 'addToDevelopers'; row: string };
+export type AnyIntent = CleanupIntent | RegistryIntent | DevIntent | StorageIntent;

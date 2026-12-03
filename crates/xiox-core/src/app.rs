@@ -14,6 +14,7 @@ use crate::dev::{self, DevState, NO_DIALOG};
 use crate::notify::{SectionId, SharedNotifier};
 use crate::regstate::RegistryState;
 use crate::cleanup::{CleanView, CleanupState};
+use crate::storage::StorageState;
 use crate::view::*;
 use crate::{rules, sys};
 use std::path::PathBuf;
@@ -36,12 +37,11 @@ pub struct Core {
     pub cleanup: CleanupState,
     pub registry: RegistryState,
     pub dev: DevState,
+    pub storage: StorageState,
     admin: bool,
     /// (account of the process, account of the Windows session) when they differ.
     mismatch: Option<(String, String)>,
     version: String,
-    /// The section the page shows (leaving Developers frees its analysis).
-    shown: SectionId,
     rev: u64,
     notifier: SharedNotifier,
 }
@@ -79,13 +79,19 @@ impl Core {
             cleanup,
             registry,
             dev,
+            storage: StorageState::new(),
             admin: o.admin,
             mismatch: None,
             version: o.version,
-            shown: SectionId::Cleanup,
             rev: 0,
             notifier,
         }
+    }
+
+    /// Replaces the Storage section state (tests with fake storage workers).
+    pub fn with_storage(mut self, storage: StorageState) -> Self {
+        self.storage = storage;
+        self
     }
 
     /// What the window needs before it draws anything. `fake`: the page runs on fixtures.
@@ -113,12 +119,12 @@ impl Core {
         AboutView { version: self.version.clone(), winapp2, attribution: rules::ABOUT_RULES.to_string() }
     }
 
-    /// The page opens a section. Leaving Developers frees its analysis (it can be large).
+    /// The page opens a section. Developers keeps its analysis across section switches; opening
+    /// Cleanup refreshes the running-process snapshot so closed apps unlock right away.
     pub fn show(&mut self, s: SectionId) -> SectionView {
-        if self.shown == SectionId::Developers && s != SectionId::Developers {
-            self.dev.release();
+        if s == SectionId::Cleanup {
+            self.cleanup.refresh_processes();
         }
-        self.shown = s;
         self.view(s)
     }
 
@@ -129,6 +135,7 @@ impl Core {
             SectionId::Cleanup => self.cleanup.view(self.admin),
             SectionId::Registry => self.registry.view(),
             SectionId::Developers => self.dev.view(self.admin),
+            SectionId::Storage => self.storage.view(self.admin),
         };
         self.rev += 1;
         v.rev = self.rev;
@@ -140,6 +147,7 @@ impl Core {
             SectionId::Cleanup => self.cleanup.poll(),
             SectionId::Registry => self.registry.poll(),
             SectionId::Developers => self.dev.poll(),
+            SectionId::Storage => self.storage.poll(),
         }
     }
 
@@ -153,12 +161,14 @@ impl Core {
             CleanupIntent::Toggle { row } => st.toggle(&row),
             CleanupIntent::SelectAll { on } => st.select_all(on),
             CleanupIntent::SetOnlyOld { on } => st.set_only_old(on),
+            CleanupIntent::SetHideEmpty { on } => st.set_hide_empty(on),
             CleanupIntent::Search { text } => {
                 st.set_search(&text);
                 Ok(())
             }
             CleanupIntent::Analyze => st.analyze(n),
             CleanupIntent::OpenConfirm => st.request_clean(),
+            CleanupIntent::SetAck { on } => st.set_ack(on),
             // `confirm` can return Ok(()) when nothing started (the analysis went stale and the
             // warning is on the view): the caller always gets the view and reads it.
             CleanupIntent::Confirm => st.confirm(n),
@@ -175,6 +185,10 @@ impl Core {
             CleanupIntent::CloseDialog => Err(NO_DIALOG.into()),
             CleanupIntent::Cancel => st.cancel_job(),
             CleanupIntent::OpenKeepList => st.open_keep_list(),
+            CleanupIntent::RefreshProcesses => {
+                st.refresh_processes();
+                Ok(())
+            }
         }?;
         Ok(self.view(SectionId::Cleanup))
     }
@@ -238,6 +252,28 @@ impl Core {
         Ok(self.view(SectionId::Developers))
     }
 
+    pub fn storage(&mut self, i: StorageIntent) -> Result<SectionView, String> {
+        self.poll(SectionId::Storage);
+        let n = self.notifier.clone();
+        let admin = self.admin;
+        match i {
+            StorageIntent::Select { target } => self.storage.select(&target)?,
+            StorageIntent::Analyze => self.storage.analyze(n, admin)?,
+            StorageIntent::Cancel => self.storage.cancel_job()?,
+            StorageIntent::OpenFolder { row } => self.storage.open_folder(&row)?,
+            StorageIntent::AddToDevelopers { row } => {
+                let dir = self.storage.resolve_folder_for_dev(&row)?;
+                self.poll(SectionId::Developers);
+                self.dev.add_root(dir.clone())?;
+                self.storage.set_notice(
+                    Tone::Ok,
+                    format!("Added {} to Developers. Open Developers and press Analyze.", dir.display()),
+                );
+            }
+        }
+        Ok(self.view(SectionId::Storage))
+    }
+
     /// A folder for Developers to analyze too. The folder comes from the picker the command opens in
     /// Rust; the page never names one.
     pub fn add_root(&mut self, dir: PathBuf) -> Result<SectionView, String> {
@@ -253,7 +289,7 @@ impl Core {
         match s {
             SectionId::Cleanup => self.cleanup.report_text(),
             SectionId::Developers => self.dev.report_text(),
-            SectionId::Registry => None,
+            SectionId::Registry | SectionId::Storage => None,
         }
     }
 
@@ -262,7 +298,7 @@ impl Core {
         match s {
             SectionId::Cleanup => self.cleanup.set_saved(text, ok),
             SectionId::Developers => self.dev.set_saved(text, ok),
-            SectionId::Registry => {}
+            SectionId::Registry | SectionId::Storage => {}
         }
         self.view(s)
     }
@@ -318,19 +354,16 @@ mod tests {
     }
 
     #[test]
-    fn leaving_developers_releases_the_analysis() {
+    fn leaving_developers_keeps_the_analysis() {
         let mut c = core();
         c.show(SectionId::Developers);
         c.dev.set_scan(xiox_app::DevScan::default());
         assert!(c.dev.scan.is_some() && c.dev.view == dev::View::Scanned);
-        // Another section: the analysis goes; the same section again: it stays.
-        c.show(SectionId::Developers);
-        assert!(c.dev.scan.is_some());
+        // Switching away and back preserves the Developers scan across tab switches.
         c.show(SectionId::Registry);
-        assert!(c.dev.scan.is_none() && c.dev.view == dev::View::Empty);
-        // Showing Developers again frees nothing.
-        c.show(SectionId::Developers);
-        c.dev.set_scan(xiox_app::DevScan::default());
+        assert!(c.dev.scan.is_some() && c.dev.view == dev::View::Scanned);
+        c.show(SectionId::Storage);
+        assert!(c.dev.scan.is_some());
         c.show(SectionId::Developers);
         assert!(c.dev.scan.is_some());
     }
@@ -339,7 +372,14 @@ mod tests {
     fn views_carry_increasing_revs() {
         let mut c = core();
         let mut last = 0;
-        for s in [SectionId::Cleanup, SectionId::Cleanup, SectionId::Registry, SectionId::Developers, SectionId::Cleanup] {
+        for s in [
+            SectionId::Cleanup,
+            SectionId::Cleanup,
+            SectionId::Registry,
+            SectionId::Developers,
+            SectionId::Storage,
+            SectionId::Cleanup,
+        ] {
             let v = c.view(s);
             assert_eq!(v.section, s);
             assert!(v.rev > last, "rev {} after {last}", v.rev);
@@ -486,12 +526,37 @@ mod tests {
     #[test]
     fn nothing_can_be_saved_where_there_is_no_report() {
         let mut c = core();
-        for s in [SectionId::Cleanup, SectionId::Registry, SectionId::Developers] {
+        for s in [SectionId::Cleanup, SectionId::Registry, SectionId::Developers, SectionId::Storage] {
             assert_eq!(c.report_text(s), None, "{s:?}");
         }
         // The outcome of a save is shown by the section that has a report; the others ignore it.
         let v = c.set_saved(SectionId::Registry, "Report saved to x".into(), true);
         assert!(v.report.is_none());
+    }
+
+    #[test]
+    fn storage_add_to_developers_adds_root_and_shows_notice() {
+        let mut c = core();
+        c.storage.set_scan(crate::storage::StorageScan {
+            drives: vec![],
+            highlights: vec![crate::storage::Highlight {
+                id: "hl:downloads".into(),
+                title: "Downloads folder".into(),
+                kind: "Personal folder".into(),
+                path: PathBuf::from(r"C:\Users\u\Downloads"),
+                is_dir: true,
+                bytes: Some(1_000_000_000),
+                size_text: None,
+                summary: "Personal folder".into(),
+                guidance: vec![],
+                detail: vec![],
+            }],
+            ..Default::default()
+        });
+        let v = c.storage(StorageIntent::AddToDevelopers { row: "hl:downloads".into() }).unwrap();
+        assert!(v.notices.iter().any(|n| n.tone == Tone::Ok && n.text.contains("Added to Developers")));
+        let dev_v = c.view(SectionId::Developers);
+        assert!(dev_v.options.iter().any(|o| matches!(o, OptionView::List { id, items, .. } if id == "roots" && items.iter().any(|p| p == r"C:\Users\u\Downloads"))));
     }
 
     /// Polls the Developers view until `done` holds (the real engine runs in worker threads).

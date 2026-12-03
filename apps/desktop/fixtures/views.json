@@ -59,42 +59,21 @@
         },
         "nav": [
           {
-            "id": "builtin:System",
-            "name": "System",
-            "note": "6 items · 4 selected",
-            "bytes": null,
-            "active": false
-          },
-          {
-            "id": "builtin:Explorer",
-            "name": "Explorer",
-            "note": "1 item · 0 selected",
-            "bytes": null,
-            "active": false
-          },
-          {
-            "id": "builtin:Advanced",
-            "name": "Advanced",
-            "note": "2 items · 0 selected",
-            "bytes": null,
-            "active": false
-          },
-          {
-            "id": "rules:Windows",
+            "id": "group:Windows",
             "name": "Windows",
-            "note": "8 items · 0 selected",
+            "note": "17 items · 4 selected",
             "bytes": null,
             "active": false
           },
           {
-            "id": "rules:Browser",
+            "id": "group:Browser",
             "name": "Browser",
             "note": "5 items · 2 selected",
             "bytes": null,
             "active": false
           },
           {
-            "id": "rules:Development & AI",
+            "id": "group:Development & AI",
             "name": "Development & AI",
             "note": "4 items · 0 selected",
             "bytes": null,
@@ -102,7 +81,7 @@
           },
           {
             "id": "winapp2",
-            "name": "Applications",
+            "name": "Community (Winapp2)",
             "note": "44 items · 2 selected",
             "bytes": null,
             "active": false
@@ -113,6 +92,14 @@
             "kind": "toggle",
             "id": "onlyOld",
             "label": "Only delete Temp files older than 24 hours",
+            "on": true,
+            "enabled": true,
+            "hint": null
+          },
+          {
+            "kind": "toggle",
+            "id": "hideEmpty",
+            "label": "Hide empty items after analysis",
             "on": true,
             "enabled": true,
             "hint": null
@@ -144,7 +131,7 @@
           },
           {
             "title": "Files",
-            "kind": "cell"
+            "kind": "count"
           },
           {
             "title": "Size",
@@ -153,19 +140,19 @@
         ],
         "rows": [
           {
-            "id": "builtin:System",
+            "id": "group:Windows",
             "kind": "group",
             "parent": null,
             "check": "mixed",
             "enabled": true,
-            "name": "System",
+            "name": "Windows",
             "sub": null,
             "level": null,
             "cells": [],
             "bytes": null,
             "sizeText": null,
             "muted": false,
-            "why": null,
+            "why": "Caution items are not ticked by this box: tick them one by one.",
             "detail": [],
             "lines": []
           },
@@ -374,23 +361,6 @@
             "lines": []
           },
           {
-            "id": "builtin:Explorer",
-            "kind": "group",
-            "parent": null,
-            "check": "off",
-            "enabled": true,
-            "name": "Explorer",
-            "sub": null,
-            "level": null,
-            "cells": [],
-            "bytes": null,
-            "sizeText": null,
-            "muted": false,
-            "why": null,
-            "detail": [],
-            "lines": []
-          },
-          {
             "id": "cat:6",
             "kind": "item",
             "parent": null,
@@ -422,23 +392,6 @@
                 "Preview pictures Windows keeps for folders"
               ]
             ],
-            "lines": []
-          },
-          {
-            "id": "builtin:Advanced",
-            "kind": "group",
-            "parent": null,
-            "check": "off",
-            "enabled": true,
-            "name": "Advanced",
-            "sub": null,
-            "level": null,
-            "cells": [],
-            "bytes": null,
-            "sizeText": null,
-            "muted": false,
-            "why": null,
-            "detail": [],
             "lines": []
           },
           {
@@ -507,23 +460,6 @@
                 "Start-up hints Windows keeps for programs"
               ]
             ],
-            "lines": []
-          },
-          {
-            "id": "rules:Windows",
-            "kind": "group",
-            "parent": null,
-            "check": "off",
-            "enabled": true,
-            "name": "Windows",
-            "sub": null,
-            "level": null,
-            "cells": [],
-            "bytes": null,
-            "sizeText": null,
-            "muted": false,
-            "why": "Caution items are not ticked by this box: tick them one by one.",
-            "detail": [],
             "lines": []
           },
           {
@@ -807,7 +743,7 @@
             "lines": []
           },
           {
-            "id": "rules:Browser",
+            "id": "group:Browser",
             "kind": "group",
             "parent": null,
             "check": "mixed",
@@ -998,7 +934,7 @@
             "lines": []
           },
           {
-            "id": "rules:Development & AI",
+            "id": "group:Development & AI",
             "kind": "group",
             "parent": null,
             "check": "off",
@@ -1160,7 +1096,7 @@
             "parent": null,
             "check": "mixed",
             "enabled": true,
-            "name": "Applications",
+            "name": "Community (Winapp2)",
             "sub": null,
             "level": null,
             "cells": [],
@@ -2820,42 +2756,21 @@
         },
         "nav": [
           {
-            "id": "builtin:System",
-            "name": "System",
-            "note": "6 items · 4 selected",
-            "bytes": null,
-            "active": false
-          },
-          {
-            "id": "builtin:Explorer",
-            "name": "Explorer",
-            "note": "1 item · 0 selected",
-            "bytes": null,
-            "active": false
-          },
-          {
-            "id": "builtin:Advanced",
-            "name": "Advanced",
-            "note": "2 items · 0 selected",
-            "bytes": null,
-            "active": false
-          },
-          {
-            "id": "rules:Windows",
+            "id": "group:Windows",
             "name": "Windows",
-            "note": "8 items · 0 selected",
+            "note": "17 items · 4 selected",
             "bytes": null,
             "active": false
           },
           {
-            "id": "rules:Browser",
+            "id": "group:Browser",
             "name": "Browser",
             "note": "5 items · 2 selected",
             "bytes": null,
             "active": false
           },
           {
-            "id": "rules:Development & AI",
+            "id": "group:Development & AI",
             "name": "Development & AI",
             "note": "4 items · 0 selected",
             "bytes": null,
@@ -2863,7 +2778,7 @@
           },
           {
             "id": "winapp2",
-            "name": "Applications",
+            "name": "Community (Winapp2)",
             "note": "44 items · 2 selected",
             "bytes": null,
             "active": false
@@ -2874,6 +2789,14 @@
             "kind": "toggle",
             "id": "onlyOld",
             "label": "Only delete Temp files older than 24 hours",
+            "on": true,
+            "enabled": false,
+            "hint": null
+          },
+          {
+            "kind": "toggle",
+            "id": "hideEmpty",
+            "label": "Hide empty items after analysis",
             "on": true,
             "enabled": false,
             "hint": null
@@ -2905,7 +2828,7 @@
           },
           {
             "title": "Files",
-            "kind": "cell"
+            "kind": "count"
           },
           {
             "title": "Size",
@@ -2914,19 +2837,19 @@
         ],
         "rows": [
           {
-            "id": "builtin:System",
+            "id": "group:Windows",
             "kind": "group",
             "parent": null,
             "check": "mixed",
-            "enabled": true,
-            "name": "System",
+            "enabled": false,
+            "name": "Windows",
             "sub": null,
             "level": null,
             "cells": [],
             "bytes": null,
             "sizeText": null,
             "muted": false,
-            "why": null,
+            "why": "Caution items are not ticked by this box: tick them one by one.",
             "detail": [],
             "lines": []
           },
@@ -3135,23 +3058,6 @@
             "lines": []
           },
           {
-            "id": "builtin:Explorer",
-            "kind": "group",
-            "parent": null,
-            "check": "off",
-            "enabled": true,
-            "name": "Explorer",
-            "sub": null,
-            "level": null,
-            "cells": [],
-            "bytes": null,
-            "sizeText": null,
-            "muted": false,
-            "why": null,
-            "detail": [],
-            "lines": []
-          },
-          {
             "id": "cat:6",
             "kind": "item",
             "parent": null,
@@ -3183,23 +3089,6 @@
                 "Preview pictures Windows keeps for folders"
               ]
             ],
-            "lines": []
-          },
-          {
-            "id": "builtin:Advanced",
-            "kind": "group",
-            "parent": null,
-            "check": "off",
-            "enabled": true,
-            "name": "Advanced",
-            "sub": null,
-            "level": null,
-            "cells": [],
-            "bytes": null,
-            "sizeText": null,
-            "muted": false,
-            "why": null,
-            "detail": [],
             "lines": []
           },
           {
@@ -3268,23 +3157,6 @@
                 "Start-up hints Windows keeps for programs"
               ]
             ],
-            "lines": []
-          },
-          {
-            "id": "rules:Windows",
-            "kind": "group",
-            "parent": null,
-            "check": "off",
-            "enabled": true,
-            "name": "Windows",
-            "sub": null,
-            "level": null,
-            "cells": [],
-            "bytes": null,
-            "sizeText": null,
-            "muted": false,
-            "why": "Caution items are not ticked by this box: tick them one by one.",
-            "detail": [],
             "lines": []
           },
           {
@@ -3568,7 +3440,7 @@
             "lines": []
           },
           {
-            "id": "rules:Browser",
+            "id": "group:Browser",
             "kind": "group",
             "parent": null,
             "check": "mixed",
@@ -3759,7 +3631,7 @@
             "lines": []
           },
           {
-            "id": "rules:Development & AI",
+            "id": "group:Development & AI",
             "kind": "group",
             "parent": null,
             "check": "off",
@@ -3921,7 +3793,7 @@
             "parent": null,
             "check": "mixed",
             "enabled": true,
-            "name": "Applications",
+            "name": "Community (Winapp2)",
             "sub": null,
             "level": null,
             "cells": [],
@@ -5581,42 +5453,21 @@
         },
         "nav": [
           {
-            "id": "builtin:System",
-            "name": "System",
-            "note": "6 items · 4 selected",
-            "bytes": 12126571725,
-            "active": false
-          },
-          {
-            "id": "builtin:Explorer",
-            "name": "Explorer",
-            "note": "1 item · 0 selected",
-            "bytes": 188743680,
-            "active": false
-          },
-          {
-            "id": "builtin:Advanced",
-            "name": "Advanced",
-            "note": "2 items · 0 selected",
-            "bytes": 89128960,
-            "active": false
-          },
-          {
-            "id": "rules:Windows",
+            "id": "group:Windows",
             "name": "Windows",
-            "note": "8 items · 0 selected",
-            "bytes": 22771715277,
+            "note": "17 items · 4 selected",
+            "bytes": 35176159642,
             "active": false
           },
           {
-            "id": "rules:Browser",
+            "id": "group:Browser",
             "name": "Browser",
             "note": "5 items · 2 selected",
             "bytes": 1652555776,
             "active": false
           },
           {
-            "id": "rules:Development & AI",
+            "id": "group:Development & AI",
             "name": "Development & AI",
             "note": "4 items · 0 selected",
             "bytes": 21313775206,
@@ -5624,7 +5475,7 @@
           },
           {
             "id": "winapp2",
-            "name": "Applications",
+            "name": "Community (Winapp2)",
             "note": "44 items · 2 selected",
             "bytes": 4466514330,
             "active": false
@@ -5635,6 +5486,14 @@
             "kind": "toggle",
             "id": "onlyOld",
             "label": "Only delete Temp files older than 24 hours",
+            "on": true,
+            "enabled": true,
+            "hint": null
+          },
+          {
+            "kind": "toggle",
+            "id": "hideEmpty",
+            "label": "Hide empty items after analysis",
             "on": true,
             "enabled": true,
             "hint": null
@@ -5666,7 +5525,7 @@
           },
           {
             "title": "Files",
-            "kind": "cell"
+            "kind": "count"
           },
           {
             "title": "Size",
@@ -5675,21 +5534,21 @@
         ],
         "rows": [
           {
-            "id": "builtin:System",
+            "id": "group:Windows",
             "kind": "group",
             "parent": null,
             "check": "mixed",
             "enabled": true,
-            "name": "System",
+            "name": "Windows",
             "sub": null,
             "level": null,
             "cells": [
-              "30,389"
+              "220,953"
             ],
-            "bytes": 12126571725,
+            "bytes": 35176159642,
             "sizeText": null,
             "muted": false,
-            "why": null,
+            "why": "Caution items are not ticked by this box: tick them one by one.",
             "detail": [],
             "lines": []
           },
@@ -5938,25 +5797,6 @@
             "lines": []
           },
           {
-            "id": "builtin:Explorer",
-            "kind": "group",
-            "parent": null,
-            "check": "off",
-            "enabled": true,
-            "name": "Explorer",
-            "sub": null,
-            "level": null,
-            "cells": [
-              "412"
-            ],
-            "bytes": 188743680,
-            "sizeText": null,
-            "muted": false,
-            "why": null,
-            "detail": [],
-            "lines": []
-          },
-          {
             "id": "cat:6",
             "kind": "item",
             "parent": null,
@@ -5998,25 +5838,6 @@
                 "Preview pictures Windows keeps for folders"
               ]
             ],
-            "lines": []
-          },
-          {
-            "id": "builtin:Advanced",
-            "kind": "group",
-            "parent": null,
-            "check": "off",
-            "enabled": true,
-            "name": "Advanced",
-            "sub": null,
-            "level": null,
-            "cells": [
-              "307"
-            ],
-            "bytes": 89128960,
-            "sizeText": null,
-            "muted": false,
-            "why": null,
-            "detail": [],
             "lines": []
           },
           {
@@ -6105,25 +5926,6 @@
                 "Start-up hints Windows keeps for programs"
               ]
             ],
-            "lines": []
-          },
-          {
-            "id": "rules:Windows",
-            "kind": "group",
-            "parent": null,
-            "check": "off",
-            "enabled": true,
-            "name": "Windows",
-            "sub": null,
-            "level": null,
-            "cells": [
-              "189,845"
-            ],
-            "bytes": 22771715277,
-            "sizeText": null,
-            "muted": false,
-            "why": "Caution items are not ticked by this box: tick them one by one.",
-            "detail": [],
             "lines": []
           },
           {
@@ -6459,7 +6261,7 @@
             "lines": []
           },
           {
-            "id": "rules:Browser",
+            "id": "group:Browser",
             "kind": "group",
             "parent": null,
             "check": "mixed",
@@ -6709,7 +6511,7 @@
             "lines": []
           },
           {
-            "id": "rules:Development & AI",
+            "id": "group:Development & AI",
             "kind": "group",
             "parent": null,
             "check": "off",
@@ -6913,7 +6715,7 @@
             "parent": null,
             "check": "mixed",
             "enabled": true,
-            "name": "Applications",
+            "name": "Community (Winapp2)",
             "sub": null,
             "level": null,
             "cells": [
@@ -8971,7 +8773,7 @@
         },
         "dialog": null,
         "report": null,
-        "footer": null
+        "footer": "Selected: 13.48 GB · 8 items"
       },
       "interrupted": {
         "section": "cleanup",
@@ -8983,42 +8785,21 @@
         },
         "nav": [
           {
-            "id": "builtin:System",
-            "name": "System",
-            "note": "6 items · 4 selected",
-            "bytes": 7623566951,
-            "active": false
-          },
-          {
-            "id": "builtin:Explorer",
-            "name": "Explorer",
-            "note": "1 item · 0 selected",
-            "bytes": 188743680,
-            "active": false
-          },
-          {
-            "id": "builtin:Advanced",
-            "name": "Advanced",
-            "note": "2 items · 0 selected",
-            "bytes": 89128960,
-            "active": false
-          },
-          {
-            "id": "rules:Windows",
+            "id": "group:Windows",
             "name": "Windows",
-            "note": "8 items · 0 selected",
-            "bytes": 22771715277,
+            "note": "17 items · 4 selected",
+            "bytes": 30673154868,
             "active": false
           },
           {
-            "id": "rules:Browser",
+            "id": "group:Browser",
             "name": "Browser",
             "note": "5 items · 2 selected",
             "bytes": 1652555776,
             "active": false
           },
           {
-            "id": "rules:Development & AI",
+            "id": "group:Development & AI",
             "name": "Development & AI",
             "note": "4 items · 0 selected",
             "bytes": 21313775206,
@@ -9026,7 +8807,7 @@
           },
           {
             "id": "winapp2",
-            "name": "Applications",
+            "name": "Community (Winapp2)",
             "note": "44 items · 2 selected",
             "bytes": 4466514330,
             "active": false
@@ -9037,6 +8818,14 @@
             "kind": "toggle",
             "id": "onlyOld",
             "label": "Only delete Temp files older than 24 hours",
+            "on": true,
+            "enabled": true,
+            "hint": null
+          },
+          {
+            "kind": "toggle",
+            "id": "hideEmpty",
+            "label": "Hide empty items after analysis",
             "on": true,
             "enabled": true,
             "hint": null
@@ -9068,7 +8857,7 @@
           },
           {
             "title": "Files",
-            "kind": "cell"
+            "kind": "count"
           },
           {
             "title": "Size",
@@ -9077,21 +8866,21 @@
         ],
         "rows": [
           {
-            "id": "builtin:System",
+            "id": "group:Windows",
             "kind": "group",
             "parent": null,
             "check": "mixed",
             "enabled": true,
-            "name": "System",
+            "name": "Windows",
             "sub": null,
             "level": null,
             "cells": [
-              "12,181"
+              "202,745"
             ],
-            "bytes": 7623566951,
+            "bytes": 30673154868,
             "sizeText": null,
             "muted": false,
-            "why": null,
+            "why": "Caution items are not ticked by this box: tick them one by one.",
             "detail": [],
             "lines": []
           },
@@ -9320,25 +9109,6 @@
             "lines": []
           },
           {
-            "id": "builtin:Explorer",
-            "kind": "group",
-            "parent": null,
-            "check": "off",
-            "enabled": true,
-            "name": "Explorer",
-            "sub": null,
-            "level": null,
-            "cells": [
-              "412"
-            ],
-            "bytes": 188743680,
-            "sizeText": null,
-            "muted": false,
-            "why": null,
-            "detail": [],
-            "lines": []
-          },
-          {
             "id": "cat:6",
             "kind": "item",
             "parent": null,
@@ -9380,25 +9150,6 @@
                 "Preview pictures Windows keeps for folders"
               ]
             ],
-            "lines": []
-          },
-          {
-            "id": "builtin:Advanced",
-            "kind": "group",
-            "parent": null,
-            "check": "off",
-            "enabled": true,
-            "name": "Advanced",
-            "sub": null,
-            "level": null,
-            "cells": [
-              "307"
-            ],
-            "bytes": 89128960,
-            "sizeText": null,
-            "muted": false,
-            "why": null,
-            "detail": [],
             "lines": []
           },
           {
@@ -9487,25 +9238,6 @@
                 "Start-up hints Windows keeps for programs"
               ]
             ],
-            "lines": []
-          },
-          {
-            "id": "rules:Windows",
-            "kind": "group",
-            "parent": null,
-            "check": "off",
-            "enabled": true,
-            "name": "Windows",
-            "sub": null,
-            "level": null,
-            "cells": [
-              "189,845"
-            ],
-            "bytes": 22771715277,
-            "sizeText": null,
-            "muted": false,
-            "why": "Caution items are not ticked by this box: tick them one by one.",
-            "detail": [],
             "lines": []
           },
           {
@@ -9841,7 +9573,7 @@
             "lines": []
           },
           {
-            "id": "rules:Browser",
+            "id": "group:Browser",
             "kind": "group",
             "parent": null,
             "check": "mixed",
@@ -10091,7 +9823,7 @@
             "lines": []
           },
           {
-            "id": "rules:Development & AI",
+            "id": "group:Development & AI",
             "kind": "group",
             "parent": null,
             "check": "off",
@@ -10295,7 +10027,7 @@
             "parent": null,
             "check": "mixed",
             "enabled": true,
-            "name": "Applications",
+            "name": "Community (Winapp2)",
             "sub": null,
             "level": null,
             "cells": [
@@ -12359,7 +12091,7 @@
         },
         "dialog": null,
         "report": null,
-        "footer": null
+        "footer": "Selected: 7.10 GB · 8 items"
       },
       "confirm": {
         "section": "cleanup",
@@ -12371,42 +12103,21 @@
         },
         "nav": [
           {
-            "id": "builtin:System",
-            "name": "System",
-            "note": "6 items · 4 selected",
-            "bytes": 12126571725,
-            "active": false
-          },
-          {
-            "id": "builtin:Explorer",
-            "name": "Explorer",
-            "note": "1 item · 0 selected",
-            "bytes": 188743680,
-            "active": false
-          },
-          {
-            "id": "builtin:Advanced",
-            "name": "Advanced",
-            "note": "2 items · 0 selected",
-            "bytes": 89128960,
-            "active": false
-          },
-          {
-            "id": "rules:Windows",
+            "id": "group:Windows",
             "name": "Windows",
-            "note": "8 items · 0 selected",
-            "bytes": 22771715277,
+            "note": "17 items · 4 selected",
+            "bytes": 35176159642,
             "active": false
           },
           {
-            "id": "rules:Browser",
+            "id": "group:Browser",
             "name": "Browser",
             "note": "5 items · 2 selected",
             "bytes": 1652555776,
             "active": false
           },
           {
-            "id": "rules:Development & AI",
+            "id": "group:Development & AI",
             "name": "Development & AI",
             "note": "4 items · 0 selected",
             "bytes": 21313775206,
@@ -12414,7 +12125,7 @@
           },
           {
             "id": "winapp2",
-            "name": "Applications",
+            "name": "Community (Winapp2)",
             "note": "44 items · 2 selected",
             "bytes": 4466514330,
             "active": false
@@ -12425,6 +12136,14 @@
             "kind": "toggle",
             "id": "onlyOld",
             "label": "Only delete Temp files older than 24 hours",
+            "on": true,
+            "enabled": false,
+            "hint": null
+          },
+          {
+            "kind": "toggle",
+            "id": "hideEmpty",
+            "label": "Hide empty items after analysis",
             "on": true,
             "enabled": false,
             "hint": null
@@ -12456,7 +12175,7 @@
           },
           {
             "title": "Files",
-            "kind": "cell"
+            "kind": "count"
           },
           {
             "title": "Size",
@@ -12465,21 +12184,21 @@
         ],
         "rows": [
           {
-            "id": "builtin:System",
+            "id": "group:Windows",
             "kind": "group",
             "parent": null,
             "check": "mixed",
             "enabled": true,
-            "name": "System",
+            "name": "Windows",
             "sub": null,
             "level": null,
             "cells": [
-              "30,389"
+              "220,953"
             ],
-            "bytes": 12126571725,
+            "bytes": 35176159642,
             "sizeText": null,
             "muted": false,
-            "why": null,
+            "why": "Caution items are not ticked by this box: tick them one by one.",
             "detail": [],
             "lines": []
           },
@@ -12728,25 +12447,6 @@
             "lines": []
           },
           {
-            "id": "builtin:Explorer",
-            "kind": "group",
-            "parent": null,
-            "check": "off",
-            "enabled": true,
-            "name": "Explorer",
-            "sub": null,
-            "level": null,
-            "cells": [
-              "412"
-            ],
-            "bytes": 188743680,
-            "sizeText": null,
-            "muted": false,
-            "why": null,
-            "detail": [],
-            "lines": []
-          },
-          {
             "id": "cat:6",
             "kind": "item",
             "parent": null,
@@ -12788,25 +12488,6 @@
                 "Preview pictures Windows keeps for folders"
               ]
             ],
-            "lines": []
-          },
-          {
-            "id": "builtin:Advanced",
-            "kind": "group",
-            "parent": null,
-            "check": "off",
-            "enabled": true,
-            "name": "Advanced",
-            "sub": null,
-            "level": null,
-            "cells": [
-              "307"
-            ],
-            "bytes": 89128960,
-            "sizeText": null,
-            "muted": false,
-            "why": null,
-            "detail": [],
             "lines": []
           },
           {
@@ -12895,25 +12576,6 @@
                 "Start-up hints Windows keeps for programs"
               ]
             ],
-            "lines": []
-          },
-          {
-            "id": "rules:Windows",
-            "kind": "group",
-            "parent": null,
-            "check": "off",
-            "enabled": true,
-            "name": "Windows",
-            "sub": null,
-            "level": null,
-            "cells": [
-              "189,845"
-            ],
-            "bytes": 22771715277,
-            "sizeText": null,
-            "muted": false,
-            "why": "Caution items are not ticked by this box: tick them one by one.",
-            "detail": [],
             "lines": []
           },
           {
@@ -13249,7 +12911,7 @@
             "lines": []
           },
           {
-            "id": "rules:Browser",
+            "id": "group:Browser",
             "kind": "group",
             "parent": null,
             "check": "mixed",
@@ -13499,7 +13161,7 @@
             "lines": []
           },
           {
-            "id": "rules:Development & AI",
+            "id": "group:Development & AI",
             "kind": "group",
             "parent": null,
             "check": "off",
@@ -13703,7 +13365,7 @@
             "parent": null,
             "check": "mixed",
             "enabled": true,
-            "name": "Applications",
+            "name": "Community (Winapp2)",
             "sub": null,
             "level": null,
             "cells": [
@@ -15735,7 +15397,7 @@
             "lines": []
           }
         ],
-        "bulk": true,
+        "bulk": false,
         "empty": null,
         "notices": [],
         "warnings": [],
@@ -15770,22 +15432,56 @@
             "13.48 GB to delete (46,999 files)"
           ],
           "permanent": true,
-          "rows": [],
-          "warningsTitle": "Warnings for the chosen options",
-          "warnings": [
-            "Cookies: you will be signed out of the websites you use; the sites in your keep list stay signed in.",
-            "Emptying the Recycle Bin cannot be undone.",
-            "Spotify – Cache: some songs have to be downloaded again."
+          "rows": [
+            [
+              "Windows temporary files",
+              "4.10 GB"
+            ],
+            [
+              "Recycle Bin",
+              "3.90 GB"
+            ],
+            [
+              "User temporary files",
+              "3.20 GB"
+            ],
+            [
+              "Mozilla Firefox – Cache",
+              "1.50 GB"
+            ],
+            [
+              "Opera – Cache",
+              "410 MB"
+            ],
+            [
+              "Spotify – Cache",
+              "240 MB"
+            ],
+            [
+              "Memory dumps",
+              "96.0 MB"
+            ],
+            [
+              "Cookies",
+              "40.0 MB"
+            ]
           ],
-          "cautionTitle": null,
-          "cautions": [],
-          "ack": null,
+          "warningsTitle": null,
+          "warnings": [],
+          "cautionTitle": "1 item at the Caution level:",
+          "cautions": [
+            [
+              "Cookies",
+              "You will be signed out of the websites you use; the sites in your keep list stay signed in."
+            ]
+          ],
+          "ack": false,
           "error": null,
           "buttons": [
             {
               "id": "continue",
               "label": "Clean 8 items",
-              "enabled": true,
+              "enabled": false,
               "primary": true
             },
             {
@@ -15797,7 +15493,7 @@
           ]
         },
         "report": null,
-        "footer": null
+        "footer": "Selected: 13.48 GB · 8 items"
       },
       "cleaning": {
         "section": "cleanup",
@@ -15813,42 +15509,21 @@
         },
         "nav": [
           {
-            "id": "builtin:System",
-            "name": "System",
-            "note": "6 items · 4 selected",
-            "bytes": null,
-            "active": false
-          },
-          {
-            "id": "builtin:Explorer",
-            "name": "Explorer",
-            "note": "1 item · 0 selected",
-            "bytes": null,
-            "active": false
-          },
-          {
-            "id": "builtin:Advanced",
-            "name": "Advanced",
-            "note": "2 items · 0 selected",
-            "bytes": null,
-            "active": false
-          },
-          {
-            "id": "rules:Windows",
+            "id": "group:Windows",
             "name": "Windows",
-            "note": "8 items · 0 selected",
+            "note": "17 items · 4 selected",
             "bytes": null,
             "active": false
           },
           {
-            "id": "rules:Browser",
+            "id": "group:Browser",
             "name": "Browser",
             "note": "5 items · 2 selected",
             "bytes": null,
             "active": false
           },
           {
-            "id": "rules:Development & AI",
+            "id": "group:Development & AI",
             "name": "Development & AI",
             "note": "4 items · 0 selected",
             "bytes": null,
@@ -15856,7 +15531,7 @@
           },
           {
             "id": "winapp2",
-            "name": "Applications",
+            "name": "Community (Winapp2)",
             "note": "44 items · 2 selected",
             "bytes": null,
             "active": false
@@ -15867,6 +15542,14 @@
             "kind": "toggle",
             "id": "onlyOld",
             "label": "Only delete Temp files older than 24 hours",
+            "on": true,
+            "enabled": false,
+            "hint": null
+          },
+          {
+            "kind": "toggle",
+            "id": "hideEmpty",
+            "label": "Hide empty items after analysis",
             "on": true,
             "enabled": false,
             "hint": null
@@ -15898,7 +15581,7 @@
           },
           {
             "title": "Files",
-            "kind": "cell"
+            "kind": "count"
           },
           {
             "title": "Size",
@@ -15907,19 +15590,19 @@
         ],
         "rows": [
           {
-            "id": "builtin:System",
+            "id": "group:Windows",
             "kind": "group",
             "parent": null,
             "check": "mixed",
-            "enabled": true,
-            "name": "System",
+            "enabled": false,
+            "name": "Windows",
             "sub": null,
             "level": null,
             "cells": [],
             "bytes": null,
             "sizeText": null,
             "muted": false,
-            "why": null,
+            "why": "Caution items are not ticked by this box: tick them one by one.",
             "detail": [],
             "lines": []
           },
@@ -16128,23 +15811,6 @@
             "lines": []
           },
           {
-            "id": "builtin:Explorer",
-            "kind": "group",
-            "parent": null,
-            "check": "off",
-            "enabled": true,
-            "name": "Explorer",
-            "sub": null,
-            "level": null,
-            "cells": [],
-            "bytes": null,
-            "sizeText": null,
-            "muted": false,
-            "why": null,
-            "detail": [],
-            "lines": []
-          },
-          {
             "id": "cat:6",
             "kind": "item",
             "parent": null,
@@ -16176,23 +15842,6 @@
                 "Preview pictures Windows keeps for folders"
               ]
             ],
-            "lines": []
-          },
-          {
-            "id": "builtin:Advanced",
-            "kind": "group",
-            "parent": null,
-            "check": "off",
-            "enabled": true,
-            "name": "Advanced",
-            "sub": null,
-            "level": null,
-            "cells": [],
-            "bytes": null,
-            "sizeText": null,
-            "muted": false,
-            "why": null,
-            "detail": [],
             "lines": []
           },
           {
@@ -16261,23 +15910,6 @@
                 "Start-up hints Windows keeps for programs"
               ]
             ],
-            "lines": []
-          },
-          {
-            "id": "rules:Windows",
-            "kind": "group",
-            "parent": null,
-            "check": "off",
-            "enabled": true,
-            "name": "Windows",
-            "sub": null,
-            "level": null,
-            "cells": [],
-            "bytes": null,
-            "sizeText": null,
-            "muted": false,
-            "why": "Caution items are not ticked by this box: tick them one by one.",
-            "detail": [],
             "lines": []
           },
           {
@@ -16561,7 +16193,7 @@
             "lines": []
           },
           {
-            "id": "rules:Browser",
+            "id": "group:Browser",
             "kind": "group",
             "parent": null,
             "check": "mixed",
@@ -16752,7 +16384,7 @@
             "lines": []
           },
           {
-            "id": "rules:Development & AI",
+            "id": "group:Development & AI",
             "kind": "group",
             "parent": null,
             "check": "off",
@@ -16914,7 +16546,7 @@
             "parent": null,
             "check": "mixed",
             "enabled": true,
-            "name": "Applications",
+            "name": "Community (Winapp2)",
             "sub": null,
             "level": null,
             "cells": [],
@@ -18574,42 +18206,21 @@
         },
         "nav": [
           {
-            "id": "builtin:System",
-            "name": "System",
-            "note": "6 items · 4 selected",
-            "bytes": 0,
-            "active": false
-          },
-          {
-            "id": "builtin:Explorer",
-            "name": "Explorer",
-            "note": "1 item · 0 selected",
-            "bytes": 188743680,
-            "active": false
-          },
-          {
-            "id": "builtin:Advanced",
-            "name": "Advanced",
-            "note": "2 items · 0 selected",
-            "bytes": 89128960,
-            "active": false
-          },
-          {
-            "id": "rules:Windows",
+            "id": "group:Windows",
             "name": "Windows",
-            "note": "8 items · 0 selected",
-            "bytes": 22771715277,
+            "note": "17 items · 4 selected",
+            "bytes": 23049587917,
             "active": false
           },
           {
-            "id": "rules:Browser",
+            "id": "group:Browser",
             "name": "Browser",
             "note": "5 items · 2 selected",
             "bytes": 1652555776,
             "active": false
           },
           {
-            "id": "rules:Development & AI",
+            "id": "group:Development & AI",
             "name": "Development & AI",
             "note": "4 items · 0 selected",
             "bytes": 21313775206,
@@ -18617,7 +18228,7 @@
           },
           {
             "id": "winapp2",
-            "name": "Applications",
+            "name": "Community (Winapp2)",
             "note": "44 items · 2 selected",
             "bytes": 4466514330,
             "active": false
@@ -18628,6 +18239,14 @@
             "kind": "toggle",
             "id": "onlyOld",
             "label": "Only delete Temp files older than 24 hours",
+            "on": true,
+            "enabled": false,
+            "hint": null
+          },
+          {
+            "kind": "toggle",
+            "id": "hideEmpty",
+            "label": "Hide empty items after analysis",
             "on": true,
             "enabled": false,
             "hint": null
@@ -18659,7 +18278,7 @@
           },
           {
             "title": "Files",
-            "kind": "cell"
+            "kind": "count"
           },
           {
             "title": "Size",
@@ -18668,21 +18287,21 @@
         ],
         "rows": [
           {
-            "id": "builtin:System",
+            "id": "group:Windows",
             "kind": "group",
             "parent": null,
             "check": "mixed",
             "enabled": true,
-            "name": "System",
+            "name": "Windows",
             "sub": null,
             "level": null,
             "cells": [
-              "0"
+              "190,564"
             ],
-            "bytes": 0,
+            "bytes": 23049587917,
             "sizeText": null,
             "muted": false,
-            "why": null,
+            "why": "Caution items are not ticked by this box: tick them one by one.",
             "detail": [],
             "lines": []
           },
@@ -18891,25 +18510,6 @@
             "lines": []
           },
           {
-            "id": "builtin:Explorer",
-            "kind": "group",
-            "parent": null,
-            "check": "off",
-            "enabled": true,
-            "name": "Explorer",
-            "sub": null,
-            "level": null,
-            "cells": [
-              "412"
-            ],
-            "bytes": 188743680,
-            "sizeText": null,
-            "muted": false,
-            "why": null,
-            "detail": [],
-            "lines": []
-          },
-          {
             "id": "cat:6",
             "kind": "item",
             "parent": null,
@@ -18951,25 +18551,6 @@
                 "Preview pictures Windows keeps for folders"
               ]
             ],
-            "lines": []
-          },
-          {
-            "id": "builtin:Advanced",
-            "kind": "group",
-            "parent": null,
-            "check": "off",
-            "enabled": true,
-            "name": "Advanced",
-            "sub": null,
-            "level": null,
-            "cells": [
-              "307"
-            ],
-            "bytes": 89128960,
-            "sizeText": null,
-            "muted": false,
-            "why": null,
-            "detail": [],
             "lines": []
           },
           {
@@ -19058,25 +18639,6 @@
                 "Start-up hints Windows keeps for programs"
               ]
             ],
-            "lines": []
-          },
-          {
-            "id": "rules:Windows",
-            "kind": "group",
-            "parent": null,
-            "check": "off",
-            "enabled": true,
-            "name": "Windows",
-            "sub": null,
-            "level": null,
-            "cells": [
-              "189,845"
-            ],
-            "bytes": 22771715277,
-            "sizeText": null,
-            "muted": false,
-            "why": "Caution items are not ticked by this box: tick them one by one.",
-            "detail": [],
             "lines": []
           },
           {
@@ -19412,7 +18974,7 @@
             "lines": []
           },
           {
-            "id": "rules:Browser",
+            "id": "group:Browser",
             "kind": "group",
             "parent": null,
             "check": "mixed",
@@ -19662,7 +19224,7 @@
             "lines": []
           },
           {
-            "id": "rules:Development & AI",
+            "id": "group:Development & AI",
             "kind": "group",
             "parent": null,
             "check": "off",
@@ -19866,7 +19428,7 @@
             "parent": null,
             "check": "mixed",
             "enabled": true,
-            "name": "Applications",
+            "name": "Community (Winapp2)",
             "sub": null,
             "level": null,
             "cells": [
@@ -22061,42 +21623,21 @@
         },
         "nav": [
           {
-            "id": "builtin:System",
-            "name": "System",
-            "note": "6 items · 4 selected",
-            "bytes": null,
-            "active": false
-          },
-          {
-            "id": "builtin:Explorer",
-            "name": "Explorer",
-            "note": "1 item · 0 selected",
-            "bytes": null,
-            "active": false
-          },
-          {
-            "id": "builtin:Advanced",
-            "name": "Advanced",
-            "note": "2 items · 0 selected",
-            "bytes": null,
-            "active": false
-          },
-          {
-            "id": "rules:Windows",
+            "id": "group:Windows",
             "name": "Windows",
-            "note": "14 items · 0 selected",
+            "note": "23 items · 4 selected",
             "bytes": null,
             "active": false
           },
           {
-            "id": "rules:Browser",
+            "id": "group:Browser",
             "name": "Browser",
             "note": "5 items · 2 selected",
             "bytes": null,
             "active": false
           },
           {
-            "id": "rules:Development & AI",
+            "id": "group:Development & AI",
             "name": "Development & AI",
             "note": "12 items · 0 selected",
             "bytes": null,
@@ -22104,7 +21645,7 @@
           },
           {
             "id": "winapp2",
-            "name": "Applications",
+            "name": "Community (Winapp2)",
             "note": "8 items · 2 selected",
             "bytes": null,
             "active": false
@@ -22115,6 +21656,14 @@
             "kind": "toggle",
             "id": "onlyOld",
             "label": "Only delete Temp files older than 24 hours",
+            "on": true,
+            "enabled": false,
+            "hint": null
+          },
+          {
+            "kind": "toggle",
+            "id": "hideEmpty",
+            "label": "Hide empty items after analysis",
             "on": true,
             "enabled": false,
             "hint": null
@@ -22146,7 +21695,7 @@
           },
           {
             "title": "Files",
-            "kind": "cell"
+            "kind": "count"
           },
           {
             "title": "Size",
@@ -22327,16 +21876,10 @@
             "on": true,
             "enabled": true,
             "hint": null
-          },
-          {
-            "kind": "text",
-            "text": "Before fixing you can save a backup: double-click the .reg file to go back.",
-            "tone": "info",
-            "hint": null
           }
         ],
         "title": "Registry problems",
-        "subtitle": "No scan yet",
+        "subtitle": "",
         "columns": [
           {
             "title": "Issue",
@@ -22365,7 +21908,7 @@
           },
           {
             "id": "fix",
-            "label": "Fix selected (0)…",
+            "label": "Fix",
             "key": "Enter",
             "enabled": false,
             "primary": true
@@ -22477,16 +22020,10 @@
             "on": true,
             "enabled": false,
             "hint": null
-          },
-          {
-            "kind": "text",
-            "text": "Before fixing you can save a backup: double-click the .reg file to go back.",
-            "tone": "info",
-            "hint": null
           }
         ],
         "title": "Registry problems",
-        "subtitle": "No scan yet",
+        "subtitle": "0 issues found",
         "columns": [
           {
             "title": "Issue",
@@ -22515,7 +22052,7 @@
           },
           {
             "id": "fix",
-            "label": "Fix selected (0)…",
+            "label": "Fix",
             "key": "Enter",
             "enabled": false,
             "primary": true
@@ -22623,12 +22160,6 @@
             "on": true,
             "enabled": true,
             "hint": null
-          },
-          {
-            "kind": "text",
-            "text": "Before fixing you can save a backup: double-click the .reg file to go back.",
-            "tone": "info",
-            "hint": null
           }
         ],
         "title": "Registry problems",
@@ -24126,7 +23657,7 @@
           },
           {
             "id": "fix",
-            "label": "Fix selected (2)…",
+            "label": "Fix 2 issues",
             "key": "Enter",
             "enabled": true,
             "primary": true
@@ -24152,7 +23683,7 @@
             "id": "cat:0",
             "label": "Missing shared DLLs",
             "on": true,
-            "enabled": true,
+            "enabled": false,
             "hint": null
           },
           {
@@ -24160,7 +23691,7 @@
             "id": "cat:1",
             "label": "Unused file extensions",
             "on": true,
-            "enabled": true,
+            "enabled": false,
             "hint": null
           },
           {
@@ -24168,7 +23699,7 @@
             "id": "cat:2",
             "label": "ActiveX and class problems",
             "on": true,
-            "enabled": true,
+            "enabled": false,
             "hint": null
           },
           {
@@ -24176,7 +23707,7 @@
             "id": "cat:3",
             "label": "Type libraries",
             "on": true,
-            "enabled": true,
+            "enabled": false,
             "hint": null
           },
           {
@@ -24184,7 +23715,7 @@
             "id": "cat:4",
             "label": "Fonts",
             "on": true,
-            "enabled": true,
+            "enabled": false,
             "hint": null
           },
           {
@@ -24192,7 +23723,7 @@
             "id": "cat:5",
             "label": "Application paths",
             "on": true,
-            "enabled": true,
+            "enabled": false,
             "hint": null
           },
           {
@@ -24200,7 +23731,7 @@
             "id": "cat:6",
             "label": "Help files",
             "on": true,
-            "enabled": true,
+            "enabled": false,
             "hint": null
           },
           {
@@ -24208,7 +23739,7 @@
             "id": "cat:7",
             "label": "Installer folders",
             "on": true,
-            "enabled": true,
+            "enabled": false,
             "hint": null
           },
           {
@@ -24216,7 +23747,7 @@
             "id": "cat:8",
             "label": "Obsolete software",
             "on": true,
-            "enabled": true,
+            "enabled": false,
             "hint": null
           },
           {
@@ -24224,7 +23755,7 @@
             "id": "cat:9",
             "label": "Run at startup",
             "on": true,
-            "enabled": true,
+            "enabled": false,
             "hint": null
           },
           {
@@ -24232,13 +23763,7 @@
             "id": "cat:10",
             "label": "MUI cache",
             "on": true,
-            "enabled": true,
-            "hint": null
-          },
-          {
-            "kind": "text",
-            "text": "Before fixing you can save a backup: double-click the .reg file to go back.",
-            "tone": "info",
+            "enabled": false,
             "hint": null
           }
         ],
@@ -25723,7 +25248,7 @@
             "lines": []
           }
         ],
-        "bulk": true,
+        "bulk": false,
         "empty": null,
         "notices": [],
         "warnings": [],
@@ -25737,7 +25262,7 @@
           },
           {
             "id": "fix",
-            "label": "Fix selected (2)…",
+            "label": "Fix 2 issues",
             "key": "Enter",
             "enabled": false,
             "primary": true
@@ -25884,12 +25409,6 @@
             "on": true,
             "enabled": false,
             "hint": null
-          },
-          {
-            "kind": "text",
-            "text": "Before fixing you can save a backup: double-click the .reg file to go back.",
-            "tone": "info",
-            "hint": null
           }
         ],
         "title": "Registry problems",
@@ -27387,7 +26906,7 @@
           },
           {
             "id": "fix",
-            "label": "Fix selected (2)…",
+            "label": "Fix 2 issues",
             "key": "Enter",
             "enabled": false,
             "primary": true
@@ -27494,12 +27013,6 @@
             "label": "MUI cache",
             "on": true,
             "enabled": true,
-            "hint": null
-          },
-          {
-            "kind": "text",
-            "text": "Before fixing you can save a backup: double-click the .reg file to go back.",
-            "tone": "info",
             "hint": null
           }
         ],
@@ -28942,7 +28455,7 @@
           },
           {
             "id": "fix",
-            "label": "Fix selected (0)…",
+            "label": "Fix",
             "key": "Enter",
             "enabled": false,
             "primary": true
@@ -29049,12 +28562,6 @@
             "label": "MUI cache",
             "on": true,
             "enabled": true,
-            "hint": null
-          },
-          {
-            "kind": "text",
-            "text": "Before fixing you can save a backup: double-click the .reg file to go back.",
-            "tone": "info",
             "hint": null
           }
         ],
@@ -30529,7 +30036,7 @@
           },
           {
             "id": "fix",
-            "label": "Fix selected (0)…",
+            "label": "Fix",
             "key": "Enter",
             "enabled": false,
             "primary": true
@@ -32698,7 +32205,7 @@
             "id": "layout",
             "label": "Layout",
             "value": "tree",
-            "enabled": true,
+            "enabled": false,
             "choices": [
               {
                 "id": "tree",
@@ -32717,7 +32224,7 @@
             "value": 30,
             "min": 1,
             "max": 365,
-            "enabled": true
+            "enabled": false
           },
           {
             "kind": "number",
@@ -32726,14 +32233,14 @@
             "value": 80,
             "min": 30,
             "max": 100,
-            "enabled": true
+            "enabled": false
           },
           {
             "kind": "choice",
             "id": "removeMode",
             "label": "Deletion",
             "value": "recycle",
-            "enabled": true,
+            "enabled": false,
             "choices": [
               {
                 "id": "recycle",
@@ -32756,7 +32263,7 @@
             "id": "scanRoots",
             "label": "Also analyze these folders",
             "on": true,
-            "enabled": true,
+            "enabled": false,
             "hint": null
           },
           {
@@ -32768,7 +32275,7 @@
               "D:\\Work"
             ],
             "selected": 0,
-            "enabled": true,
+            "enabled": false,
             "addLabel": "Add folder…",
             "removeLabel": "Remove",
             "empty": "No folders."
@@ -33177,7 +32684,7 @@
             "lines": []
           }
         ],
-        "bulk": true,
+        "bulk": false,
         "empty": null,
         "notices": [],
         "warnings": [
@@ -33190,14 +32697,14 @@
             "id": "analyze",
             "label": "Analyze",
             "key": "a",
-            "enabled": true,
+            "enabled": false,
             "primary": false
           },
           {
             "id": "clean",
             "label": "Clean 2 folders",
             "key": "Enter",
-            "enabled": true,
+            "enabled": false,
             "primary": true
           }
         ],
@@ -33207,7 +32714,7 @@
           "title": "Clean the selected folders?",
           "text": [
             "The selected items go to the Recycle Bin.",
-            "Also chosen in the other lists (not cleaned now): 2 worktrees · 2 sessions."
+            "Does not touch the other sections: 2 worktrees selected and 2 sessions selected."
           ],
           "summary": [
             "2 folders · 6.80 GB"
@@ -33296,7 +32803,7 @@
             "id": "layout",
             "label": "Layout",
             "value": "tree",
-            "enabled": true,
+            "enabled": false,
             "choices": [
               {
                 "id": "tree",
@@ -33315,7 +32822,7 @@
             "value": 30,
             "min": 1,
             "max": 365,
-            "enabled": true
+            "enabled": false
           },
           {
             "kind": "number",
@@ -33324,14 +32831,14 @@
             "value": 80,
             "min": 30,
             "max": 100,
-            "enabled": true
+            "enabled": false
           },
           {
             "kind": "choice",
             "id": "removeMode",
             "label": "Deletion",
             "value": "recycle",
-            "enabled": true,
+            "enabled": false,
             "choices": [
               {
                 "id": "recycle",
@@ -33354,7 +32861,7 @@
             "id": "scanRoots",
             "label": "Also analyze these folders",
             "on": true,
-            "enabled": true,
+            "enabled": false,
             "hint": null
           },
           {
@@ -33366,7 +32873,7 @@
               "D:\\Work"
             ],
             "selected": 0,
-            "enabled": true,
+            "enabled": false,
             "addLabel": "Add folder…",
             "removeLabel": "Remove",
             "empty": "No folders."
@@ -33775,7 +33282,7 @@
             "lines": []
           }
         ],
-        "bulk": true,
+        "bulk": false,
         "empty": null,
         "notices": [],
         "warnings": [
@@ -33788,14 +33295,14 @@
             "id": "analyze",
             "label": "Analyze",
             "key": "a",
-            "enabled": true,
+            "enabled": false,
             "primary": false
           },
           {
             "id": "clean",
             "label": "Clean 2 folders",
             "key": "Enter",
-            "enabled": true,
+            "enabled": false,
             "primary": true
           }
         ],
@@ -33805,7 +33312,7 @@
           "title": "Clean the selected folders?",
           "text": [
             "The selected items go to the Recycle Bin.",
-            "Also chosen in the other lists (not cleaned now): 2 worktrees · 2 sessions.",
+            "Does not touch the other sections: 2 worktrees selected and 2 sessions selected.",
             "The Recycle Bin of D: has 0 B free, the cleanup moves 6.80 GB. Delete permanently this time?"
           ],
           "summary": [
@@ -34034,7 +33541,7 @@
         "job": null,
         "status": {
           "badge": "Cleanup done",
-          "text": "Space freed: 0 B"
+          "text": "0 B freed"
         },
         "nav": [
           {
@@ -34232,7 +33739,7 @@
         "job": null,
         "status": {
           "badge": "Cleanup cancelled",
-          "text": "Space freed: 0 B"
+          "text": "0 B freed"
         },
         "nav": [
           {
@@ -34417,6 +33924,718 @@
           "saved": null
         },
         "footer": null
+      }
+    },
+    "storage": {
+      "idle": {
+        "section": "storage",
+        "rev": 1,
+        "job": null,
+        "status": {
+          "badge": "Ready",
+          "text": "No analysis yet"
+        },
+        "nav": [
+          {
+            "id": "highlights",
+            "name": "Highlights",
+            "note": null,
+            "bytes": null,
+            "active": true
+          }
+        ],
+        "options": [],
+        "title": "Highlights",
+        "subtitle": "",
+        "columns": [
+          {
+            "title": "Location",
+            "kind": "name"
+          },
+          {
+            "title": "Kind",
+            "kind": "cell"
+          },
+          {
+            "title": "Size",
+            "kind": "size"
+          }
+        ],
+        "rows": [],
+        "bulk": false,
+        "empty": {
+          "title": "Storage overview",
+          "text": "Press “Analyze” to see where disk space goes on each drive and spot large files outside cache cleanup."
+        },
+        "notices": [],
+        "warnings": [],
+        "actions": [
+          {
+            "id": "analyze",
+            "label": "Analyze",
+            "key": "a",
+            "enabled": true,
+            "primary": false
+          },
+          {
+            "id": "open",
+            "label": "Open in Explorer",
+            "key": "Enter",
+            "enabled": false,
+            "primary": true
+          },
+          {
+            "id": "addDev",
+            "label": "Add to Developers",
+            "key": null,
+            "enabled": false,
+            "primary": false
+          }
+        ],
+        "search": null,
+        "dialog": null,
+        "report": null,
+        "footer": null
+      },
+      "analyzing": {
+        "section": "storage",
+        "rev": 1,
+        "job": {
+          "label": "Reading MFT of C:",
+          "fraction": 0.5,
+          "detail": null
+        },
+        "status": {
+          "badge": "Analyzing",
+          "text": ""
+        },
+        "nav": [
+          {
+            "id": "highlights",
+            "name": "Highlights",
+            "note": null,
+            "bytes": null,
+            "active": true
+          }
+        ],
+        "options": [],
+        "title": "Highlights",
+        "subtitle": "",
+        "columns": [
+          {
+            "title": "Location",
+            "kind": "name"
+          },
+          {
+            "title": "Kind",
+            "kind": "cell"
+          },
+          {
+            "title": "Size",
+            "kind": "size"
+          }
+        ],
+        "rows": [],
+        "bulk": false,
+        "empty": {
+          "title": "Inspecting storage",
+          "text": "Reading fixed drives to find the largest folders, virtual disks and system files."
+        },
+        "notices": [],
+        "warnings": [],
+        "actions": [
+          {
+            "id": "analyze",
+            "label": "Analyze",
+            "key": "a",
+            "enabled": false,
+            "primary": false
+          },
+          {
+            "id": "cancel",
+            "label": "Cancel",
+            "key": "Esc",
+            "enabled": true,
+            "primary": false
+          },
+          {
+            "id": "open",
+            "label": "Open in Explorer",
+            "key": "Enter",
+            "enabled": false,
+            "primary": true
+          },
+          {
+            "id": "addDev",
+            "label": "Add to Developers",
+            "key": null,
+            "enabled": false,
+            "primary": false
+          }
+        ],
+        "search": null,
+        "dialog": null,
+        "report": null,
+        "footer": null
+      },
+      "highlights": {
+        "section": "storage",
+        "rev": 1,
+        "job": null,
+        "status": {
+          "badge": "Analysis done",
+          "text": "2 drives · 4 highlights · 1.2 s · sizes from the disk MFT"
+        },
+        "nav": [
+          {
+            "id": "highlights",
+            "name": "Highlights",
+            "note": "4 items",
+            "bytes": 59559738368,
+            "active": true
+          },
+          {
+            "id": "drive:C",
+            "name": "Drive C:",
+            "note": "118 GB free of 476 GB",
+            "bytes": 384399589376,
+            "active": false
+          },
+          {
+            "id": "drive:D",
+            "name": "Drive D:",
+            "note": "420 GB free of 931 GB",
+            "bytes": 548682072064,
+            "active": false
+          }
+        ],
+        "options": [],
+        "title": "Highlights",
+        "subtitle": "4 items outside cache cleanup · read-only",
+        "columns": [
+          {
+            "title": "Location",
+            "kind": "name"
+          },
+          {
+            "title": "Kind",
+            "kind": "cell"
+          },
+          {
+            "title": "Size",
+            "kind": "size"
+          }
+        ],
+        "rows": [
+          {
+            "id": "hl:pagefile",
+            "kind": "item",
+            "parent": null,
+            "check": "none",
+            "enabled": true,
+            "name": "Fixed paging file (pagefile.sys)",
+            "sub": "Manual size (32,768–32,768 MB) instead of automatic Windows management",
+            "level": null,
+            "cells": [
+              "Paging file"
+            ],
+            "bytes": 34359738368,
+            "sizeText": null,
+            "muted": false,
+            "why": null,
+            "detail": [
+              [
+                "item",
+                "Fixed paging file (pagefile.sys)"
+              ],
+              [
+                "path",
+                "C:\\pagefile.sys"
+              ],
+              [
+                "size",
+                "32.0 GB"
+              ],
+              [
+                "configured",
+                "32,768–32,768 MB (manual)"
+              ]
+            ],
+            "lines": [
+              "Xiox never modifies virtual memory settings automatically.",
+              "To restore automatic sizing: press Win + R → sysdm.cpl → Advanced → Performance Settings → Advanced → Virtual memory → Change → tick “Automatically manage paging file size for all drives”, then restart Windows."
+            ]
+          },
+          {
+            "id": "hl:downloads",
+            "kind": "item",
+            "parent": null,
+            "check": "none",
+            "enabled": true,
+            "name": "Downloads folder",
+            "sub": "Personal folder · largest subfolder: recordings (8.30 GB)",
+            "level": null,
+            "cells": [
+              "Personal folder"
+            ],
+            "bytes": 13421772800,
+            "sizeText": null,
+            "muted": false,
+            "why": null,
+            "detail": [
+              [
+                "item",
+                "Downloads folder"
+              ],
+              [
+                "folder",
+                "C:\\Users\\alex\\Downloads"
+              ],
+              [
+                "size",
+                "12.5 GB"
+              ]
+            ],
+            "lines": [
+              "Personal files are never deleted automatically by Xiox.",
+              "Use “Open in Explorer” to move large videos, installers or archives to another drive or delete what you no longer need.",
+              "Subfolder: recordings (8.30 GB)"
+            ]
+          },
+          {
+            "id": "hl:vhdx:0",
+            "kind": "item",
+            "parent": null,
+            "check": "none",
+            "enabled": true,
+            "name": "Virtual disk: Kiri (ext4.vhdx)",
+            "sub": "WSL / container virtual disk — grows dynamically and rarely shrinks alone",
+            "level": null,
+            "cells": [
+              "Virtual disk"
+            ],
+            "bytes": 8375186227,
+            "sizeText": null,
+            "muted": false,
+            "why": null,
+            "detail": [
+              [
+                "item",
+                "Kiri (ext4.vhdx)"
+              ],
+              [
+                "path",
+                "C:\\Users\\alex\\AppData\\Local\\Kiri\\ext4.vhdx"
+              ],
+              [
+                "size",
+                "7.80 GB"
+              ]
+            ],
+            "lines": [
+              "Never delete a .vhdx directly unless you intend to discard its entire Linux filesystem.",
+              "To reclaim unused blocks safely, run Cleanup → Development & AI → Compact WSL virtual disks (requires administrator)."
+            ]
+          },
+          {
+            "id": "hl:dup:0",
+            "kind": "item",
+            "parent": null,
+            "check": "none",
+            "enabled": true,
+            "name": "Duplicate install folder: Android Studio1",
+            "sub": "Numbered copy beside “Android Studio” — inspect before removing",
+            "level": null,
+            "cells": [
+              "Duplicate install"
+            ],
+            "bytes": 3403040973,
+            "sizeText": null,
+            "muted": false,
+            "why": null,
+            "detail": [
+              [
+                "item",
+                "Android Studio1"
+              ],
+              [
+                "folder",
+                "C:\\Program Files\\Android\\Android Studio1"
+              ],
+              [
+                "alongside",
+                "C:\\Program Files\\Android\\Android Studio"
+              ],
+              [
+                "size",
+                "3.17 GB"
+              ]
+            ],
+            "lines": [
+              "Found alongside “Android Studio” in C:\\Program Files\\Android.",
+              "Older installers or interrupted updates sometimes leave a numbered duplicate behind. Check Settings → Apps → Installed apps and inspect both folders in Explorer before deleting."
+            ]
+          }
+        ],
+        "bulk": false,
+        "empty": null,
+        "notices": [],
+        "warnings": [],
+        "actions": [
+          {
+            "id": "analyze",
+            "label": "Analyze",
+            "key": "a",
+            "enabled": true,
+            "primary": false
+          },
+          {
+            "id": "open",
+            "label": "Open in Explorer",
+            "key": "Enter",
+            "enabled": true,
+            "primary": true
+          },
+          {
+            "id": "addDev",
+            "label": "Add to Developers",
+            "key": null,
+            "enabled": true,
+            "primary": false
+          }
+        ],
+        "search": null,
+        "dialog": null,
+        "report": null,
+        "footer": "Read-only view: Xiox never deletes personal or system files from Storage."
+      },
+      "drive": {
+        "section": "storage",
+        "rev": 1,
+        "job": null,
+        "status": {
+          "badge": "Analysis done",
+          "text": "2 drives · 4 highlights · 1.2 s · sizes from the disk MFT"
+        },
+        "nav": [
+          {
+            "id": "highlights",
+            "name": "Highlights",
+            "note": "4 items",
+            "bytes": 59559738368,
+            "active": false
+          },
+          {
+            "id": "drive:C",
+            "name": "Drive C:",
+            "note": "118 GB free of 476 GB",
+            "bytes": 384399589376,
+            "active": true
+          },
+          {
+            "id": "drive:D",
+            "name": "Drive D:",
+            "note": "420 GB free of 931 GB",
+            "bytes": 548682072064,
+            "active": false
+          }
+        ],
+        "options": [],
+        "title": "Drive C:",
+        "subtitle": "358 GB used of 476 GB · 118 GB free · read-only",
+        "columns": [
+          {
+            "title": "Folder · file",
+            "kind": "name"
+          },
+          {
+            "title": "Files",
+            "kind": "count"
+          },
+          {
+            "title": "Share",
+            "kind": "cell"
+          },
+          {
+            "title": "Size",
+            "kind": "size"
+          }
+        ],
+        "rows": [
+          {
+            "id": "rf:C:0",
+            "kind": "item",
+            "parent": null,
+            "check": "none",
+            "enabled": true,
+            "name": "pagefile.sys",
+            "sub": "C:\\pagefile.sys",
+            "level": null,
+            "cells": [
+              "—",
+              "7%"
+            ],
+            "bytes": 34359738368,
+            "sizeText": null,
+            "muted": false,
+            "why": null,
+            "detail": [
+              [
+                "item",
+                "pagefile.sys"
+              ],
+              [
+                "path",
+                "C:\\pagefile.sys"
+              ],
+              [
+                "size",
+                "32.0 GB"
+              ],
+              [
+                "share",
+                "7%"
+              ]
+            ],
+            "lines": []
+          },
+          {
+            "id": "dir:C:0",
+            "kind": "item",
+            "parent": null,
+            "check": "none",
+            "enabled": true,
+            "name": "Users",
+            "sub": "C:\\Users",
+            "level": null,
+            "cells": [
+              "182,410",
+              "38%"
+            ],
+            "bytes": 194615705600,
+            "sizeText": null,
+            "muted": false,
+            "why": null,
+            "detail": [
+              [
+                "item",
+                "Users"
+              ],
+              [
+                "folder",
+                "C:\\Users"
+              ],
+              [
+                "files",
+                "182,410"
+              ],
+              [
+                "size",
+                "181 GB"
+              ],
+              [
+                "share",
+                "38%"
+              ]
+            ],
+            "lines": []
+          },
+          {
+            "id": "dir:C:1",
+            "kind": "child",
+            "parent": "dir:C:0",
+            "check": "none",
+            "enabled": true,
+            "name": "alex",
+            "sub": "C:\\Users\\alex",
+            "level": null,
+            "cells": [
+              "181,900",
+              "37%"
+            ],
+            "bytes": 190000000000,
+            "sizeText": null,
+            "muted": false,
+            "why": null,
+            "detail": [
+              [
+                "item",
+                "alex"
+              ],
+              [
+                "folder",
+                "C:\\Users\\alex"
+              ],
+              [
+                "files",
+                "181,900"
+              ],
+              [
+                "size",
+                "177 GB"
+              ],
+              [
+                "share",
+                "37%"
+              ]
+            ],
+            "lines": []
+          },
+          {
+            "id": "dir:C:2",
+            "kind": "child",
+            "parent": "dir:C:1",
+            "check": "none",
+            "enabled": true,
+            "name": "Downloads",
+            "sub": "C:\\Users\\alex\\Downloads",
+            "level": null,
+            "cells": [
+              "412",
+              "3%"
+            ],
+            "bytes": 13421772800,
+            "sizeText": null,
+            "muted": false,
+            "why": null,
+            "detail": [
+              [
+                "item",
+                "Downloads"
+              ],
+              [
+                "folder",
+                "C:\\Users\\alex\\Downloads"
+              ],
+              [
+                "files",
+                "412"
+              ],
+              [
+                "size",
+                "12.5 GB"
+              ],
+              [
+                "share",
+                "3%"
+              ]
+            ],
+            "lines": []
+          },
+          {
+            "id": "dir:C:3",
+            "kind": "item",
+            "parent": null,
+            "check": "none",
+            "enabled": true,
+            "name": "Program Files",
+            "sub": "C:\\Program Files",
+            "level": null,
+            "cells": [
+              "64,200",
+              "12%"
+            ],
+            "bytes": 61203283968,
+            "sizeText": null,
+            "muted": false,
+            "why": null,
+            "detail": [
+              [
+                "item",
+                "Program Files"
+              ],
+              [
+                "folder",
+                "C:\\Program Files"
+              ],
+              [
+                "files",
+                "64,200"
+              ],
+              [
+                "size",
+                "57.0 GB"
+              ],
+              [
+                "share",
+                "12%"
+              ]
+            ],
+            "lines": []
+          },
+          {
+            "id": "dir:C:4",
+            "kind": "child",
+            "parent": "dir:C:3",
+            "check": "none",
+            "enabled": true,
+            "name": "Android",
+            "sub": "C:\\Program Files\\Android",
+            "level": null,
+            "cells": [
+              "19,450",
+              "1%"
+            ],
+            "bytes": 6979321856,
+            "sizeText": null,
+            "muted": false,
+            "why": null,
+            "detail": [
+              [
+                "item",
+                "Android"
+              ],
+              [
+                "folder",
+                "C:\\Program Files\\Android"
+              ],
+              [
+                "files",
+                "19,450"
+              ],
+              [
+                "size",
+                "6.50 GB"
+              ],
+              [
+                "share",
+                "1%"
+              ]
+            ],
+            "lines": []
+          }
+        ],
+        "bulk": false,
+        "empty": null,
+        "notices": [],
+        "warnings": [],
+        "actions": [
+          {
+            "id": "analyze",
+            "label": "Analyze",
+            "key": "a",
+            "enabled": true,
+            "primary": false
+          },
+          {
+            "id": "open",
+            "label": "Open in Explorer",
+            "key": "Enter",
+            "enabled": true,
+            "primary": true
+          },
+          {
+            "id": "addDev",
+            "label": "Add to Developers",
+            "key": null,
+            "enabled": true,
+            "primary": false
+          }
+        ],
+        "search": null,
+        "dialog": null,
+        "report": null,
+        "footer": "Read-only view: Xiox never deletes personal or system files from Storage."
       }
     }
   }

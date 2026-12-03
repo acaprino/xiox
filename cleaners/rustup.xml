@@ -4,6 +4,7 @@
 <cleaner id="rustup" os="windows">
   <label>rustup cache</label>
   <description>Downloaded and temporary rustup files. Does not touch installed toolchains or settings.</description>
+  <running type="exe" os="windows" same_user="true">rustup.exe</running>
   <var id="rustup_downloads">
     <value>%RUSTUP_HOME%\downloads</value>
     <value>%USERPROFILE%\.rustup\downloads</value>

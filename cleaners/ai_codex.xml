@@ -9,6 +9,7 @@
     <description>Deletes local caches and rebuildable temporary data.</description>
     <action command="delete" search="walk.all" path="%USERPROFILE%\.codex\cache"/>
     <action command="delete" search="walk.all" path="%USERPROFILE%\.codex\tmp"/>
+    <action command="delete" search="walk.all" path="%USERPROFILE%\.codex\.tmp"/>
     <action command="delete" search="file" path="%USERPROFILE%\.codex\models_cache.json"/>
   </option>
   <option id="logs">
@@ -44,6 +45,6 @@
     <label>Diagnostic databases (advanced)</label>
     <description>Deletes only Codex's diagnostic-log SQLite family, not the user-state one.</description>
     <warning>Make sure Codex is closed, including in the background. Do not select during a running session.</warning>
-    <action command="delete" search="glob" path="%USERPROFILE%\.codex\logs_2.sqlite*"/>
+    <action command="delete" search="glob" path="%USERPROFILE%\.codex\logs_*.sqlite*"/>
   </option>
 </cleaner>

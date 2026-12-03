@@ -35,9 +35,15 @@ pub struct Report {
     pub gone: Vec<String>,
 }
 
-/// What automatic cleaning may be given on this PC.
+/// What automatic cleaning may be given on this PC (only cleaners whose folders/keys exist here).
 pub fn eligible() -> Vec<Entry> {
-    eligible_from(&xiox_rules::embedded(&Env::for_rules()).0)
+    let env = Env::for_rules();
+    let present_cleaners: Vec<Cleaner> = xiox_rules::embedded(&env)
+        .0
+        .into_iter()
+        .filter(|c| xiox_rules::present(c, &env, &crate::rules::reg_exists))
+        .collect();
+    eligible_from(&present_cleaners)
 }
 
 fn rule_key(cleaner: &Cleaner, option: &Opt) -> String {

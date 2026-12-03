@@ -27,7 +27,7 @@ impl DevState {
             title: self.section.name().to_string(),
             subtitle: self.subtitle(),
             columns: columns(self.section),
-            bulk: self.view == View::Scanned && !busy && self.section != Section::Copies,
+            bulk: self.view == View::Scanned && !busy && self.confirm.is_none() && self.section != Section::Copies,
             empty: self.empty_view(rows.is_empty()),
             rows,
             notices: self.notices_view(),
@@ -92,7 +92,7 @@ impl DevState {
             (View::Scanned, None, _) => ("Analysis done".to_string(), String::new()),
             (View::Cleaned, _, c) => (
                 cleaned_title(c.as_ref(), false).to_string(),
-                c.as_ref().map_or_else(String::new, |c| format!("Space freed: {}", sys::fmt_size(c.report.freed_bytes))),
+                c.as_ref().map_or_else(String::new, |c| format!("{} freed", sys::fmt_size(c.report.freed_bytes))),
             ),
         };
         StatusView { badge, text }
@@ -124,7 +124,7 @@ impl DevState {
     }
 
     fn options_view(&self) -> Vec<OptionView> {
-        let enabled = !self.busy();
+        let enabled = !self.busy() && self.confirm.is_none();
         let s = &self.settings;
         let mut v = vec![
             OptionView::Choice {
@@ -277,7 +277,8 @@ impl DevState {
         let mode = self.mode_text();
         let free = status_allows(r);
         let locked = (!free).then(|| locked_why(r));
-        let check = if r.artifacts.is_empty() {
+        let only_caution = !r.artifacts.is_empty() && r.artifacts.iter().all(|a| a.level == Level::Caution);
+        let check = if r.artifacts.is_empty() || only_caution {
             Check::None
         } else {
             match tri_state(r, &self.sel_artifacts) {
@@ -558,31 +559,14 @@ impl DevState {
         let warn = |text: String, more: Vec<String>| NoticeView { tone: Tone::Warn, text, more };
         let error = |text: String| NoticeView { tone: Tone::Error, text, more: Vec::new() };
         let mut v = Vec::new();
-        match (self.view, &self.scan, &self.cleaned) {
-            (View::Scanned, Some(scan), _) => {
-                if let Some(n) = &self.notice {
-                    v.push(warn(n.clone(), Vec::new()));
-                }
-                // Over the list: what answers an action, and an analysis that failed. The rest is in the sidebar.
-                if analysis_failed(scan) {
-                    v.push(warn(format!("{ANALYSIS_FAILED} The projects and worktrees were not analyzed: press “Analyze” to try again."), Vec::new()));
-                }
+        if let (View::Scanned, Some(scan)) = (self.view, &self.scan) {
+            if let Some(n) = &self.notice {
+                v.push(warn(n.clone(), Vec::new()));
             }
-            (View::Cleaned, _, Some(c)) if !self.busy() => {
-                for e in &c.errors {
-                    v.push(error(e.clone()));
-                }
-                if !c.errors.is_empty() {
-                    v.push(error("That part was not touched. Press “Analyze” to analyze again before retrying.".into()));
-                }
-                if c.interrupted {
-                    v.push(error(
-                        "An internal error stopped the cleanup: other items may have been touched without appearing here. Press “Analyze” to see what is left."
-                            .into(),
-                    ));
-                }
+            // Over the list: what answers an action, and an analysis that failed. The rest is in the sidebar.
+            if analysis_failed(scan) {
+                v.push(warn(format!("{ANALYSIS_FAILED} The projects and worktrees were not analyzed: press “Analyze” to try again."), Vec::new()));
             }
-            _ => {}
         }
         if self.view == View::Empty {
             if let Some(e) = &self.error {
@@ -594,7 +578,8 @@ impl DevState {
 
     fn actions_view(&self, selected: usize) -> Vec<ActionView> {
         let busy = self.busy();
-        let mut v = vec![ActionView { id: "analyze".into(), label: "Analyze".into(), key: Some("a".into()), enabled: !busy, primary: false }];
+        let unlocked = !busy && self.confirm.is_none();
+        let mut v = vec![ActionView { id: "analyze".into(), label: "Analyze".into(), key: Some("a".into()), enabled: unlocked, primary: false }];
         if busy && self.cancel.is_some() {
             let cancelling = self.cancelling();
             v.push(ActionView {
@@ -611,7 +596,7 @@ impl DevState {
                 id: "clean".into(),
                 label: clean_button(self.section, selected),
                 key: Some("Enter".into()),
-                enabled: self.can_clean(),
+                enabled: unlocked && self.can_clean(),
                 primary: true,
             });
         }
@@ -657,6 +642,24 @@ impl DevState {
         let c = self.cleaned.as_ref().filter(|_| self.view == View::Cleaned && !self.busy())?;
         let r = &c.report;
         let mut notes = Vec::new();
+        for e in &c.errors {
+            notes.push(NoticeView { tone: Tone::Error, text: e.clone(), more: Vec::new() });
+        }
+        if !c.errors.is_empty() {
+            notes.push(NoticeView {
+                tone: Tone::Error,
+                text: "That part was not touched. Press “Analyze” to analyze again before retrying.".into(),
+                more: Vec::new(),
+            });
+        }
+        if c.interrupted {
+            notes.push(NoticeView {
+                tone: Tone::Error,
+                text: "An internal error stopped the cleanup: other items may have been touched without appearing here. Press “Analyze” to see what is left."
+                    .into(),
+                more: Vec::new(),
+            });
+        }
         if r.cancelled {
             notes.push(NoticeView {
                 tone: Tone::Info,
