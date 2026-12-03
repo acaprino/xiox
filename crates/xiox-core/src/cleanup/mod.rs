@@ -306,7 +306,7 @@ impl CleanupState {
 
     pub fn start(&mut self, also_clean: bool, notifier: SharedNotifier) {
         self.processes = rules::processes();
-        let (cats, dynamic, natives) = if also_clean {
+        let (cats, dynamic, natives): (Vec<usize>, _, _) = if also_clean {
             (
                 (0..self.clean_sel.len()).filter(|&i| self.clean_sel[i]).collect(),
                 self.chosen_rules(),

@@ -245,7 +245,7 @@ impl DiskIndex {
             .filter(|(_, e)| e.parent == NONE && !e.reparse)
             .map(|(i, _)| IndexedDir { path: self.path_of(i as u32), size: self.size_info(i as u32) })
             .collect();
-        out.sort_by(|a, b| path_key(&a.path).cmp(&path_key(&b.path)));
+        out.sort_by_key(|a| path_key(&a.path));
         out
     }
 

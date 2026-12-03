@@ -716,7 +716,7 @@ pub fn find_duplicate_numbered_names(names: &[String]) -> Vec<(String, String)> 
             out.push((name.clone(), orig.to_string()));
         }
     }
-    out.sort_by(|a, b| a.0.to_lowercase().cmp(&b.0.to_lowercase()));
+    out.sort_by_key(|a| a.0.to_lowercase());
     out
 }
 
@@ -938,9 +938,7 @@ fn walk_top_tree(
 fn dir_size_quick(dir: &Path, index: Option<&xiox_disktree::DiskIndex>, cancel: &AtomicBool) -> Option<u64> {
     use std::os::windows::fs::MetadataExt;
     use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
-    if let Some(ix) = index
-        && let Some(info) = ix.size_of(dir)
-    {
+    if let Some(info) = index.and_then(|ix| ix.size_of(dir)) {
         return Some(info.effective_bytes());
     }
     let mut stack = vec![(dir.to_path_buf(), 0usize)];
@@ -1072,10 +1070,11 @@ fn collect_highlights(
     // 3. Downloads folder (`%USERPROFILE%\Downloads`).
     if let Some(profile) = env.get("userprofile") {
         let downloads = PathBuf::from(profile).join("Downloads");
-        if downloads.is_dir()
-            && !cancel.load(Ordering::Relaxed)
-            && let Some(bytes) = dir_size_quick(&downloads, index, cancel).filter(|&b| b >= MIN_DOWNLOADS_HIGHLIGHT)
-        {
+        let dl_bytes = (downloads.is_dir() && !cancel.load(Ordering::Relaxed))
+            .then(|| dir_size_quick(&downloads, index, cancel))
+            .flatten()
+            .filter(|&b| b >= MIN_DOWNLOADS_HIGHLIGHT);
+        if let Some(bytes) = dl_bytes {
             let mut guidance = vec![
                 "Personal files are never deleted automatically by Xiox.".into(),
                 "Use “Open in Explorer” to move large videos, installers or archives to another drive or delete what you no longer need.".into(),

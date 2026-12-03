@@ -481,13 +481,13 @@ impl CleanupState {
         let mut bytes = 0u64;
         let mut files = 0u64;
         for (i, &on) in self.clean_sel.iter().enumerate() {
-            if on && let Some(f) = self.found_of(i) {
+            if let Some(f) = on.then(|| self.found_of(i)).flatten() {
                 bytes = bytes.saturating_add(f.bytes);
                 files = files.saturating_add(f.count);
             }
         }
         for item in &self.natives {
-            if self.native_on(item) && let Some(f) = self.native_found_of(&rules::native_key(item)) {
+            if let Some(f) = self.native_on(item).then(|| self.native_found_of(&rules::native_key(item))).flatten() {
                 bytes = bytes.saturating_add(f.bytes);
                 files = files.saturating_add(f.files);
             }

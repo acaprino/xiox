@@ -132,9 +132,8 @@ pub fn clean(d: &CleanDeps, found: &NativeFound, cancel: &AtomicBool) -> NativeC
     if found.items.is_empty() || cancel.load(Ordering::Relaxed) {
         return out;
     }
-    if found.items.iter().any(|i| i == ITEM_DOWNLOAD)
-        && let Some(dir) = d.fs.download_dir()
-    {
+    let dl_dir = found.items.iter().any(|i| i == ITEM_DOWNLOAD).then(|| d.fs.download_dir()).flatten();
+    if let Some(dir) = dl_dir {
         for (path, _size) in d.fs.list_files(&dir, cancel) {
             if cancel.load(Ordering::Relaxed) {
                 out.note("Cleanup interrupted".into());

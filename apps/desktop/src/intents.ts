@@ -59,8 +59,8 @@ export function optionIntent(s: SectionId, o: OptionView, value: boolean | numbe
   return null;
 }
 
-export function toggleIntent(_s: SectionId, row: string): AnyIntent {
-  return { kind: 'toggle', row };
+export function toggleIntent(s: SectionId, row: string): AnyIntent | null {
+  return s === 'storage' ? null : { kind: 'toggle', row };
 }
 
 /**
