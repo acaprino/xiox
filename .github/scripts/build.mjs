@@ -2,7 +2,7 @@
 // from what .github/release.json says, on Windows and on Linux: in the release (release-desktop.yml, with --ci) and on
 // the owner's computer (build-release.bat, which then installs release/). The keys it reads:
 //   npm      the folder where `npm ci` runs when its node_modules is missing
-//   jobs     parallel Rust jobs when CARGO_BUILD_JOBS is not set (the release sets it off main)
+//   jobs     parallel Rust jobs of the build when CARGO_BUILD_JOBS is not set (the release sets it off main)
 //   build    the commands that compile, run from the repository (cmd on Windows, bash elsewhere); release/ is
 //            removed before them, and they may write into it
 //   release  what is then copied into release/: "<path>" under its own name, "<path> -> <name>" under another, a
@@ -45,16 +45,18 @@ if (windows && !process.env.RC_x86_64_pc_windows_msvc) {
     .find((name) => existsSync(join(kits, name, 'x64/rc.exe')));
   if (sdk) process.env.RC_x86_64_pc_windows_msvc = join(kits, sdk, 'x64/rc.exe');
 }
-const [jobs] = config('jobs');
-if (jobs && !process.env.CARGO_BUILD_JOBS) process.env.CARGO_BUILD_JOBS = jobs;
-if (process.env.CARGO_BUILD_JOBS) console.log(`${process.env.CARGO_BUILD_JOBS} parallel Rust jobs`);
-
 if (ci) config('prepare').forEach(run);
 const [npm] = config('npm');
 if (npm && !existsSync(join(npm, 'node_modules/.package-lock.json'))) run(npm === '.' ? 'npm ci' : `npm ci --prefix ${npm}`);
 
 try { rmSync('release', { recursive: true, force: true }); } catch { fail('release/ could not be removed: a file in it is in use'); }
+// jobs holds for the build alone: what the release tests before and after it compiles with Cargo's own count.
+const [jobs] = config('jobs');
+const ownJobs = !process.env.CARGO_BUILD_JOBS && jobs;
+if (ownJobs) process.env.CARGO_BUILD_JOBS = jobs;
+if (process.env.CARGO_BUILD_JOBS) console.log(`${process.env.CARGO_BUILD_JOBS} parallel Rust jobs`);
 config('build').forEach(run);
+if (ownJobs) delete process.env.CARGO_BUILD_JOBS;
 for (const entry of config('release')) {
   const [from, to] = entry.split('->').map((part) => part.trim());
   const name = basename(from);
