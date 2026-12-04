@@ -1,48 +1,26 @@
 {
   "jobs": {
-    "page": {
+    "checks": {
+      "runner": "ubuntu-latest",
+      "cargo-workspace": ".",
       "prepare": ["npm ci"],
       "checks": [
         "npx imago-check",
         "npx --no sigrid-check apps/desktop/src",
+        "npx tsc --noEmit",
         "npm test",
-        "npm run build"
-      ]
-    },
-    "smoke": {
-      "cache": ["~/AppData/Local/ms-playwright"],
-      "prepare": ["npm ci", "npm run build", "npx playwright install chromium"],
-      "checks": ["npm run smoke"]
-    },
-    "rust": {
-      "cargo-workspace": ".",
-      "prepare": ["npm ci", "npx vite build --config apps/desktop/vite.config.ts"],
-      "checks": [
-        "cargo metadata --format-version 1 >NUL && git diff --exit-code Cargo.lock",
-        "cargo clippy -p xiox-ui --all-targets -- -D warnings",
-        "set TEMP=%RUNNER_TEMP%&& set TMP=%RUNNER_TEMP%&& cargo test -p xiox-ui -p xiox-core -p xiox-app -p xiox-git -p xiox-project -p xiox-cli -p xiox-sentinel -p xiox-observer -p xiox-rules -p xiox-scanner -p xiox-cleaner -p xiox-disktree -p xiox-engine -p xiox-model -p xiox-mukade -p xiox-sessions"
+        "cargo metadata --format-version 1 >/dev/null && git diff --exit-code Cargo.lock",
+        "cargo test --locked -p xiox-disktree -p xiox-sessions"
       ],
       "artifact": { "name": "cargo-lock", "path": "Cargo.lock" }
     },
-    "desktop": {
+    "windows": {
       "cargo-workspace": ".",
-      "prepare": ["npm ci"],
+      "prepare": ["node -e \"require('fs').mkdirSync('apps/desktop/dist', { recursive: true })\""],
       "checks": [
-        "npm run desktop:build",
-        "cargo build --locked -p xiox-sentinel",
-        "node .github/scripts/check-installer.mjs"
-      ],
-      "artifact": { "name": "xiox-ui", "path": ["target/debug/xiox-ui.exe", "target/debug/xiox-sentinel.exe"] }
-    },
-    "desktop-admin": {
-      "cargo-workspace": ".",
-      "env": { "XIOX_UI_ADMIN": "1" },
-      "prepare": ["npm ci"],
-      "checks": [
-        "npm run desktop:build",
-        "cargo build --locked -p xiox-sentinel"
-      ],
-      "artifact": { "name": "xiox-ui-admin", "path": ["target/debug/xiox-ui.exe", "target/debug/xiox-sentinel.exe"] }
+        "cargo clippy --locked -p xiox-ui --all-targets -- -D warnings",
+        "cargo check --locked --workspace --all-targets"
+      ]
     }
   }
 }

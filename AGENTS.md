@@ -125,6 +125,20 @@
   li porta in `develop` con un commit e avvia i controlli
   che `.github/suite.json` nomina. Un lockfile non si aggiorna mai con un'installazione sul computer del proprietario.
 
+## Controlli minimi su develop (regola del proprietario, 2026-12-04)
+
+«In develop i test devono essere minimi, sia in termini di tempo che di risorse che di soldi, di costo.»
+
+- Verify (`.github/verify.json`) ha due job. `checks`, su `ubuntu-latest`: `imago-check`, `sigrid-check`, `tsc --noEmit`,
+  `npm test`, il controllo di `Cargo.lock` e `cargo test` dei crate i cui test passano su Linux (`xiox-disktree`,
+  `xiox-sessions`). `windows`, su `windows-latest` (costa il doppio, e resta solo perché `xiox-rules`, `xiox-core`,
+  `xiox-sentinel` e `xiox-ui` non compilano fuori da Windows): `cargo clippy -p xiox-ui` e `cargo check` di tutto il
+  workspace, senza test e senza build (la pagina è una cartella `dist` vuota).
+- I controlli pesanti sono nella release, prima della build e sullo stesso runner (`prepare` di `.github/release.json`):
+  lo smoke test di Playwright (`npm run smoke`) e `cargo test` di tutti i crate. La build della release costruisce già
+  l'app e l'installer: in Verify non si costruiscono più `xiox-ui.exe`, la versione amministratore né l'installer.
+- Un controllo nuovo entra in Verify solo se è veloce, economico e gira su Linux; altrimenti va nella release.
+
 ## Where the no-build rules apply (the owner, 2026-11-25)
 
 - The two rules below ("Rust is built and tested on GitHub only" and "Nothing is compiled on this machine") are for the
