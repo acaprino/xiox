@@ -1,20 +1,24 @@
-// The release system shared by Shinatama, Mukade, Xiox, Muro, Ethel and artcraft-web: the same file in each, run by
-// .github/workflows/release.yml at every merge of develop into main. What is project-specific is in .github/release.json:
+// The release system of the suite: the same file in every app (from acaprino/suite-ci, template/), read by the
+// workflows of release.yml (the plan of every run, the builds) and run by hand on develop to raise the version. What is
+// project-specific is in .github/release.json:
 //   app        the name of the release and of its zip
 //   tagPrefix  the tag is <tagPrefix><version> (v0.1.2)
 //   files      where the version is written: package.json / tauri.conf.json ("version"), Cargo.toml ([package] or
-//              [workspace.package] version), Python (__version__); the first one holds the current version
-//   locks      Cargo.lock files whose entries for `crates` (the project's own crates) carry the version
-//   crates     the project's own crate names
+//              [workspace.package] version), pyproject.toml ([project] version), Python (__version__); the first one
+//              holds the current version
+//   locks      Cargo.lock or uv.lock files whose entries for `crates` (the project's own packages: no source, or an
+//              editable or virtual one) carry the version
+//   crates     the project's own package names
 //   prepare    commands run before the build on a fresh checkout (dependencies the build does not install)
 //   build      the build (default: build-release.bat --no-install --ci), which fills release/
-//   runner     the GitHub runner (default: windows-latest)
+//   runner     the GitHub runner of the build (default: windows-latest), given by the plan to release.yml
 //   assets     zip (default: release/installer/'s installers and one zip with all of release/ in a folder named
 //              after the app; no program loose beside them) or files (release/'s files)
 // Usage:
 //   node .github/scripts/release.mjs current                   the current version
 //   node .github/scripts/release.mjs next <patch|minor|major>  the version after it
-//   node .github/scripts/release.mjs bump <patch|minor|major>  writes the next version everywhere and prints it
+//   node .github/scripts/release.mjs bump <patch|minor|major>  writes the next version everywhere and prints it; every
+//                                                              file is checked before the first one is written
 //   node .github/scripts/release.mjs config <key>              a value of release.json (arrays: one item per line)
 //   node .github/scripts/release.mjs paths                     every file `bump` writes
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -38,8 +42,8 @@ function locate(path, text) {
     return [match.index + match[1].length, match.index + match[1].length + version.length];
   }
   if (kind(path) === 'toml') {
-    const header = /^\[(package|workspace\.package)\]\s*$/m.exec(text);
-    if (!header) fail(`${path}: no [package] or [workspace.package]`);
+    const header = /^\[(package|workspace\.package|project)\]\s*$/m.exec(text);
+    if (!header) fail(`${path}: no [package], [workspace.package] or [project]`);
     const rest = text.slice(header.index + header[0].length);
     const next = /^\[/m.exec(rest);
     const section = next ? rest.slice(0, next.index) : rest;
@@ -69,6 +73,8 @@ function nextOf(version, level) {
 function bump(level) {
   const current = versionOf(config.files[0]);
   const next = nextOf(current, level);
+  // Every file is read and checked first; nothing is written unless all of them can be.
+  const writes = [];
   for (const path of config.files) {
     const file = load(path);
     const [a, b] = locate(path, file.text);
@@ -82,22 +88,25 @@ function bump(level) {
       const check = JSON.parse(text);
       if (check.version !== next || check.packages[''].version !== next) fail(`${path}: version not written`);
     }
-    save(path, file, text);
+    writes.push([path, file, text]);
   }
   const crates = new Set(config.crates ?? []);
+  // A package of the project has no source (Cargo) or an editable or virtual one (uv); a dependency has another.
+  const foreign = /^source = (?!\{ ?(editable|virtual) =)/m;
   for (const path of config.locks ?? []) {
     const file = load(path);
     let changed = 0;
     const blocks = file.text.split('\n[[package]]\n').map((block, i) => {
       if (i === 0) return block;
       const name = /^name = "([^"]+)"$/m.exec(block)?.[1];
-      if (!crates.has(name) || /^source = /m.test(block) || !new RegExp(`^version = "${current.replace(/\./g, '\\.')}"$`, 'm').test(block)) return block;
+      if (!crates.has(name) || foreign.test(block) || !new RegExp(`^version = "${current.replace(/\./g, '\\.')}"$`, 'm').test(block)) return block;
       changed += 1;
       return block.replace(/^version = "[^"]+"$/m, `version = "${next}"`);
     });
     if (!changed) fail(`${path}: none of ${[...crates].join(', ')} is at ${current}`);
-    save(path, file, blocks.join('\n[[package]]\n'));
+    writes.push([path, file, blocks.join('\n[[package]]\n')]);
   }
+  for (const [path, file, text] of writes) save(path, file, text);
   return next;
 }
 
