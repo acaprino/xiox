@@ -106,9 +106,9 @@
   niente push, squash o rebase (il ruleset su `main`).
 - Un push in `develop` non costruisce nessun programma. Avviato a mano su `develop` (`gh workflow run release.yml
   --ref develop`, o «Run workflow» su GitHub), `.github/workflows/release.yml` (con accanto `release-plan.yml`,
-  `release-desktop.yml` e `release-publish.yml`) lo costruisce con la build di release (`build-release.bat` su
-  Windows: l'installer di `release\installer\` e uno zip portabile con tutto `release\` in una cartella, nessun
-  programma sciolto), con la versione che i file contengono e un profilo veloce (`lto = false`,
+  `release-desktop.yml` e `release-publish.yml`) lo costruisce con la build di release della suite
+  (`.github/scripts/build.mjs`, da ciò che dice `.github/release.json`, su Windows: l'installer di
+  `release\installer\` e uno zip portabile con tutto `release\` in una cartella, nessun programma sciolto), con la versione che i file contengono e un profilo veloce (`lto = false`,
   `codegen-units = 16`: si compilano e si collegano solo i crate di Xiox), e lo pubblica come pre-release
   `dev-<commit>`; restano le dieci più recenti. È un programma da provare, non quello ottimizzato.
 - Prima della pull request, su `develop`: `node .github/scripts/release.mjs bump <patch|minor|major>` scrive la
