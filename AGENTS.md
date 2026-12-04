@@ -99,20 +99,26 @@
 
 ## Git
 
-- I rami sono due, e solo due: `main` (ciò che si rilascia) e `develop` (dove si integra).
-- Si lavora sempre su `develop`, o su un ramo breve che parte da `develop`, torna in `develop` e poi si
-  cancella. Mai merge o push in `main`, e nessun altro ramo, né locale né su GitHub.
-- Una release è la pull request `develop` → `main`, aperta e unita dal proprietario: ogni merge in `main` è
-  una release (`.github/workflows/release.yml`, lo stesso in Shinatama, Mukade, Xiox, Muro, Ethel e
-  artcraft-web).
-  La versione sale di una patch, o di una minor o major se la pull request ha l'etichetta `release:minor` o
-  `release:major`; `build-release.bat` costruisce su Windows; si pubblicano il tag `v<versione>` e la GitHub
-  Release (l'installer di `release\installer\` e uno zip portabile con tutto `release\` in una cartella; nessun
-  programma sciolto), e `main` torna in `develop`. Se la build
-  fallisce non si pubblica nulla.
-- A release is the pull request develop → main, merged only when the Verify run on develop's tip is green: the release workflow builds and publishes, it does not run the tests again.
-- Mai cambiare la versione o creare tag di release a mano: lo fa il workflow (`.github/release.json` elenca i
-  file della versione, `.github/scripts/release.mjs` li scrive).
+- I rami sono due, e solo due: `main` (ciò che si rilascia) e `develop` (dove si integra). Si lavora sempre su
+  `develop`, o su un ramo breve che parte da `develop`, torna in `develop` e poi si cancella. Nessun altro ramo, né
+  locale né su GitHub.
+- `main` cambia solo con la pull request `develop` → `main`, aperta e unita dal proprietario con un merge commit:
+  niente push, squash o rebase (il ruleset su `main`).
+- Un push in `develop` non costruisce nessun programma. Avviato a mano su `develop` (`gh workflow run release.yml
+  --ref develop`, o «Run workflow» su GitHub), `.github/workflows/release.yml` (con accanto `release-plan.yml`,
+  `release-desktop.yml` e `release-publish.yml`) lo costruisce con la build di release (`build-release.bat` su
+  Windows: l'installer di `release\installer\` e uno zip portabile con tutto `release\` in una cartella, nessun
+  programma sciolto), con la versione che i file contengono e un profilo veloce (`lto = false`,
+  `codegen-units = 16`: si compilano e si collegano solo i crate di Xiox), e lo pubblica come pre-release
+  `dev-<commit>`; restano le dieci più recenti. È un programma da provare, non quello ottimizzato.
+- Prima della pull request, su `develop`: `node .github/scripts/release.mjs bump <patch|minor|major>` scrive la
+  versione successiva in ogni file che `.github/release.json` elenca, e `CHANGELOG.md` riceve la sezione
+  `## <versione>`: che cosa cambia per chi usa l'app. La pull request ha un testo. Il controllo «version and
+  changelog» la rifiuta senza; si unisce quando quel controllo e Verify sono verdi.
+- Il merge costruisce il programma con il profilo release di `Cargo.toml` e pubblica il tag `v<versione>` e la sua
+  GitHub Release, con la sezione di `CHANGELOG.md` come note. In `main` non si committa nulla. Una versione pubblicata
+  non si sostituisce e il suo tag non si sposta; se la build fallisce non si pubblica nulla.
+- Mai creare un tag o una release a mano, e mai cambiare una versione se non con `release.mjs bump` su `develop`.
 - Una release di Sigrid o di Imago arriva in `develop` con `.github/workflows/suite.yml` (lo stesso file in Imago, Mukade,
   Xiox, Muro, Daodan e Chrysalis, con `.github/scripts/suite.mjs`): ogni giorno, o con `gh workflow run suite.yml`, porta
   i pin all'ultima release (gli indirizzi dei tarball e le loro voci nei lockfile, il tag di `imago-shell` e il suo commit),
