@@ -110,3 +110,5 @@ jobs:
           }
           "release=$($release | ConvertTo-Json -Compress)" >> $env:GITHUB_OUTPUT
           Write-Host "$($release.title), $($release.tag)"
+          # The step ends with the exit code of the last command: gh's 404 above means the tag is free, not a failure.
+          exit 0
