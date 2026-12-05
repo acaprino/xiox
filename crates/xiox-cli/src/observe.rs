@@ -1549,11 +1549,11 @@ stop
     fn a_folder_over_the_caps_counts_as_a_lower_bound_and_is_not_walked_again_at_every_check() {
         let clock = Arc::new(AtomicI64::new(1_700_000_000_000));
         let big_walks = Arc::new(AtomicUsize::new(0));
+        let big = worktree("big");
+        // The fixture's path is Windows-style: compare it whole, since `ends_with` splits it only on Windows.
+        let big_path = big.path.clone().unwrap();
         let mut d = deps(
-            vec![
-                Ok(scan(vec![build()])),
-                Ok(scan(vec![build(), worktree("big")])),
-            ],
+            vec![Ok(scan(vec![build()])), Ok(scan(vec![build(), big]))],
             |_| {},
         );
         d.now_ms = Box::new({
@@ -1563,7 +1563,7 @@ stop
         d.measure = Box::new({
             let big_walks = Arc::clone(&big_walks);
             move |p| {
-                if p.ends_with("big") {
+                if p == big_path {
                     big_walks.fetch_add(1, Ordering::SeqCst);
                     Some(Measured {
                         bytes: 3 * GB,
