@@ -1791,17 +1791,61 @@ stop
         );
     }
 
+    /// A stdin that counts the bytes the reader has taken from it.
+    struct Counted {
+        inner: Cursor<Vec<u8>>,
+        taken: Arc<AtomicUsize>,
+    }
+
+    impl Read for Counted {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            let n = self.inner.read(buf)?;
+            self.taken.fetch_add(n, Ordering::SeqCst);
+            Ok(n)
+        }
+    }
+
+    impl BufRead for Counted {
+        fn fill_buf(&mut self) -> std::io::Result<&[u8]> {
+            self.inner.fill_buf()
+        }
+        fn consume(&mut self, n: usize) {
+            self.inner.consume(n);
+            self.taken.fetch_add(n, Ordering::SeqCst);
+        }
+    }
+
     #[test]
     fn the_stdin_queue_is_bounded() {
-        let mut lines = String::new();
-        for _ in 0..1000 {
-            lines.push_str("report\n");
+        const LINE: &str = "report\n";
+        const LINES: usize = 1000;
+        let taken = Arc::new(AtomicUsize::new(0));
+        let stdin = Counted {
+            inner: Cursor::new(LINE.repeat(LINES).into_bytes()),
+            taken: Arc::clone(&taken),
+        };
+        let lines_taken = || taken.load(Ordering::SeqCst) / LINE.len();
+        let rx = spawn_reader(stdin, spawn_named).unwrap();
+        // Nobody receives: the reader fills the queue, takes one more line and waits to send it.
+        // What it has taken from stdin only grows, so it is read without touching the queue
+        // (draining the queue would let the reader take more lines while it is counted).
+        let full = INPUT_QUEUE + 1;
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while lines_taken() < full && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(1));
         }
-        let rx = spawn_reader(Cursor::new(lines.into_bytes()), spawn_named).unwrap();
-        std::thread::sleep(Duration::from_millis(200));
-        // Nobody reads: the reader thread waits instead of queuing every line.
-        let queued = rx.try_iter().count();
-        assert!(queued <= INPUT_QUEUE + 1, "{queued} lines were queued");
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(lines_taken(), full, "lines taken from stdin while nobody received");
+        // Once received, every line arrives, then the end of input.
+        let mut received = 0;
+        for input in rx.iter() {
+            match input {
+                Input::Line(l) if l == "report" => received += 1,
+                Input::Closed => break,
+                _ => panic!("unexpected input"),
+            }
+        }
+        assert_eq!(received, LINES);
     }
 
     /// The code of `source` with comments, string literals and char literals blanked out.
