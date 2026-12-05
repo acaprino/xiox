@@ -44,18 +44,21 @@ impl ObserveArgs {
     }
 }
 
+/// A question about one folder, answered `None` when it cannot be told.
+pub type PathQuery<T> = Box<dyn Fn(&Path) -> Option<T> + Send + Sync>;
+
 /// What the loop needs from the outside, so that tests can fake the disk and the clock.
 pub struct Deps {
     /// A light analysis of the project (no weights).
     pub analyze: Box<dyn Fn() -> Result<ProjectScan, String> + Send + Sync>,
     /// The size of one folder, bounded (a lower bound when it hit a cap); `None` when it cannot
     /// be told.
-    pub measure: Box<dyn Fn(&Path) -> Option<Measured> + Send + Sync>,
+    pub measure: PathQuery<Measured>,
     /// The longest one check spends measuring folders.
     pub measure_budget: Duration,
     /// How many linked worktrees git lists for a project root; `None` when git fails. Asked only
     /// when a check lists none while the observer knew some, to tell a failure from a real removal.
-    pub linked_worktrees: Box<dyn Fn(&Path) -> Option<usize> + Send + Sync>,
+    pub linked_worktrees: PathQuery<usize>,
     pub now_ms: Box<dyn Fn() -> i64 + Send + Sync>,
     pub interval: Duration,
     /// How long one MCP `tools/call` waits for the baseline before telling the agent to ask again.
@@ -811,8 +814,10 @@ pub(crate) mod fakes {
 
     /// Serializes the tests that replace the process-wide panic hook, and puts the previous hook
     /// back when dropped.
+    type Hook = Box<dyn Fn(&std::panic::PanicHookInfo<'_>) + Send + Sync + 'static>;
+
     pub(crate) struct PanicHook {
-        previous: Option<Box<dyn Fn(&std::panic::PanicHookInfo<'_>) + Send + Sync + 'static>>,
+        previous: Option<Hook>,
         _serial: std::sync::MutexGuard<'static, ()>,
     }
 
