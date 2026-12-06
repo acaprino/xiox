@@ -33,13 +33,25 @@ use crate::model::Env;
 /// a ogni chiamata: per molte cancellazioni usare [`delete_checked_with`].
 #[cfg(windows)]
 pub fn delete_checked(path: &Path, env: &Env) -> Result<u64, String> {
-    win::delete_checked(path, &Guard::new(env))
+    delete_checked_with(path, &Guard::new(env))
 }
 
 /// Come [`delete_checked`], con un `Guard` costruito una volta per pulizia.
 #[cfg(windows)]
 pub fn delete_checked_with(path: &Path, guard: &Guard) -> Result<u64, String> {
-    win::delete_checked(path, guard)
+    win::delete_checked(path, guard, None)
+}
+
+/// Read the identity and size of an ordinary file for a cleanup preview.
+#[cfg(windows)]
+pub fn preview_regular_file(path: &Path, guard: &Guard) -> Result<(String, u64), String> {
+    win::preview_regular_file(path, guard)
+}
+
+/// Verify the preview identity on the same handle used to delete the file.
+#[cfg(windows)]
+pub fn delete_previewed_file(path: &Path, guard: &Guard, expected: &str) -> Result<u64, String> {
+    win::delete_checked(path, guard, Some(expected))
 }
 
 /// Componenti confrontabili di un percorso assoluto con lettera di unità:
@@ -93,11 +105,11 @@ mod win {
         CreateFileW, DELETE, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_NORMAL,
         FILE_ATTRIBUTE_READONLY, FILE_ATTRIBUTE_REPARSE_POINT, FILE_BASIC_INFO,
         FILE_DISPOSITION_FLAG_DELETE, FILE_DISPOSITION_FLAG_IGNORE_READONLY_ATTRIBUTE,
-        FILE_DISPOSITION_FLAG_POSIX_SEMANTICS, FILE_DISPOSITION_INFO, FILE_DISPOSITION_INFO_EX,
+        FILE_DISPOSITION_FLAG_POSIX_SEMANTICS, FILE_DISPOSITION_INFO, FILE_DISPOSITION_INFO_EX, FILE_ID_INFO,
         FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_NAME_NORMALIZED,
         FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE,
         FILE_WRITE_ATTRIBUTES, FileAttributeTagInfo, FileBasicInfo,
-        FileDispositionInfo, FileDispositionInfoEx, FileStandardInfo,
+        FileDispositionInfo, FileDispositionInfoEx, FileIdInfo, FileStandardInfo,
         GetFileInformationByHandleEx, GetFinalPathNameByHandleW, OPEN_EXISTING,
         SetFileInformationByHandle, VOLUME_NAME_DOS,
     };
@@ -115,7 +127,7 @@ mod win {
         }
     }
 
-    pub(super) fn delete_checked(path: &Path, guard: &Guard) -> Result<u64, String> {
+    fn checked_handle(path: &Path, guard: &Guard, access: u32) -> Result<(Handle, TagInfo), String> {
         let shown = path.display();
         if let Some(why) = prot(path, guard, false) {
             return Err(format!("protected path: {shown} ({why})"));
@@ -124,9 +136,8 @@ mod win {
         if super::comparable(&text).is_none() {
             return Err(format!("path not absolute or not valid: {shown}"));
         }
-        let handle = open(path).map_err(|e| format!("cannot open {shown}: {e}"))?;
+        let handle = open(path, access).map_err(|e| format!("cannot open {shown}: {e}"))?;
         let tag = attribute_tag(&handle).map_err(|e| format!("attributes of {shown}: {e}"))?;
-        let is_link = tag.attributes & FILE_ATTRIBUTE_REPARSE_POINT != 0;
         let is_dir = tag.attributes & FILE_ATTRIBUTE_DIRECTORY != 0;
         let actual = final_path(&handle).map_err(|e| format!("real path of {shown}: {e}"))?;
         if !same_path(&text, &actual.to_string_lossy()) {
@@ -138,7 +149,38 @@ mod win {
         if let Some(why) = prot(&actual, guard, is_dir) {
             return Err(format!("protected path: {shown} ({why})"));
         }
-        let size = if is_dir || is_link {
+        Ok((handle, tag))
+    }
+
+    fn ordinary_file_key(path: &Path, handle: &Handle, tag: &TagInfo) -> Result<(String, u64), String> {
+        if tag.attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
+            return Err(format!("not an ordinary file: {}", path.display()));
+        }
+        let read = || -> std::io::Result<(String, u64)> {
+            let id: FILE_ID_INFO = info(handle, FileIdInfo)?;
+            let basic: FILE_BASIC_INFO = info(handle, FileBasicInfo)?;
+            let bytes = u64::try_from(standard_info(handle)?.end_of_file).unwrap_or_default();
+            let key = format!("{}:{:02x?}:{}:{}:{bytes}", id.VolumeSerialNumber, id.FileId.Identifier, basic.CreationTime, basic.LastWriteTime);
+            Ok((key, bytes))
+        };
+        read().map_err(|e| format!("identity of {}: {e}", path.display()))
+    }
+
+    pub(super) fn preview_regular_file(path: &Path, guard: &Guard) -> Result<(String, u64), String> {
+        let (handle, tag) = checked_handle(path, guard, FILE_READ_ATTRIBUTES)?;
+        ordinary_file_key(path, &handle, &tag)
+    }
+
+    pub(super) fn delete_checked(path: &Path, guard: &Guard, expected: Option<&str>) -> Result<u64, String> {
+        let shown = path.display();
+        let (handle, tag) = checked_handle(path, guard, DELETE | FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES)?;
+        let size = if let Some(expected) = expected {
+            let (key, bytes) = ordinary_file_key(path, &handle, &tag)?;
+            if key != expected {
+                return Err(format!("file changed since Analyze: {shown}"));
+            }
+            bytes
+        } else if tag.attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
             0
         } else {
             standard_info(&handle)
@@ -166,14 +208,14 @@ mod win {
         std::ffi::OsStr::new(&full).encode_wide().chain(Some(0)).collect()
     }
 
-    fn open(path: &Path) -> std::io::Result<Handle> {
+    fn open(path: &Path, access: u32) -> std::io::Result<Handle> {
         let name = wide(path);
         // SAFETY: `name` è una stringa UTF-16 terminata da zero che vive per
         // tutta la chiamata; gli altri argomenti sono costanti o nulli.
         let h = unsafe {
             CreateFileW(
                 name.as_ptr(),
-                DELETE | FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES,
+                access,
                 FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                 std::ptr::null(),
                 OPEN_EXISTING,

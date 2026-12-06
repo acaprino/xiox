@@ -16,6 +16,10 @@ use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::sync::Arc;
 use std::time::Instant;
 
+mod cache_files;
+pub(crate) mod claude_plugins;
+pub(crate) mod python_bytecode;
+
 #[cfg(test)]
 mod intent_tests;
 #[cfg(test)]
@@ -1053,7 +1057,7 @@ pub fn stop_note(notes: &[String]) -> Option<&String> {
 ///
 /// «File eliminati»: i file delle categorie (gli elementi del Cestino sono file nel Cestino,
 /// quindi contano) e i soli file delle opzioni dinamiche (`RuleCleaned::files`, non le voci
-/// di registro). Le voci native no: tolgono canali, righe di database, Appunti…, non file.
+/// di registro), e quelli contati esplicitamente dalle voci native che rimuovono file.
 pub fn clean_report(
     cleaned: &[Option<cleaner::Cleaned>],
     natives: &[(String, String, native::NativeCleaned)],
@@ -1100,9 +1104,11 @@ pub fn clean_report(
             r.skipped.push((PathBuf::from(cleaner::CATEGORIES[i].name), never.to_string()));
         }
     }
+    r.recycled_bytes += natives.iter().map(|(_, _, c)| c.recycled).sum::<u64>();
+    r.dirs += natives.iter().map(|(_, _, c)| c.dirs).sum::<u64>();
     let others = natives
         .iter()
-        .map(|(_, label, c)| (label, c.freed, 0, c.failed, &c.notes))
+        .map(|(_, label, c)| (label, c.freed, c.files, c.failed, &c.notes))
         .chain(rules.iter().map(|(_, label, c)| (label, c.freed, c.files, c.failed, &c.notes)));
     for (label, freed, files, failed, notes) in others {
         r.freed_bytes += freed;

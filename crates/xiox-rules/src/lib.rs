@@ -36,4 +36,4 @@ pub use collect::{
 };
 pub use embedded::embedded;
 #[cfg(windows)]
-pub use safedelete::{delete_checked, delete_checked_with};
+pub use safedelete::{delete_checked, delete_checked_with, delete_previewed_file, preview_regular_file};

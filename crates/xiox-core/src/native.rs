@@ -50,7 +50,10 @@ pub struct NativeFound {
 #[derive(Debug, Default, Clone)]
 pub struct NativeCleaned {
     pub freed: u64,
+    pub recycled: u64,
     pub removed: u64,
+    pub files: u64,
+    pub dirs: u64,
     pub failed: u64,
     pub notes: Vec<String>,
     /// Cosa si è tolto davvero (canali svuotati, collegamenti cancellati), per il resoconto.
@@ -100,6 +103,8 @@ pub fn all() -> Vec<NativeItem> {
     v.extend(crate::hibernate::items());
     v.extend(crate::rustup_clean::items());
     v.extend(crate::claude_versions::items());
+    v.extend(crate::cleanup::claude_plugins::items());
+    v.push(crate::cleanup::python_bytecode::item());
     v.extend(crate::wsl::items());
     v.extend(crate::wipe::items());
     v

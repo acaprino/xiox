@@ -12,7 +12,7 @@ pub struct FolderId {
 
 /// The identity of the folder at `path` itself: a link is opened, never followed. `None` when it
 /// cannot be read, and on systems without file ids.
-pub(crate) fn folder_id(path: &Path) -> Option<FolderId> {
+pub fn folder_id(path: &Path) -> Option<FolderId> {
     sys::folder_id(path)
 }
 
