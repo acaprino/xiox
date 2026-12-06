@@ -107,7 +107,7 @@ fn run(
     let mut ctx = Ctx {
         env,
         guard: Guard::new(env),
-        excludes: prepare_excludes(opt.excludes.iter().chain(excludes), env),
+        excludes: PathExclusions::new(opt.excludes.iter().chain(excludes), env),
         out: Collected::default(),
         seen: HashSet::new(),
         ctl,
@@ -374,7 +374,7 @@ struct Ctx<'a> {
     env: &'a Env,
     /// Cartelle protette calcolate una volta per raccolta.
     guard: Guard,
-    excludes: Vec<Exclude>,
+    excludes: PathExclusions,
     out: Collected,
     /// Chiavi dei file già elencati (azioni che si sovrappongono).
     seen: HashSet<String>,
@@ -386,6 +386,32 @@ struct Ctx<'a> {
 struct Exclude {
     comps: Vec<String>,
     patterns: Option<Vec<String>>,
+}
+
+/// Expanded file and directory exclusions shared by rule collection and
+/// automatic cleanup. A directory can be skipped before visiting its contents.
+pub struct PathExclusions(Vec<Exclude>);
+
+impl PathExclusions {
+    pub fn new<'a>(rules: impl IntoIterator<Item = &'a ExcludeRule>, env: &Env) -> Self {
+        Self(prepare_excludes(rules.into_iter(), env))
+    }
+
+    pub fn file(&self, path: &Path) -> bool {
+        let comps = key_comps(path);
+        self.0.iter().any(|ex| {
+            under(&comps, &ex.comps)
+                && ex.patterns.as_ref().is_none_or(|patterns| {
+                    comps.len() > ex.comps.len()
+                        && comps.last().is_some_and(|name| patterns.iter().any(|p| name_match(p, name)))
+                })
+        })
+    }
+
+    fn directory(&self, path: &Path) -> bool {
+        let comps = key_comps(path);
+        self.0.iter().any(|ex| ex.patterns.is_none() && under(&comps, &ex.comps))
+    }
 }
 
 /// Come scorrere una cartella.
@@ -643,21 +669,11 @@ impl Ctx<'_> {
     }
 
     fn excluded(&self, path: &Path) -> bool {
-        let c = key_comps(path);
-        let name = c.last().cloned().unwrap_or_default();
-        self.excludes.iter().any(|ex| match &ex.patterns {
-            None => under(&c, &ex.comps),
-            Some(p) => {
-                c.len() > ex.comps.len() && under(&c, &ex.comps) && p.iter().any(|p| name_match(p, &name))
-            }
-        })
+        self.excludes.file(path)
     }
 
     fn dir_excluded(&self, dir: &Path) -> bool {
-        let c = key_comps(dir);
-        self.excludes
-            .iter()
-            .any(|ex| ex.patterns.is_none() && under(&c, &ex.comps))
+        self.excludes.directory(dir)
     }
 
     fn reg_item(&mut self, item: RegItem, reg_exists: &dyn Fn(&RegItem) -> bool) {
@@ -706,7 +722,7 @@ fn existing_view(item: RegItem, reg_exists: &dyn Fn(&RegItem) -> bool) -> Option
 /// `path` coincide con `dir` o sta sotto; i componenti di `dir` possono avere
 /// `*` e `?` (un componente per componente).
 fn under(path: &[String], dir: &[String]) -> bool {
-    path.len() >= dir.len() && dir.iter().zip(path).all(|(d, p)| wildcard_match(d, p))
+    path.len() >= dir.len() && dir.iter().zip(path).all(|(d, p)| d == p || (d.contains(['*', '?']) && wildcard_match(d, p)))
 }
 
 /// `HKCU\Software\X|valore`, per i messaggi.

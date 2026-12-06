@@ -20,7 +20,7 @@ function Automatic({ sentinel, onChange }: { sentinel: SentinelView; onChange: (
     <Column gap="sm">
       <SettingRow
         label="Clean automatically"
-        description="Uses your selection in Cleanup. Permanently deletes eligible files in your profile that are at least 24 hours old while Xiox is closed. Items with a warning, community rules and personal data are excluded."
+        description="Uses your selection in Cleanup. Check Automatic cleaning in an item's Details to see whether it is eligible. Permanently deletes eligible files in your profile that were last changed and created at least 24 hours ago, while Xiox is closed."
         control={<Switch aria-label="Clean automatically" checked={inTray && auto.enabled} disabled={!inTray} onCheckedChange={(on) => change({ enabled: on })} />}
       />
       {inTray && auto.enabled ? (

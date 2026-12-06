@@ -54,6 +54,19 @@ pub fn delete_previewed_file(path: &Path, guard: &Guard, expected: &str) -> Resu
     win::delete_checked(path, guard, Some(expected))
 }
 
+/// Deletes an ordinary file only if both its timestamps on the deleting handle
+/// are at or before the cutoff. Recent files and links are skipped.
+#[cfg(windows)]
+pub fn delete_old_file(path: &Path, guard: &Guard, cutoff: std::time::SystemTime) -> Result<Option<u64>, String> {
+    use std::time::{Duration, UNIX_EPOCH};
+
+    // FILE_BASIC_INFO counts 100 ns units since 1601-01-01 UTC.
+    let since_1601 = cutoff.duration_since(UNIX_EPOCH - Duration::from_secs(11_644_473_600))
+        .map_err(|error| error.to_string())?;
+    let ticks = i64::try_from(since_1601.as_nanos() / 100).map_err(|error| error.to_string())?;
+    win::delete_old_file(path, guard, ticks)
+}
+
 /// Componenti confrontabili di un percorso assoluto con lettera di unità:
 /// `/` come `\`, prefisso `\\?\` tolto, minuscolo, senza vuoti e `.`.
 /// `None` se non è di quella forma o contiene `..` o un flusso (`:`).
@@ -120,6 +133,9 @@ mod win {
     /// Handle chiuso all'uscita.
     struct Handle(HANDLE);
 
+    const SHARE_ALL: u32 = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
+    const DELETE_ACCESS: u32 = DELETE | FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES;
+
     impl Drop for Handle {
         fn drop(&mut self) {
             // SAFETY: handle valido aperto da `CreateFileW`, chiuso una volta sola.
@@ -127,7 +143,7 @@ mod win {
         }
     }
 
-    fn checked_handle(path: &Path, guard: &Guard, access: u32) -> Result<(Handle, TagInfo), String> {
+    fn checked_handle(path: &Path, guard: &Guard, access: u32, share: u32) -> Result<(Handle, TagInfo), String> {
         let shown = path.display();
         if let Some(why) = prot(path, guard, false) {
             return Err(format!("protected path: {shown} ({why})"));
@@ -136,7 +152,7 @@ mod win {
         if super::comparable(&text).is_none() {
             return Err(format!("path not absolute or not valid: {shown}"));
         }
-        let handle = open(path, access).map_err(|e| format!("cannot open {shown}: {e}"))?;
+        let handle = open(path, access, share).map_err(|e| format!("cannot open {shown}: {e}"))?;
         let tag = attribute_tag(&handle).map_err(|e| format!("attributes of {shown}: {e}"))?;
         let is_dir = tag.attributes & FILE_ATTRIBUTE_DIRECTORY != 0;
         let actual = final_path(&handle).map_err(|e| format!("real path of {shown}: {e}"))?;
@@ -167,13 +183,13 @@ mod win {
     }
 
     pub(super) fn preview_regular_file(path: &Path, guard: &Guard) -> Result<(String, u64), String> {
-        let (handle, tag) = checked_handle(path, guard, FILE_READ_ATTRIBUTES)?;
+        let (handle, tag) = checked_handle(path, guard, FILE_READ_ATTRIBUTES, SHARE_ALL)?;
         ordinary_file_key(path, &handle, &tag)
     }
 
     pub(super) fn delete_checked(path: &Path, guard: &Guard, expected: Option<&str>) -> Result<u64, String> {
         let shown = path.display();
-        let (handle, tag) = checked_handle(path, guard, DELETE | FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES)?;
+        let (handle, tag) = checked_handle(path, guard, DELETE_ACCESS, SHARE_ALL)?;
         let size = if let Some(expected) = expected {
             let (key, bytes) = ordinary_file_key(path, &handle, &tag)?;
             if key != expected {
@@ -187,14 +203,42 @@ mod win {
                 .map(|i| u64::try_from(i.end_of_file).unwrap_or(0))
                 .unwrap_or(0)
         };
-        dispose(&handle, tag.attributes).map_err(|code| {
+        finish_delete(path, &handle, &tag)?;
+        Ok(size)
+    }
+
+    pub(super) fn delete_old_file(path: &Path, guard: &Guard, cutoff: i64) -> Result<Option<u64>, String> {
+        // Deny shared data writes and delete access while reading the
+        // timestamps and scheduling disposal.
+        let (handle, tag) = checked_handle(path, guard, DELETE_ACCESS, FILE_SHARE_READ)?;
+        if tag.attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
+            return Ok(None);
+        }
+        let size = standard_info(&handle)
+            .map(|info| u64::try_from(info.end_of_file).unwrap_or_default())
+            .map_err(|error| format!("size of {}: {error}", path.display()))?;
+        let basic: FILE_BASIC_INFO = info(&handle, FileBasicInfo)
+            .map_err(|error| format!("timestamps of {}: {error}", path.display()))?;
+        // NTFS can carry the creation date over to a replacement of the same
+        // name. A recent ChangeTime also disqualifies it.
+        if [basic.CreationTime, basic.LastWriteTime].into_iter().any(|time| time <= 0 || time > cutoff)
+            || basic.ChangeTime > cutoff
+        {
+            return Ok(None);
+        }
+        finish_delete(path, &handle, &tag)?;
+        Ok(Some(size))
+    }
+
+    fn finish_delete(path: &Path, handle: &Handle, tag: &TagInfo) -> Result<(), String> {
+        let shown = path.display();
+        dispose(handle, tag.attributes).map_err(|code| {
             if code == ERROR_DIR_NOT_EMPTY {
                 format!("folder not empty: {shown}")
             } else {
                 format!("cannot delete {shown}: {}", std::io::Error::from_raw_os_error(code as i32))
             }
-        })?;
-        Ok(size)
+        })
     }
 
     /// `\\?\` davanti per i percorsi lunghi (il percorso è già assoluto con unità).
@@ -208,7 +252,7 @@ mod win {
         std::ffi::OsStr::new(&full).encode_wide().chain(Some(0)).collect()
     }
 
-    fn open(path: &Path, access: u32) -> std::io::Result<Handle> {
+    fn open(path: &Path, access: u32, share: u32) -> std::io::Result<Handle> {
         let name = wide(path);
         // SAFETY: `name` è una stringa UTF-16 terminata da zero che vive per
         // tutta la chiamata; gli altri argomenti sono costanti o nulli.
@@ -216,7 +260,7 @@ mod win {
             CreateFileW(
                 name.as_ptr(),
                 access,
-                FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                share,
                 std::ptr::null(),
                 OPEN_EXISTING,
                 FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS,
@@ -391,6 +435,30 @@ mod tests {
         assert!(!f.exists());
         // Ciò che non c'è più è un errore, non un panico.
         assert!(delete_checked(&f, &env()).is_err());
+    }
+
+    #[test]
+    fn old_file_cleanup_rechecks_the_current_file_and_rejects_directories() {
+        use std::time::{Duration, SystemTime};
+
+        let temp = tempfile::tempdir().unwrap();
+        let root = xiox_model::normalize_path(&temp.path().canonicalize().unwrap());
+        let guard = Guard::new(&env());
+        let path = root.join("cache.tmp");
+        let previous = root.join("old-cache.tmp");
+        fs::write(&path, "old").unwrap();
+        let cutoff = SystemTime::now() + Duration::from_secs(60);
+        fs::rename(&path, &previous).unwrap();
+        let replacement = fs::File::create(&path).unwrap();
+        replacement.set_modified(cutoff + Duration::from_secs(60)).unwrap();
+        drop(replacement);
+        let dir = root.join("directory");
+        fs::create_dir(&dir).unwrap();
+
+        assert_eq!(delete_old_file(&path, &guard, cutoff), Ok(None));
+        assert_eq!(delete_old_file(&dir, &guard, cutoff), Ok(None));
+        assert_eq!(delete_old_file(&previous, &guard, cutoff), Ok(Some(3)));
+        assert!(path.is_file() && dir.is_dir() && !previous.exists());
     }
 
     #[test]
