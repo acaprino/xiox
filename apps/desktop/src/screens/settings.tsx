@@ -6,41 +6,27 @@ import { useGlass, useWindow } from '@acaprino/imago';
 import { useCommandPalette } from '@acaprino/sigrid/assemblies';
 import { SettingRow } from '@acaprino/sigrid/components';
 import { Panel } from '@acaprino/sigrid/layout';
-import { Button, Checkbox, Column, Icon, RadioGroup, RadioGroupItem, Section, Switch, Text, TextList } from '@acaprino/sigrid/primitives';
+import { Button, Column, Icon, RadioGroup, RadioGroupItem, Section, Switch, Text, TextList } from '@acaprino/sigrid/primitives';
 import { DescriptionList } from '@acaprino/sigrid/components';
 import { formatWhen } from '../format.ts';
 import type { AboutView, AutoClean, SentinelSettings, SentinelView } from '../types.ts';
 
 const EVERY = [{ days: 1, label: 'Every day' }, { days: 7, label: 'Every week' }, { days: 30, label: 'Every month' }];
 
-/** What the tray program cleans by itself: off, and nothing chosen, until the person says otherwise. */
 function Automatic({ sentinel, onChange }: { sentinel: SentinelView; onChange: (chosen: AutoClean) => void }) {
   const { auto, inTray } = sentinel;
-  const chosen = auto.entries.filter((e) => e.chosen).map((e) => e.key);
-  const change = (changed: Partial<AutoClean>) => onChange({ enabled: auto.enabled, everyDays: auto.everyDays, entries: chosen, ...changed });
-  const groups = [...new Set(auto.entries.map((e) => e.group))];
+  const change = (changed: Partial<AutoClean>) => onChange({ ...auto, ...changed });
   return (
     <Column gap="sm">
       <SettingRow
         label="Clean automatically"
-        description="Deletes, permanently, only files of your profile not changed for a day in what you tick below. Never the Recycle Bin, cookies, passwords, entries with a warning or community rules. Not while Xiox is open."
+        description="Uses your selection in Cleanup. Permanently deletes eligible files in your profile that are at least 24 hours old while Xiox is closed. Items with a warning, community rules and personal data are excluded."
         control={<Switch aria-label="Clean automatically" checked={inTray && auto.enabled} disabled={!inTray} onCheckedChange={(on) => change({ enabled: on })} />}
       />
       {inTray && auto.enabled ? (
-        <Column gap="sm">
-          <RadioGroup aria-label="How often" value={String(auto.everyDays)} onValueChange={(days) => change({ everyDays: Number(days) })}>
-            {EVERY.map((e) => <RadioGroupItem key={e.days} value={String(e.days)}>{e.label}</RadioGroupItem>)}
-          </RadioGroup>
-          <Text variant="muted">{chosen.length === 0 ? 'Nothing is ticked: nothing will be cleaned.' : `${chosen.length} ticked.`}</Text>
-          {groups.map((group) => (
-            <Column gap="sm" key={group}>
-              <Text variant="strong">{group}</Text>
-              {auto.entries.filter((e) => e.group === group).map((e) => (
-                <Checkbox key={e.key} label={e.label} checked={e.chosen} onCheckedChange={() => change({ entries: e.chosen ? chosen.filter((k) => k !== e.key) : [...chosen, e.key] })} />
-              ))}
-            </Column>
-          ))}
-        </Column>
+        <RadioGroup aria-label="How often" value={String(auto.everyDays)} onValueChange={(days) => change({ everyDays: Number(days) })}>
+          {EVERY.map((e) => <RadioGroupItem key={e.days} value={String(e.days)}>{e.label}</RadioGroupItem>)}
+        </RadioGroup>
       ) : null}
     </Column>
   );

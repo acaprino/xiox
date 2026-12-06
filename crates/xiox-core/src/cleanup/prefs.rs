@@ -6,6 +6,7 @@
 use crate::{cleaner, native, rules};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
+use xiox_app::prefs::{CLEANUP, Store};
 
 /// What the section holds. A missing or unreadable section, and any field it lacks, are the defaults.
 #[derive(Serialize, Deserialize, Debug, PartialEq)]
@@ -28,6 +29,22 @@ impl Default for Prefs {
 }
 
 impl Prefs {
+    pub(crate) fn load(store: &Store) -> Result<Self, String> {
+        let Some(saved) = store.try_read::<serde_json::Value>(CLEANUP)? else { return Ok(Self::default()) };
+        if !saved.is_object() {
+            return Err("The Cleanup preferences must be a JSON object".into());
+        }
+        serde_json::from_value(saved).map_err(|error| error.to_string())
+    }
+
+    pub(crate) fn category_selected(&self, category: &cleaner::Category) -> bool {
+        self.categories.get(category.name).copied().unwrap_or(category.default_on)
+    }
+
+    pub(crate) fn rule_selected(&self, cleaner: &xiox_rules::Cleaner, option: &xiox_rules::Opt) -> bool {
+        self.items.get(&rules::key(cleaner, option)).copied().unwrap_or(false)
+    }
+
     /// The choices on screen as differences from the defaults (`sel` follows `CATEGORIES`).
     pub fn capture(
         sel: &[bool],
@@ -52,9 +69,7 @@ impl Prefs {
     /// unknown item key is harmless in `chosen`, as only the rows the list shows are read from it.
     pub fn apply(&self, sel: &mut [bool], chosen: &mut HashSet<String>, only_old: &mut bool, hide_empty: &mut bool) {
         for (c, on) in cleaner::CATEGORIES.iter().zip(sel.iter_mut()) {
-            if let Some(&v) = self.categories.get(c.name) {
-                *on = v;
-            }
+            *on = self.category_selected(c);
         }
         for (key, &v) in &self.items {
             if v {

@@ -219,8 +219,7 @@ export class MockModel {
   }
 
   setAutoClean(chosen: AutoClean): SentinelView {
-    const entries = this.tray.auto.entries.map((e) => ({ ...e, chosen: chosen.entries.includes(e.key) }));
-    this.tray = { ...this.tray, auto: { enabled: chosen.enabled, everyDays: chosen.everyDays, entries } };
+    this.tray = { ...this.tray, auto: { enabled: chosen.enabled, everyDays: chosen.everyDays } };
     return this.sentinel();
   }
 

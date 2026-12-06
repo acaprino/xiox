@@ -16,7 +16,7 @@ use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::sync::Arc;
 use std::time::Instant;
 
-mod cache_files;
+pub(crate) mod cache_files;
 pub(crate) mod claude_plugins;
 pub(crate) mod python_bytecode;
 
@@ -245,7 +245,7 @@ impl CleanupState {
     /// The same state with the choices kept in `store`: those saved there come back now, and every
     /// change of a choice is written there.
     pub fn persisted(mut self, store: xiox_app::prefs::Store) -> Self {
-        let saved: prefs::Prefs = store.read(xiox_app::prefs::CLEANUP).unwrap_or_default();
+        let saved = prefs::Prefs::load(&store).unwrap_or_default();
         saved.apply(&mut self.clean_sel, &mut self.rule_sel, &mut self.only_old, &mut self.hide_empty);
         self.store = Some(store);
         self

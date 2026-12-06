@@ -379,13 +379,15 @@ try {
     await settle(page);
     expect((await calls(page)).some(([c, , a]) => c === 'sentinel_set' && a.settings.watch === true && a.settings.startWithWindows === true), 'Watch for growth sent no sentinel_set with the other switches');
     expect(await page.getByText(/Disk D: only/).count() >= 1, 'Settings does not list the recent alerts');
-    // Automatic cleaning: switched on, then an entry ticked; nothing is ticked by itself.
+    // Settings changes the schedule. The entries are selected in Cleanup.
     await tick(page.getByRole('switch', { name: 'Clean automatically' }));
     await settle(page);
     await clear(page);
-    await tick(page.getByRole('checkbox', { name: 'User temporary files' }));
+    expect(await page.getByText(/Uses your selection in Cleanup/).count() === 1, 'Settings does not point to the Cleanup selection');
+    expect(await page.getByRole('checkbox', { name: 'User temporary files' }).count() === 0, 'Settings still has a separate entry checklist');
+    await page.getByRole('radio', { name: 'Every day' }).press('Space');
     await settle(page);
-    expect((await calls(page)).some(([c, , a]) => c === 'autoclean_set' && a.chosen.enabled === true && a.chosen.entries.join() === 'cat:User temporary files'), 'ticking an entry sent no autoclean_set with it alone');
+    expect((await calls(page)).some(([c, , a]) => c === 'autoclean_set' && a.chosen.enabled === true && a.chosen.everyDays === 1 && !('entries' in a.chosen)), 'changing frequency did not send just the schedule');
     await tick(page.getByRole('switch', { name: 'Keep Xiox in the tray' }));
     await settle(page);
     expect(await startWithWindows.isDisabled() && await watch.isDisabled(), 'a switch stays enabled without the tray');
