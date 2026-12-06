@@ -43,5 +43,28 @@
     "xiox-sentinel",
     "xiox-sessions"
   ],
-  "prepare": []
+  "prepare": [
+    "npm ci",
+    "npx playwright install chromium",
+    "npm run smoke",
+    "npx vite build --config apps/desktop/vite.config.ts",
+    "set TEMP=%RUNNER_TEMP%&& set TMP=%RUNNER_TEMP%&& cargo test --locked -p xiox-ui -p xiox-core -p xiox-app -p xiox-git -p xiox-project -p xiox-cli -p xiox-sentinel -p xiox-observer -p xiox-rules -p xiox-scanner -p xiox-cleaner -p xiox-disktree -p xiox-engine -p xiox-model -p xiox-mukade -p xiox-sessions"
+  ],
+  "npm": ".",
+  "jobs": 4,
+  "build": [
+    "cd apps\\desktop && ..\\..\\node_modules\\.bin\\tauri.cmd build --no-bundle --features custom-protocol -- --locked",
+    "cargo build --release --locked -p xiox-cli -p xiox-sentinel"
+  ],
+  "release": [
+    "target/release/xiox-ui.exe",
+    "target/release/xiox.exe",
+    "target/release/xiox-sentinel.exe",
+    "vendor/mukade/mukade.exe",
+    "vendor/mukade/LICENSE -> LICENSE-mukade.txt"
+  ],
+  "exe": "xiox-ui.exe",
+  "cache": [
+    "~/AppData/Local/ms-playwright"
+  ]
 }

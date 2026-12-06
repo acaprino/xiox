@@ -355,7 +355,8 @@ impl CleanupState {
             };
             detail.push(("size".into(), size_val));
         }
-        detail.extend([("level".to_string(), level_text(level).to_string()), ("mode".into(), MODE.into()), ("why".into(), item.description.into())]);
+        let mode = if claude_plugins::recycles(item.id) { "to the Recycle Bin" } else { MODE };
+        detail.extend([("level".to_string(), level_text(level).to_string()), ("mode".into(), mode.into()), ("why".into(), item.description.into())]);
         if let Some(note) = &admin_note {
             detail.push(("note".into(), note.clone()));
         }
@@ -604,12 +605,25 @@ impl CleanupState {
         let ready = self.confirm_cautions.is_empty() || self.confirm_ack;
         let button = |id: &str, label: &str, enabled, primary| ButtonView { id: id.into(), label: label.into(), enabled, primary };
         let (bytes, files) = self.found_totals();
+        let natives = rules::active_natives(&self.natives, &self.rule_sel, &self.processes);
+        let recycling = natives.iter().filter(|item| claude_plugins::recycles(item.id)).count();
+        let permanent = recycling < self.clean_count();
+        let text = match (recycling > 0, permanent) {
+            (true, true) => "Claude Code plugin copies go to the Recycle Bin. Other selected files are deleted permanently. Files in use are left where they are.",
+            (true, false) => "Selected Claude Code plugin copies go to the Recycle Bin. Empty it later to reclaim the space.",
+            (false, _) => "The selected files will be deleted permanently. Files in use are left where they are.",
+        };
+        let size = if recycling > 0 {
+            format!("{} selected ({})", sys::fmt_size(bytes), sys::plural(files as usize, "file", "files"))
+        } else {
+            to_delete_text(bytes, files)
+        };
         Some(DialogView {
             id: "confirm".into(),
             title: "Start cleaning?".into(),
-            text: vec!["The selected files will be deleted permanently. Files in use are left where they are.".into()],
-            summary: vec![clean_label(self.clean_count()), to_delete_text(bytes, files)],
-            permanent: true,
+            text: vec![text.into()],
+            summary: vec![clean_label(self.clean_count()), size],
+            permanent,
             rows: self.confirm_rows.clone(),
             warnings_title: (!self.confirm_warnings.is_empty()).then(|| "Notes for the chosen items".to_string()),
             warnings: self.confirm_warnings.clone(),

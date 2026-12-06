@@ -44,18 +44,21 @@ impl ObserveArgs {
     }
 }
 
+/// A question about one folder, answered `None` when it cannot be told.
+pub type PathQuery<T> = Box<dyn Fn(&Path) -> Option<T> + Send + Sync>;
+
 /// What the loop needs from the outside, so that tests can fake the disk and the clock.
 pub struct Deps {
     /// A light analysis of the project (no weights).
     pub analyze: Box<dyn Fn() -> Result<ProjectScan, String> + Send + Sync>,
     /// The size of one folder, bounded (a lower bound when it hit a cap); `None` when it cannot
     /// be told.
-    pub measure: Box<dyn Fn(&Path) -> Option<Measured> + Send + Sync>,
+    pub measure: PathQuery<Measured>,
     /// The longest one check spends measuring folders.
     pub measure_budget: Duration,
     /// How many linked worktrees git lists for a project root; `None` when git fails. Asked only
     /// when a check lists none while the observer knew some, to tell a failure from a real removal.
-    pub linked_worktrees: Box<dyn Fn(&Path) -> Option<usize> + Send + Sync>,
+    pub linked_worktrees: PathQuery<usize>,
     pub now_ms: Box<dyn Fn() -> i64 + Send + Sync>,
     pub interval: Duration,
     /// How long one MCP `tools/call` waits for the baseline before telling the agent to ask again.
@@ -811,8 +814,10 @@ pub(crate) mod fakes {
 
     /// Serializes the tests that replace the process-wide panic hook, and puts the previous hook
     /// back when dropped.
+    type Hook = Box<dyn Fn(&std::panic::PanicHookInfo<'_>) + Send + Sync + 'static>;
+
     pub(crate) struct PanicHook {
-        previous: Option<Box<dyn Fn(&std::panic::PanicHookInfo<'_>) + Send + Sync + 'static>>,
+        previous: Option<Hook>,
         _serial: std::sync::MutexGuard<'static, ()>,
     }
 
@@ -1549,11 +1554,11 @@ stop
     fn a_folder_over_the_caps_counts_as_a_lower_bound_and_is_not_walked_again_at_every_check() {
         let clock = Arc::new(AtomicI64::new(1_700_000_000_000));
         let big_walks = Arc::new(AtomicUsize::new(0));
+        let big = worktree("big");
+        // The fixture's path is Windows-style: compare it whole, since `ends_with` splits it only on Windows.
+        let big_path = big.path.clone().unwrap();
         let mut d = deps(
-            vec![
-                Ok(scan(vec![build()])),
-                Ok(scan(vec![build(), worktree("big")])),
-            ],
+            vec![Ok(scan(vec![build()])), Ok(scan(vec![build(), big]))],
             |_| {},
         );
         d.now_ms = Box::new({
@@ -1563,7 +1568,7 @@ stop
         d.measure = Box::new({
             let big_walks = Arc::clone(&big_walks);
             move |p| {
-                if p.ends_with("big") {
+                if p == big_path {
                     big_walks.fetch_add(1, Ordering::SeqCst);
                     Some(Measured {
                         bytes: 3 * GB,
@@ -1791,17 +1796,61 @@ stop
         );
     }
 
+    /// A stdin that counts the bytes the reader has taken from it.
+    struct Counted {
+        inner: Cursor<Vec<u8>>,
+        taken: Arc<AtomicUsize>,
+    }
+
+    impl Read for Counted {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            let n = self.inner.read(buf)?;
+            self.taken.fetch_add(n, Ordering::SeqCst);
+            Ok(n)
+        }
+    }
+
+    impl BufRead for Counted {
+        fn fill_buf(&mut self) -> std::io::Result<&[u8]> {
+            self.inner.fill_buf()
+        }
+        fn consume(&mut self, n: usize) {
+            self.inner.consume(n);
+            self.taken.fetch_add(n, Ordering::SeqCst);
+        }
+    }
+
     #[test]
     fn the_stdin_queue_is_bounded() {
-        let mut lines = String::new();
-        for _ in 0..1000 {
-            lines.push_str("report\n");
+        const LINE: &str = "report\n";
+        const LINES: usize = 1000;
+        let taken = Arc::new(AtomicUsize::new(0));
+        let stdin = Counted {
+            inner: Cursor::new(LINE.repeat(LINES).into_bytes()),
+            taken: Arc::clone(&taken),
+        };
+        let lines_taken = || taken.load(Ordering::SeqCst) / LINE.len();
+        let rx = spawn_reader(stdin, spawn_named).unwrap();
+        // Nobody receives: the reader fills the queue, takes one more line and waits to send it.
+        // What it has taken from stdin only grows, so it is read without touching the queue
+        // (draining the queue would let the reader take more lines while it is counted).
+        let full = INPUT_QUEUE + 1;
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while lines_taken() < full && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(1));
         }
-        let rx = spawn_reader(Cursor::new(lines.into_bytes()), spawn_named).unwrap();
-        std::thread::sleep(Duration::from_millis(200));
-        // Nobody reads: the reader thread waits instead of queuing every line.
-        let queued = rx.try_iter().count();
-        assert!(queued <= INPUT_QUEUE + 1, "{queued} lines were queued");
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(lines_taken(), full, "lines taken from stdin while nobody received");
+        // Once received, every line arrives, then the end of input.
+        let mut received = 0;
+        for input in rx.iter() {
+            match input {
+                Input::Line(l) if l == "report" => received += 1,
+                Input::Closed => break,
+                _ => panic!("unexpected input"),
+            }
+        }
+        assert_eq!(received, LINES);
     }
 
     /// The code of `source` with comments, string literals and char literals blanked out.

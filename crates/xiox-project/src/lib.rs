@@ -57,7 +57,7 @@ pub use resolve::{linked_worktree_count, resolve_project};
 
 use xiox_model::{Agent, ArtifactKind};
 
-pub use identity::FolderId;
+pub use identity::{FolderId, folder_id};
 pub use level::{DANGER_TEXT, Level};
 use serde::Serialize;
 use std::fmt;

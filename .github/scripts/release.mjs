@@ -9,11 +9,23 @@
 //   locks      Cargo.lock or uv.lock files whose entries for `crates` (the project's own packages: no source, or an
 //              editable or virtual one) carry the version
 //   crates     the project's own package names
-//   prepare    commands run before the build on a fresh checkout (dependencies the build does not install)
-//   build      the build (default: build-release.bat --no-install --ci), which fills release/
+//   npm, jobs, build, release, exe, prepare, checks
+//              the release build, which fills release/: build.mjs, beside this file, says what each one is
 //   runner     the GitHub runner of the build (default: windows-latest), given by the plan to release.yml
 //   assets     zip (default: release/installer/'s installers and one zip with all of release/ in a folder named
 //              after the app; no program loose beside them) or files (release/'s files)
+//   secrets    names of the repository's secrets the build gets as variables of the same name
+//   cache      folders the build fills and reuses beyond Rust and npm (a model it downloads, data it computes): kept
+//              between runs, the newest copy restored before the build
+//   sources    commands that bring code from outside the repository (another repository beside this one), run by
+//              release-desktop.yml before the caches, so that cargo can name a workspace that is not in the repository
+//   cargo      the Cargo workspaces the build compiles, as "<workspace> -> <target folder>", the target folder
+//              relative to the workspace (default "." where the repository has a Cargo.toml, else none): their compiled
+//              dependencies are kept between runs
+//   imageBuild the commands that build the app's server images on Ubuntu and try them (release-image.yml), with
+//              VERSION and IMAGE_NOTES (a file whose Markdown goes into the release's notes) in the environment
+//   images     where they go: "<image built> -> ghcr.io/<owner>/<name>:{tag}<suffix>" ({tag}: the version and latest
+//              after a release of main, dev-<commit> after a pre-release of develop)
 // Usage:
 //   node .github/scripts/release.mjs current                   the current version
 //   node .github/scripts/release.mjs next <patch|minor|major>  the version after it
@@ -21,11 +33,14 @@
 //                                                              file is checked before the first one is written
 //   node .github/scripts/release.mjs config <key>              a value of release.json (arrays: one item per line)
 //   node .github/scripts/release.mjs paths                     every file `bump` writes
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 
-const DEFAULTS = { build: 'build-release.bat --no-install --ci', runner: 'windows-latest', assets: 'zip', prepare: [], locks: [], crates: [] };
+const DEFAULTS = { build: [], release: [], exe: '', npm: '', jobs: '', checks: [], runner: 'windows-latest', assets: 'zip', prepare: [], locks: [], crates: [], cache: [], secrets: [], sources: [], cargo: existsSync('Cargo.toml') ? ['.'] : [], imageBuild: [], images: [] };
 const config = { ...DEFAULTS, ...JSON.parse(readFileSync('.github/release.json', 'utf8')) };
 const fail = (message) => { console.error(`release: ${message}`); process.exit(1); };
+const KNOWN = ['app', 'tagPrefix', 'files', ...Object.keys(DEFAULTS)];
+const unknown = Object.keys(config).filter((key) => !KNOWN.includes(key));
+if (unknown.length) fail(`.github/release.json has keys release.mjs does not know: ${unknown.join(', ')}`);
 
 const eol = (text) => (text.includes('\r\n') ? '\r\n' : '\n');
 const load = (path) => { const raw = readFileSync(path, 'utf8'); return { raw, text: raw.replace(/\r\n/g, '\n'), nl: eol(raw) }; };

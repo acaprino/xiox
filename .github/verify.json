@@ -1,0 +1,26 @@
+{
+  "jobs": {
+    "checks": {
+      "runner": "ubuntu-latest",
+      "cargo-workspace": ".",
+      "prepare": ["npm ci"],
+      "checks": [
+        "npx imago-check",
+        "npx --no sigrid-check apps/desktop/src",
+        "npx tsc --noEmit",
+        "npm test",
+        "cargo metadata --format-version 1 >/dev/null && git diff --exit-code Cargo.lock",
+        "cargo test --locked -p xiox-disktree -p xiox-sessions"
+      ],
+      "artifact": { "name": "cargo-lock", "path": "Cargo.lock" }
+    },
+    "windows": {
+      "cargo-workspace": ".",
+      "prepare": ["node -e \"require('fs').mkdirSync('apps/desktop/dist', { recursive: true })\""],
+      "checks": [
+        "cargo clippy --locked -p xiox-ui --all-targets -- -D warnings",
+        "cargo check --locked --workspace --all-targets"
+      ]
+    }
+  }
+}

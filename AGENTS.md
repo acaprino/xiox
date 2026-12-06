@@ -106,9 +106,9 @@
   niente push, squash o rebase (il ruleset su `main`).
 - Un push in `develop` non costruisce nessun programma. Avviato a mano su `develop` (`gh workflow run release.yml
   --ref develop`, o «Run workflow» su GitHub), `.github/workflows/release.yml` (con accanto `release-plan.yml`,
-  `release-desktop.yml` e `release-publish.yml`) lo costruisce con la build di release (`build-release.bat` su
-  Windows: l'installer di `release\installer\` e uno zip portabile con tutto `release\` in una cartella, nessun
-  programma sciolto), con la versione che i file contengono e un profilo veloce (`lto = false`,
+  `release-desktop.yml` e `release-publish.yml`) lo costruisce con la build di release della suite
+  (`.github/scripts/build.mjs`, da ciò che dice `.github/release.json`, su Windows: l'installer di
+  `release\installer\` e uno zip portabile con tutto `release\` in una cartella, nessun programma sciolto), con la versione che i file contengono e un profilo veloce (`lto = false`,
   `codegen-units = 16`: si compilano e si collegano solo i crate di Xiox), e lo pubblica come pre-release
   `dev-<commit>`; restano le dieci più recenti. È un programma da provare, non quello ottimizzato.
 - Prima della pull request, su `develop`: `node .github/scripts/release.mjs bump <patch|minor|major>` scrive la
@@ -124,6 +124,20 @@
   i pin all'ultima release (gli indirizzi dei tarball e le loro voci nei lockfile, il tag di `imago-shell` e il suo commit),
   li porta in `develop` con un commit e avvia i controlli
   che `.github/suite.json` nomina. Un lockfile non si aggiorna mai con un'installazione sul computer del proprietario.
+
+## Controlli minimi su develop (regola del proprietario, 2026-12-04)
+
+«In develop i test devono essere minimi, sia in termini di tempo che di risorse che di soldi, di costo.»
+
+- Verify (`.github/verify.json`) ha due job. `checks`, su `ubuntu-latest`: `imago-check`, `sigrid-check`, `tsc --noEmit`,
+  `npm test`, il controllo di `Cargo.lock` e `cargo test` dei crate i cui test passano su Linux (`xiox-disktree`,
+  `xiox-sessions`). `windows`, su `windows-latest` (costa il doppio, e resta solo perché `xiox-rules`, `xiox-core`,
+  `xiox-sentinel` e `xiox-ui` non compilano fuori da Windows): `cargo clippy -p xiox-ui` e `cargo check` di tutto il
+  workspace, senza test e senza build (la pagina è una cartella `dist` vuota).
+- I controlli pesanti sono nella release, prima della build e sullo stesso runner (`prepare` di `.github/release.json`):
+  lo smoke test di Playwright (`npm run smoke`) e `cargo test` di tutti i crate. La build della release costruisce già
+  l'app e l'installer: in Verify non si costruiscono più `xiox-ui.exe`, la versione amministratore né l'installer.
+- Un controllo nuovo entra in Verify solo se è veloce, economico e gira su Linux; altrimenti va nella release.
 
 ## Where the no-build rules apply (the owner, 2026-11-25)
 
