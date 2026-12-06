@@ -269,11 +269,7 @@ impl FakeModel {
     }
 
     pub fn set_autoclean(&mut self, chosen: AutoClean) -> SentinelView {
-        self.sentinel.auto.enabled = chosen.enabled;
-        self.sentinel.auto.every_days = chosen.every_days;
-        for entry in &mut self.sentinel.auto.entries {
-            entry.chosen = chosen.entries.contains(&entry.key);
-        }
+        self.sentinel.auto = chosen;
         self.sentinel.clone()
     }
 

@@ -196,13 +196,27 @@ impl Env {
             clean(values.pop()?.to_string_lossy().into_owned())
         };
         for key in TOOL_VARS {
-            let Some(v) = (src.var)(key).and_then(clean) else {
+            let claude_override = matches!(*key, "claude_code_plugin_cache_dir" | "claude_config_dir");
+            let Some(raw) = (src.var)(key) else { continue };
+            let Some(v) = clean(raw) else {
+                if claude_override {
+                    map.insert((*key).to_string(), String::new());
+                }
                 continue;
             };
             let scoped = inside_profile(&v)
                 || machine(key).is_some_and(|m| path_comps(&m) == path_comps(&v));
-            if scoped && allowed(&v) {
+            let safe = if *key == "claude_config_dir" {
+                guard.protected(&Path::new(&v).join("plugins")).is_none()
+            } else {
+                allowed(&v)
+            };
+            if scoped && safe {
                 map.insert((*key).to_string(), v);
+            } else if claude_override {
+                // A supplied but unsafe override must not select the default
+                // profiles for Claude's native cleanup.
+                map.insert((*key).to_string(), String::new());
             }
         }
         Env(map)
@@ -225,6 +239,8 @@ pub const TOOL_VARS: &[&str] = &[
     "bun_install_cache_dir",
     "cargo_home",
     "ccache_dir",
+    "claude_code_plugin_cache_dir",
+    "claude_config_dir",
     "composer_cache_dir",
     "conan_home",
     "conda_pkgs_dirs",

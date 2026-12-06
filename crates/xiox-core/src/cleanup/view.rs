@@ -10,6 +10,9 @@ use std::path::Path;
 
 const MODE: &str = "permanently";
 const MODE_BIN: &str = "empties the Recycle Bin";
+const AUTO: &str = "automatic cleaning";
+const AUTO_ELIGIBLE: &str = "Eligible when selected";
+const AUTO_MANUAL: &str = "Manual only";
 const NEEDS_ADMIN: &str = "Needs administrator: some folders are skipped";
 /// What a category's box says when the category holds Caution rows: those are not ticked by it.
 const CAUTION_BOX: &str = "Caution items are not ticked by this box: tick them one by one.";
@@ -319,6 +322,8 @@ impl CleanupState {
             detail.push(("size".into(), sys::fmt_size(f.bytes)));
         }
         detail.extend([("level".to_string(), level_text(level).to_string()), ("mode".into(), mode.into()), ("why".into(), c.help.into())]);
+        let auto = if crate::autoclean::category_eligible(c) { AUTO_ELIGIBLE } else { AUTO_MANUAL };
+        detail.push((AUTO.into(), auto.into()));
         if let Some(f) = found.filter(|f| f.skipped_dirs > 0 && !admin) {
             let n = f.skipped_dirs as usize;
             detail.push(("skipped".into(), format!("{} skipped: they need administrator rights", sys::plural(n, "folder", "folders"))));
@@ -355,7 +360,10 @@ impl CleanupState {
             };
             detail.push(("size".into(), size_val));
         }
-        detail.extend([("level".to_string(), level_text(level).to_string()), ("mode".into(), MODE.into()), ("why".into(), item.description.into())]);
+        let mode = if claude_plugins::recycles(item.id) { "to the Recycle Bin" } else { MODE };
+        detail.extend([("level".to_string(), level_text(level).to_string()), ("mode".into(), mode.into()), ("why".into(), item.description.into())]);
+        let auto = if item.needs_preview { "Manual only (requires an analysis preview)" } else { AUTO_MANUAL };
+        detail.push((AUTO.into(), auto.into()));
         if let Some(note) = &admin_note {
             detail.push(("note".into(), note.clone()));
         }
@@ -399,6 +407,8 @@ impl CleanupState {
             detail.push(("size".into(), sys::fmt_size(f.bytes)));
         }
         detail.extend([("level".to_string(), level_text(level).to_string()), ("mode".into(), MODE.into())]);
+        let auto = if crate::autoclean::option_eligible(c, o) { AUTO_ELIGIBLE } else { AUTO_MANUAL };
+        detail.push((AUTO.into(), auto.into()));
         detail.extend(description.clone().map(|d| ("why".to_string(), d)));
         detail.extend(o.warning.clone().map(|w| ("warning".to_string(), w)));
         let left = found.filter(|f| f.skipped > 0);
@@ -604,12 +614,25 @@ impl CleanupState {
         let ready = self.confirm_cautions.is_empty() || self.confirm_ack;
         let button = |id: &str, label: &str, enabled, primary| ButtonView { id: id.into(), label: label.into(), enabled, primary };
         let (bytes, files) = self.found_totals();
+        let natives = rules::active_natives(&self.natives, &self.rule_sel, &self.processes);
+        let recycling = natives.iter().filter(|item| claude_plugins::recycles(item.id)).count();
+        let permanent = recycling < self.clean_count();
+        let text = match (recycling > 0, permanent) {
+            (true, true) => "Claude Code plugin copies go to the Recycle Bin. Other selected files are deleted permanently. Files in use are left where they are.",
+            (true, false) => "Selected Claude Code plugin copies go to the Recycle Bin. Empty it later to reclaim the space.",
+            (false, _) => "The selected files will be deleted permanently. Files in use are left where they are.",
+        };
+        let size = if recycling > 0 {
+            format!("{} selected ({})", sys::fmt_size(bytes), sys::plural(files as usize, "file", "files"))
+        } else {
+            to_delete_text(bytes, files)
+        };
         Some(DialogView {
             id: "confirm".into(),
             title: "Start cleaning?".into(),
-            text: vec!["The selected files will be deleted permanently. Files in use are left where they are.".into()],
-            summary: vec![clean_label(self.clean_count()), to_delete_text(bytes, files)],
-            permanent: true,
+            text: vec![text.into()],
+            summary: vec![clean_label(self.clean_count()), size],
+            permanent,
             rows: self.confirm_rows.clone(),
             warnings_title: (!self.confirm_warnings.is_empty()).then(|| "Notes for the chosen items".to_string()),
             warnings: self.confirm_warnings.clone(),

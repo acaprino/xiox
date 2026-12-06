@@ -622,20 +622,17 @@ impl Default for SentinelSettings {
     }
 }
 
-/// Automatic cleaning by the tray program (`pref.json`, section `autoclean`): off, and with nothing chosen, until the
-/// person says otherwise.
+/// The automatic cleaning schedule. The entries themselves come from the Cleanup selection.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct AutoClean {
     pub enabled: bool,
     pub every_days: u32,
-    /// The chosen entries' keys (`xiox_core::autoclean`).
-    pub entries: Vec<String>,
 }
 
 impl Default for AutoClean {
     fn default() -> Self {
-        Self { enabled: false, every_days: 7, entries: Vec::new() }
+        Self { enabled: false, every_days: 7 }
     }
 }
 

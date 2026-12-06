@@ -5,11 +5,12 @@ name: Release plan
 #   develop       started by hand on develop: the pre-release dev-<commit>, with the version the files hold. A push to
 #                 develop builds nothing.
 #   pull-request  the pull request into main: it comes from develop, has a body, its version is above the latest
-#                 release and CHANGELOG.md has a section for it. The job is then the required check
+#                 release and has no tag yet, and CHANGELOG.md has a section for it. The job is then the required check
 #                 "version and changelog", and nothing is built.
 #   main          the merge into main: the release <tagPrefix><version>, with the CHANGELOG.md section as its notes.
-# Outputs: mode, for the app's build jobs (they are skipped on a pull request), and release, the tag, title, notes
-# and kind of the release as one JSON text, which release.yml hands to release-publish.yml as it is.
+# Outputs: mode, for the app's build jobs (they are skipped on a pull request); runner, the runner of release.json
+# for the builds; and release, the tag, title, notes and kind of the release as one JSON text, which release.yml hands
+# to release-publish.yml as it is.
 # What is this app's own is in .github/release.json, read by .github/scripts/release.mjs. This file is the same in
 # every app of the suite.
 
@@ -19,6 +20,9 @@ on:
       mode:
         description: develop, pull-request or main
         value: ${{ jobs.plan.outputs.mode }}
+      runner:
+        description: The GitHub runner of the app's builds (release.json runner, default windows-latest)
+        value: ${{ jobs.plan.outputs.runner }}
       release:
         description: 'The release to publish, as JSON: tag, title, notes, prerelease. Empty on a pull request.'
         value: ${{ jobs.plan.outputs.release }}
@@ -30,6 +34,7 @@ jobs:
     timeout-minutes: 10
     outputs:
       mode: ${{ steps.plan.outputs.mode }}
+      runner: ${{ steps.plan.outputs.runner }}
       release: ${{ steps.plan.outputs.release }}
     steps:
       # The pull request is checked on its own last commit.
@@ -77,6 +82,9 @@ jobs:
           $prefix = Release config tagPrefix
           $version = Release current
           "mode=$mode" >> $env:GITHUB_OUTPUT
+          "runner=$(Release config runner)" >> $env:GITHUB_OUTPUT
+          # A tag that exists is a version published before, even a withdrawn one: it is never published again.
+          function Published([string] $tag) { gh api "repos/$repo/git/ref/tags/$tag" *> $null; $LASTEXITCODE -eq 0 }
 
           if ($mode -eq 'pull-request') {
             $problems = @()
@@ -88,6 +96,7 @@ jobs:
             $latest = Latest $prefix
             try { $raised = (-not $latest) -or ([version]$version -gt [version]$latest) } catch { $raised = $false }
             if (-not $raised) { $problems += "the version is $version and the latest release is $($latest): raise it on develop with node .github/scripts/release.mjs bump <patch|minor|major>" }
+            if (Published "$prefix$version") { $problems += "$prefix$version is already a tag: raise the version on develop" }
             if (-not (Notes $version)) { $problems += "CHANGELOG.md has no section ## $version, or it is empty" }
             if ($problems) { $problems | ForEach-Object { Write-Host "::error::$_" }; exit 1 }
             Write-Host "$app $version (latest release: $($latest ?? 'none')), with its section in CHANGELOG.md"
@@ -102,13 +111,12 @@ jobs:
             }
           } else {
             $tag = "$prefix$version"
-            gh api "repos/$repo/git/ref/tags/$tag" *> $null
-            if ($LASTEXITCODE -eq 0) { Fail "$tag is already published: a version is published once, raise it on develop" }
+            if (Published $tag) { Fail "$tag is already published: a version is published once, raise it on develop" }
             $notes = Notes $version
             if (-not $notes) { Fail "CHANGELOG.md has no section ## $version" }
             $release = @{ tag = $tag; title = "$app $version"; prerelease = $false; notes = $notes }
           }
           "release=$($release | ConvertTo-Json -Compress)" >> $env:GITHUB_OUTPUT
           Write-Host "$($release.title), $($release.tag)"
-          # The step ends with the exit code of the last command: gh's 404 above means the tag is free, not a failure.
+          # The step ends with the exit code of the last command: gh's 404 means a free tag, not a failure.
           exit 0

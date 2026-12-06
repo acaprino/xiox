@@ -171,7 +171,7 @@ cargo build --release --locked -p xiox-cli
 
 Binaries land in `target\release\`: `xiox-ui.exe` (desktop app, built by Tauri without an installer) and `xiox.exe` (command line). On a small machine build with `CARGO_BUILD_JOBS=1`: the Tauri build is long and memory-hungry.
 
-`build-release.bat` does all of the above for a production build (both release builds with `--locked`, 4 parallel jobs by default), assembles `xiox-ui.exe`, `xiox.exe` and `mukade.exe` in `release\`, installs them into `D:\Software\Xiox` (waiting while Xiox runs from there) and removes what the build staged; cargo's `target\` stays as the build cache. Options: `--no-install` (stop at `release\`), `--target <folder>` (another install folder), `--ci` (`npm ci` even when `node_modules` is there), `--jobs N`. Shinatama, Mukade and Muro have the same script with the same steps and options.
+`build-release.bat` makes a production build with `.github\scripts\build.mjs`, the build the release runs, from what `.github\release.json` says (both release builds with `--locked`, 4 parallel jobs by default): `xiox-ui.exe`, `xiox.exe`, `xiox-sentinel.exe` and `mukade.exe` in `release\`, with the installer in `release\installer\` where Inno Setup 6 is installed. Then it installs `release\` into `D:\Software\Xiox` (waiting while Xiox runs from there); cargo's `target\` stays as the build cache. Options: `--no-install` (stop at `release\`), `--target <folder>` (another install folder), `--jobs N`. Every app of the suite has the same script.
 
 Tests:
 

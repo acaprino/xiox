@@ -58,9 +58,14 @@ pub fn targets(index: usize) -> Vec<Target> {
     let win = PathBuf::from(sys::windir());
     let local = PathBuf::from(sys::env_or("LOCALAPPDATA", ""));
     let progdata = PathBuf::from(sys::env_or("ProgramData", "C:\\ProgramData"));
+    let temp = PathBuf::from(sys::env_or("TEMP", ""));
+    targets_in(index, &win, &local, &progdata, &temp)
+}
+
+pub(crate) fn targets_in(index: usize, win: &Path, local: &Path, progdata: &Path, temp: &Path) -> Vec<Target> {
     match index {
         1 => {
-            let mut x = t(PathBuf::from(sys::env_or("TEMP", "")), &["*"], true);
+            let mut x = t(temp.to_path_buf(), &["*"], true);
             x.temp_age = true;
             vec![x]
         }
@@ -70,7 +75,7 @@ pub fn targets(index: usize) -> Vec<Target> {
             vec![x]
         }
         3 => vec![
-            t(win.clone(), &["MEMORY.DMP"], false),
+            t(win.to_path_buf(), &["MEMORY.DMP"], false),
             t(win.join("Minidump"), &["*.dmp"], false),
             t(win.join("LiveKernelReports"), &["*.dmp"], true),
             t(local.join("CrashDumps"), &["*.dmp"], false),
@@ -81,7 +86,7 @@ pub fn targets(index: usize) -> Vec<Target> {
             t(win.join("Logs").join("MoSetup"), &["*.log"], false),
             t(win.join("Panther"), &["*.log"], false),
             t(win.join("inf"), &["setupapi*.log"], false),
-            t(win.clone(), &["*.log", "*.bak", "*log.txt"], false),
+            t(win.to_path_buf(), &["*.log", "*.bak", "*log.txt"], false),
         ],
         5 => vec![
             t(progdata.join("Microsoft\\Windows\\WER\\ReportArchive"), &["*"], true),
@@ -198,9 +203,13 @@ pub fn analyze(index: usize, only_old_temp: bool) -> Found {
         let (bytes, count) = sys::recycle_bin_info();
         return Found { files: vec![], bytes, count, skipped_dirs: 0 };
     }
+    analyze_targets(targets(index), only_old_temp)
+}
+
+pub(crate) fn analyze_targets(targets: impl IntoIterator<Item = Target>, only_old_temp: bool) -> Found {
     let now = SystemTime::now();
     let mut found = Found::default();
-    for target in targets(index) {
+    for target in targets {
         if target.dir.as_os_str().is_empty() || !target.dir.is_dir() {
             continue;
         }

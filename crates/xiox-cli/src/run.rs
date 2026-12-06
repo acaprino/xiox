@@ -269,13 +269,16 @@ fn path_of<'a>(scan: &'a ProjectScan, key: &'a str) -> &'a Path {
     scan.items.iter().find(|i| i.key == key).and_then(|i| i.path.as_deref()).unwrap_or(Path::new(key))
 }
 
+/// Volumes whose Recycle Bin cannot take the chosen items: `(drive, bytes moved, room)`.
+type Shortfall = Vec<(char, u64, u64)>;
+
 /// What `clean_run` takes from outside (tests pass fakes): the answer to the question, the
 /// removal and the Recycle Bin check.
 struct Deps<'a> {
     stdin_is_terminal: bool,
     stdin: &'a mut dyn BufRead,
     remove: &'a dyn Fn(&ProjectScan, &Chosen, RemoveMode, bool) -> CleanOutcome,
-    shortfall: &'a dyn Fn(&ProjectScan, &Chosen, RemoveMode) -> Vec<(char, u64, u64)>,
+    shortfall: &'a dyn Fn(&ProjectScan, &Chosen, RemoveMode) -> Shortfall,
 }
 
 fn clean(f: &CleanFlags, out: &mut dyn Write, err: &mut dyn Write) -> i32 {

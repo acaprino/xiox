@@ -74,7 +74,8 @@ fn tool_error(message: &str) -> Value {
 enum Baseline {
     /// The worker is still measuring.
     Pending(mpsc::Receiver<Result<Observer, String>>),
-    Ready(Observer),
+    /// Boxed: an observer is much larger than the other states.
+    Ready(Box<Observer>),
     /// The first analysis failed (or its thread died): each `tools/call` tries again.
     Failed,
 }
@@ -190,7 +191,7 @@ impl Server {
                 }
             };
             match outcome {
-                Ok(Ok(observer)) => self.baseline = Baseline::Ready(observer),
+                Ok(Ok(observer)) => self.baseline = Baseline::Ready(Box::new(observer)),
                 Ok(Err(message)) => {
                     let _ = writeln!(err, "error: {message} (the next tools/call tries again)");
                     self.baseline = Baseline::Failed;
@@ -212,7 +213,7 @@ impl Server {
         if matches!(self.baseline, Baseline::Failed) {
             match start(&self.deps, self.params) {
                 Ok(observer) => {
-                    self.baseline = Baseline::Ready(observer);
+                    self.baseline = Baseline::Ready(Box::new(observer));
                     fresh = true;
                 }
                 Err(message) => {
@@ -224,7 +225,7 @@ impl Server {
             }
         }
         match &mut self.baseline {
-            Baseline::Ready(observer) => Ok((observer, fresh)),
+            Baseline::Ready(observer) => Ok((&mut **observer, fresh)),
             _ => Err(tool_error("No report is available yet.")),
         }
     }

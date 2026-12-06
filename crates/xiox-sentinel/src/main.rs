@@ -42,8 +42,9 @@ fn main() {
         Some("--clean") => {
             let _ = std::io::read_to_string(std::io::stdin());
             win::go_background();
-            let chosen = xiox_app::tray::load_autoclean(&Store::beside_exe());
-            let report = if chosen.enabled { xiox_core::autoclean::run(&chosen.entries) } else { Default::default() };
+            let store = Store::beside_exe();
+            let schedule = xiox_app::tray::load_autoclean(&store);
+            let report = if schedule.enabled { xiox_core::autoclean::run(&store) } else { Default::default() };
             if let Ok(text) = serde_json::to_string(&report) {
                 println!("{text}");
             }

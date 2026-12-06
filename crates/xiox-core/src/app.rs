@@ -54,13 +54,16 @@ impl Core {
             None => DevState::new(dev::Section::Projects),
         };
         let (load, update) = (o.load_rules, o.update_rules);
-        // `--only-root` writes nothing outside its folder: the choices of Cleanup stay in memory.
-        let cleanup = match &o.only_root {
-            Some(_) => CleanupState::new(),
-            None => CleanupState::new().persisted(xiox_app::prefs::Store::beside_exe()),
+        let mismatch = sys::profile_mismatch();
+        // A restricted window or one on another account cannot change the
+        // signed-in user's automatic Cleanup selection.
+        let cleanup = if o.only_root.is_some() || mismatch.is_some() {
+            CleanupState::new()
+        } else {
+            CleanupState::new().persisted(xiox_app::prefs::Store::beside_exe())
         };
         let mut core = Core::with_states(o, notifier.clone(), cleanup, RegistryState::new(), dev);
-        core.mismatch = sys::profile_mismatch();
+        core.mismatch = mismatch;
         if load {
             core.cleanup.start_rules(notifier, false, update);
         }

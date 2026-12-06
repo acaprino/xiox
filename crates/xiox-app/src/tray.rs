@@ -2,19 +2,43 @@
 //! the objects they find each other by. One writer per file: the window writes the settings, the sentinel only reads.
 
 use crate::prefs::{AUTOCLEAN, SENTINEL, Store};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::path::Path;
 use xiox_model::path_key;
 
 pub use xiox_model::{Alert, AutoClean, SentinelSettings};
 
-/// Automatic cleaning as chosen; off with nothing chosen without a file that reads.
+/// Automatic cleaning schedule. Unreadable settings default to off.
 pub fn load_autoclean(store: &Store) -> AutoClean {
-    store.read(AUTOCLEAN).unwrap_or_default()
+    load_autoclean_schedule(store).settings
+}
+
+#[derive(Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AutoCleanSchedule {
+    #[serde(flatten)]
+    pub settings: AutoClean,
+    /// The start of the first-run delay. Never sent to the Settings page.
+    pub enabled_at_ms: Option<i64>,
+}
+
+pub fn load_autoclean_schedule(store: &Store) -> AutoCleanSchedule {
+    let Some(saved) = store.read::<serde_json::Value>(AUTOCLEAN) else { return AutoCleanSchedule::default() };
+    // The old switch authorized its own list. Keep the interval so enabling
+    // the new schedule only changes which selection the user has authorized.
+    let legacy = saved.get("entries").is_some();
+    let mut schedule: AutoCleanSchedule = serde_json::from_value(saved).unwrap_or_default();
+    schedule.settings.enabled &= !legacy;
+    if !schedule.settings.enabled {
+        schedule.enabled_at_ms = None;
+    }
+    schedule
 }
 
 pub fn save_autoclean(store: &Store, chosen: &AutoClean) -> Result<(), String> {
-    store.write(AUTOCLEAN, chosen)
+    let previous = load_autoclean_schedule(store);
+    let enabled_at_ms = chosen.enabled.then(|| previous.enabled_at_ms.unwrap_or_else(crate::now_ms));
+    store.write(AUTOCLEAN, &AutoCleanSchedule { settings: chosen.clone(), enabled_at_ms })
 }
 
 /// The tray program's state beside the programs: the tray program alone writes it.
@@ -153,13 +177,21 @@ mod tests {
     }
 
     #[test]
-    fn automatic_cleaning_is_off_with_nothing_chosen_until_saved() {
+    fn automatic_cleaning_stores_only_the_schedule_and_reads_legacy_settings() {
         let dir = tempfile::tempdir().unwrap();
         let store = store(&dir);
-        assert_eq!(load_autoclean(&store), AutoClean { enabled: false, every_days: 7, entries: Vec::new() });
-        let chosen = AutoClean { enabled: true, every_days: 1, entries: vec!["cat:User temporary files".into()] };
+        assert_eq!(load_autoclean(&store), AutoClean { enabled: false, every_days: 7 });
+        let chosen = AutoClean { enabled: true, every_days: 1 };
+        let legacy = serde_json::json!({"enabled": true, "everyDays": 1, "entries": ["cat:User temporary files"]});
+        store.write(AUTOCLEAN, &legacy).unwrap();
+        assert_eq!(load_autoclean(&store), AutoClean { enabled: false, every_days: 1 });
         save_autoclean(&store, &chosen).unwrap();
         assert_eq!(load_autoclean(&store), chosen);
+        let saved = store.read::<serde_json::Value>(AUTOCLEAN).unwrap();
+        assert!(saved.get("entries").is_none());
+        let first = load_autoclean_schedule(&store).enabled_at_ms.unwrap();
+        save_autoclean(&store, &AutoClean { enabled: true, every_days: 7 }).unwrap();
+        assert_eq!(load_autoclean_schedule(&store).enabled_at_ms, Some(first));
     }
 
     #[test]

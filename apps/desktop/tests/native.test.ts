@@ -1,41 +1,18 @@
-// The desktop rules a later edit could quietly undo, checked on the files without running the window: the shell is Imago's (the plugin
-// of imago-shell and the page of @acaprino/imago), the screens are Sigrid's parts with no class, style or stylesheet of the app's own,
-// the window's capabilities, native dialogs owned by the window, and the title and taskbar the page tells the shell. What the running
-// window does is checked by hand (docs/xiox-desktop.md) and by the Verify workflow.
+// The desktop rules a later edit could quietly undo, checked on the files without running the window: the window is built by the
+// plugin of imago-shell, its capabilities, native dialogs owned by the window, and the title and taskbar the page tells the shell. The
+// rules of Sigrid and Imago (no class, style or stylesheet of the app's own, the names Imago removed, one version of Imago) are
+// sigrid-check's and imago-check's. What the running window does is checked by hand (docs/xiox-desktop.md) and by the Verify workflow.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 
 const file = (path: string): string => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 const exists = (path: string): boolean => existsSync(new URL(`../${path}`, import.meta.url));
 
-/** Every file under a folder of the app, by relative path. */
-function tree(path: string): string[] {
-  return readdirSync(new URL(`../${path}`, import.meta.url)).flatMap((name) => {
-    const inner = `${path}/${name}`;
-    return statSync(new URL(`../${inner}`, import.meta.url)).isDirectory() ? tree(inner) : [inner];
-  });
-}
-const sources = tree('src').filter((name) => /\.(tsx?|css)$/.test(name));
-const screens = sources.filter((name) => name.endsWith('.tsx'));
-
 const config = JSON.parse(file('src-tauri/tauri.conf.json')) as {
   app: { windows: { label: string; create?: boolean; decorations?: boolean; transparent?: boolean; backgroundColor?: string; windowEffects?: unknown; visible?: boolean; minWidth: number; minHeight: number }[]; security: { capabilities: string[] } };
 };
-
-test('the screens are Sigrid\'s parts: no class, no style, no stylesheet and no name of the old look in the app', () => {
-  assert.ok(screens.length >= 8, 'the screens were found');
-  assert.ok(!sources.some((name) => name.endsWith('.css')), 'no stylesheet in src');
-  assert.ok(!exists('src/styles') && !exists('src/render') && !exists('src/dom.ts') && !exists('src/look.ts'), 'the hand-made renderers and the looks are gone');
-  for (const name of [...sources, 'index.html']) {
-    const text = name === 'index.html' ? file(name) : file(name);
-    assert.doesNotMatch(text, /\bclassName\s*=|\bclass\s*=|classList|setAttribute\('class'|\bstyle\s*=\s*[{"]/, `${name} writes a class or a style`);
-    assert.doesNotMatch(text, /\bim-[a-z]|data-im-|--im-|@acaprino\/imago\/(css|ui|shell|tauri|graph|react|tokens)/, `${name} names the look of Imago 0.4.1`);
-  }
-  assert.doesNotMatch(file('index.html'), /<style>|<link[^>]*stylesheet/, 'the page has no style of its own');
-  assert.match(file('src/main.tsx'), /import '@acaprino\/sigrid\/styles\.css'/, 'Sigrid\'s stylesheet is the page\'s only one');
-});
 
 test('a button, a field or a row is named: a text or an aria-label, never the reason of a disabled action inside its name', () => {
   const window = file('src/screens/xiox.tsx');
@@ -78,14 +55,9 @@ test('the capabilities: the nine permissions of the shell\'s window and imago-sh
   assert.doesNotMatch(file('src-tauri/tauri.conf.json'), /zoomHotkeysEnabled/, 'zoom is the page\'s job (Sigrid\'s useZoom): engine zoom is off');
 });
 
-test('the shell and the app are at one version of Imago: the npm asset and the crate\'s tag', () => {
+test('one React: react and react-dom at the same version', () => {
   const pack = JSON.parse(file('../../package.json')) as { dependencies: Record<string, string> };
-  const npm = /\/download\/v([\d.]+)\/acaprino-imago-[\d.]+\.tgz$/.exec(pack.dependencies['@acaprino/imago'] ?? '')?.[1];
-  const crate = /imago-shell = \{ git = "https:\/\/github\.com\/acaprino\/imago", tag = "v([\d.]+)" \}/.exec(file('src-tauri/Cargo.toml'))?.[1];
-  assert.ok(npm && crate, 'both are pinned');
-  assert.equal(npm, crate);
-  assert.match(pack.dependencies['@acaprino/sigrid'] ?? '', /^https:\/\/github\.com\/acaprino\/sigrid\/releases\/download\/v[\d.]+\/acaprino-sigrid-[\d.]+\.tgz$/);
-  assert.equal(pack.dependencies['react'], pack.dependencies['react-dom'], 'one React');
+  assert.equal(pack.dependencies['react'], pack.dependencies['react-dom']);
 });
 
 test('native dialogs are owned by the window that opens them, and give the keyboard back to the page', () => {
