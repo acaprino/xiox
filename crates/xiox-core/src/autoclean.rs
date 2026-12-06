@@ -108,8 +108,12 @@ pub fn run(store: &xiox_app::prefs::Store) -> Report {
     let Ok(chosen) = Prefs::load(store) else {
         return Report { skipped: vec!["The saved Cleanup selection could not be read".into()], ..Report::default() };
     };
-    let env = Env::for_rules();
+    let mut env = Env::for_rules();
     let Some(roots) = roots(&env) else { return Report::default() };
+    // Built-in Temp cleanup and embedded rules use the same vetted root.
+    let temp = roots.temp.to_string_lossy().into_owned();
+    env.0.insert("temp".into(), temp.clone());
+    env.0.insert("tmp".into(), temp);
     let cleaners = xiox_rules::embedded(&env).0;
     let world = World { cleaners: &cleaners, env: &env, profile: roots.profile.clone(), processes: &crate::rules::processes, now: SystemTime::now() };
     let built_in = |index: usize| -> Vec<PathBuf> {
