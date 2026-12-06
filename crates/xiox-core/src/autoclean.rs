@@ -217,10 +217,12 @@ struct World<'a> {
     roots: Option<&'a Roots>,
 }
 
+type DeleteOldFile<'a> = dyn Fn(&Path, SystemTime) -> Result<Option<u64>, String> + 'a;
+
 /// [`run`] with the built-in categories' files and the deletion injected.
 fn run_in(
     chosen: &Prefs, world: &World, built_in: &dyn Fn(usize) -> Vec<PathBuf>,
-    delete: &dyn Fn(&Path, SystemTime) -> Result<Option<u64>, String>,
+    delete: &DeleteOldFile<'_>,
 ) -> Report {
     let mut report = Report::default();
     let protection = Protection::new(world);
@@ -256,7 +258,7 @@ fn run_in(
 
 fn clean_files(
     files: Vec<PathBuf>, world: &World, protection: &Protection,
-    delete: &dyn Fn(&Path, SystemTime) -> Result<Option<u64>, String>, report: &mut Report,
+    delete: &DeleteOldFile<'_>, report: &mut Report,
 ) {
     let Some(cutoff) = world.now.checked_sub(MIN_AGE) else { return };
     for file in files {
