@@ -57,14 +57,16 @@ by 2 GB or got more than three new worktrees. It never removes anything. `Pause 
 icon's menu stops it until the next start. What it remembers, with the last 50 notices (`Recent
 alerts` in the same place), is `sentinel.json` beside the program.
 
-**Cleaning automatically** (same place, `Clean automatically`, off by default with nothing ticked).
-Every day, week (default) or month the tray program deletes, **permanently**, the files of the ticked
-entries that are inside your profile and neither changed nor created within a day. Only Xiox's own
-entries without a warning can be ticked: never the Recycle Bin, what needs the administrator, cookies,
-passwords, histories, forms, sessions, recent files, the Winapp2 rules or the registry. The temporary
+**Cleaning automatically** (same place, `Clean automatically`, off by default).
+Every day, week (default) or month the tray program reads the saved Cleanup selection. It permanently deletes
+eligible files within your profile that were neither changed nor created within a day. The automatic job skips
+the Recycle Bin, operations requiring administrator rights, entries with warnings, cookies, passwords, histories,
+forms, sessions, recent files, Winapp2 rules and registry actions. The temporary
 folder is the one Windows gives your account, whatever `TEMP` a terminal or a script has set. An entry whose program runs waits for next time; nothing is cleaned
 while a Xiox window is open, or in the first ten minutes after sign-in. The first cleaning comes an
 hour after it is switched on, and each one says what it freed in a notification and in `Recent alerts`.
+An upgrade from the separate checklist keeps the frequency and pauses the old schedule. Switch on
+`Clean automatically` to use the selection in Cleanup.
 
 **The window remembers where it was.** Its size, position and whether it was maximized are
 saved when you close it and restored at the next start. If the saved place no longer fits your

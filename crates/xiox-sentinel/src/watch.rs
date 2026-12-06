@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
 use xiox_app::prefs::Store;
-use xiox_app::tray::{STATE_FILE, WINDOW_EXE, load, load_autoclean};
+use xiox_app::tray::{STATE_FILE, WINDOW_EXE, load, load_autoclean_schedule};
 use xiox_core::autoclean::Report;
 use xiox_model::{Alert, path_key};
 use xiox_sentinel::check::{Outcome, alerts};
@@ -46,18 +46,21 @@ pub fn start(dir: &Path, paused: Arc<AtomicBool>, tell: impl Fn(Vec<Alert>) + Se
                 continue;
             }
             let now = xiox_app::now_ms();
-            let auto = load_autoclean(&Store::beside_exe());
+            let schedule = load_autoclean_schedule(&Store::beside_exe());
+            let auto = &schedule.settings;
             let every = i64::from(auto.every_days.max(1)) * 24 * 60 * 60 * 1000;
             if !auto.enabled && state.cleaned_at != 0 {
                 // Saved at once: switched on again, the first cleaning waits its hour again.
                 state.cleaned_at = 0;
                 let _ = state.save(&path);
-            } else if auto.enabled && state.cleaned_at == 0 {
+            } else if auto.enabled && state.cleaned_at == 0 && schedule.enabled_at_ms.is_none() {
                 state.cleaned_at = first_clean(every, now);
                 let _ = state.save(&path);
             }
             // Never while a window is open: it may be analyzing or cleaning the same folders.
-            let clean = auto.enabled && clean_due(state.cleaned_at, every, started, now) && crate::win::running_pid(&window).is_none();
+            let clean = auto.enabled
+                && clean_due(state.cleaned_at, every, started, now, schedule.enabled_at_ms)
+                && crate::win::running_pid(&window).is_none();
             let new = if clean {
                 state.cleaned_at = now;
                 run_clean(now)
@@ -83,7 +86,7 @@ fn run_clean(now: i64) -> Vec<Alert> {
     let Some(report) = report else {
         return vec![Alert { at_ms: now, title: "Automatic cleaning".into(), text: "Automatic cleaning did not finish.".into() }];
     };
-    if report.files == 0 && report.failed == 0 && report.skipped.is_empty() && report.gone.is_empty() {
+    if report.files == 0 && report.failed == 0 && report.skipped.is_empty() {
         return Vec::new();
     }
     let mut text = format!("Cleaned automatically: {} freed ({} files).", size(report.freed), report.files);
@@ -92,9 +95,6 @@ fn run_clean(now: i64) -> Vec<Alert> {
     }
     if !report.skipped.is_empty() {
         text.push_str(&format!(" Left for next time: {}.", report.skipped.join(", ")));
-    }
-    if !report.gone.is_empty() {
-        text.push_str(&format!(" {} chosen entries can no longer be cleaned automatically.", report.gone.len()));
     }
     vec![Alert { at_ms: now, title: "Automatic cleaning".into(), text }]
 }

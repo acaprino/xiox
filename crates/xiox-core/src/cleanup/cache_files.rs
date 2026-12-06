@@ -6,7 +6,7 @@ use std::path::{Component, Path, PathBuf, Prefix};
 use windows_sys::Win32::Storage::FileSystem::{GetDriveTypeW, FILE_ATTRIBUTE_REPARSE_POINT};
 use windows_sys::Win32::System::WindowsProgramming::DRIVE_FIXED;
 
-pub(super) fn ordinary(metadata: &Metadata) -> bool {
+pub(crate) fn ordinary(metadata: &Metadata) -> bool {
     metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0
 }
 
@@ -16,7 +16,7 @@ pub(super) fn file(path: &Path) -> bool {
 
 /// Check ancestors from the drive down so a junction is never used to open
 /// the next component. Callers use symlink_metadata for children they enumerate.
-pub(super) fn local_metadata(path: &Path) -> Option<Metadata> {
+pub(crate) fn local_metadata(path: &Path) -> Option<Metadata> {
     checked_metadata(path).ok()
 }
 

@@ -56,7 +56,13 @@ impl Store {
 
     /// The section, if the file has it and it reads as `T`.
     pub fn read<T: DeserializeOwned>(&self, section: &str) -> Option<T> {
-        self.sections().ok()?.remove(section).and_then(|value| serde_json::from_value(value).ok())
+        self.try_read(section).ok().flatten()
+    }
+
+    /// Reads a section and distinguishes an absent section from unreadable settings.
+    pub fn try_read<T: DeserializeOwned>(&self, section: &str) -> Result<Option<T>, String> {
+        let mut sections = self.sections().map_err(|()| format!("Cannot read {}", self.path.display()))?;
+        sections.remove(section).map(serde_json::from_value).transpose().map_err(|error| error.to_string())
     }
 
     /// The section laid over `defaults`, for a type with no serde default of its own: the fields the section has replace
