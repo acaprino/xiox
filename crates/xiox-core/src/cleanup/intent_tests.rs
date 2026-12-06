@@ -166,6 +166,18 @@ fn blocker(rs: &mut rules::RuleSet) {
 // ---------- selection ----------
 
 #[test]
+fn details_explain_automatic_eligibility() {
+    let mut st = state();
+    st.natives.push(python_bytecode::item());
+    let v = view(&st, false);
+    let status = |id| detail(row(&v, id), "automatic cleaning");
+    assert_eq!(status("cat:1"), Some("Eligible when selected"));
+    assert_eq!(status("cat:0"), Some("Manual only"));
+    assert_eq!(status("t_tool/history"), Some("Manual only"));
+    assert_eq!(status("native:python_bytecode"), Some("Manual only (requires an analysis preview)"));
+}
+
+#[test]
 fn rows_are_keyed_and_unknown_or_blocked_rows_are_refused() {
     let mut st = state();
     assert!(st.clean_sel[0]);

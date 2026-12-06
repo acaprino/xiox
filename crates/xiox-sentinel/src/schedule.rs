@@ -20,10 +20,12 @@ pub const FIRST_CLEAN_IN: i64 = 60 * MINUTE;
 
 /// A newly enabled schedule waits for its first cleanup before using the regular interval.
 pub fn clean_due(cleaned_at: i64, every_ms: i64, started_ms: i64, now_ms: i64, enabled_at_ms: Option<i64>) -> bool {
-    let interval_due = match enabled_at_ms.filter(|&at| at > cleaned_at) {
-        Some(at) => now_ms >= at.saturating_add(FIRST_CLEAN_IN),
-        None => cleaned_at != 0 && due(cleaned_at, every_ms, now_ms),
-    };
+    let first_due = enabled_at_ms.map(|at| at.saturating_add(FIRST_CLEAN_IN));
+    if first_due.is_some_and(|at| now_ms < at) {
+        return false;
+    }
+    let interval_due = first_due.is_some_and(|at| at > cleaned_at)
+        || (cleaned_at != 0 && due(cleaned_at, every_ms, now_ms));
     interval_due && due(started_ms, CLEAN_AFTER_START, now_ms)
 }
 
@@ -134,6 +136,8 @@ mod tests {
         assert!(clean_due(T, WEEK, T + WEEK, T + WEEK + CLEAN_AFTER_START, None));
         assert!(!clean_due(T - WEEK, WEEK, 0, T + FIRST_CLEAN_IN - 1, Some(T)), "an old cleanup doesn't bypass the new delay");
         assert!(clean_due(T - WEEK, WEEK, 0, T + FIRST_CLEAN_IN, Some(T)));
+        assert!(!clean_due(T + 2 * FIRST_CLEAN_IN, WEEK, 0, T + FIRST_CLEAN_IN - 1, Some(T)), "clock rollback cannot bypass the activation delay");
+        assert!(clean_due(T + FIRST_CLEAN_IN / 2, WEEK, 0, T + FIRST_CLEAN_IN, Some(T)), "a run before the activation deadline belongs to the old schedule");
         assert!(!clean_due(T + FIRST_CLEAN_IN, WEEK, 0, T + 2 * FIRST_CLEAN_IN, Some(T)), "the regular interval follows the first run");
     }
 
