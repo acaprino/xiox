@@ -54,6 +54,20 @@ test('children of a collapsed parent are not visible', () => {
   assert.deepEqual(visibleRows(rows, ui.expanded).map((r) => r.id), ['p', 'c']);
 });
 
+test('Storage keeps expanded branches under their parents while sorting siblings', () => {
+  const ui = createUi();
+  const rows = [
+    row('AppData', { expanded: true, bytes: 100 }),
+    row('Roaming', { kind: 'child', parent: 'AppData', expanded: false, bytes: 5 }),
+    row('Local', { kind: 'child', parent: 'AppData', expanded: true, bytes: 95 }),
+    row('Vendor', { kind: 'child', parent: 'Local', expanded: true, bytes: 70 }),
+    row('Cache', { kind: 'child', parent: 'Vendor', expanded: false, bytes: 30 }),
+    row('pagefile.sys', { bytes: 10 }),
+  ];
+  assert.deepEqual(shownRows(ui, view('storage', 1, rows)).map((r) => r.id),
+    ['AppData', 'Local', 'Vendor', 'Cache', 'Roaming', 'pagefile.sys']);
+});
+
 test('the focus falls back to the first row that can be focused', () => {
   const ui = createUi();
   const v = view('cleanup', 1, [header('h'), row('a'), row('c', { kind: 'child', parent: 'a' }), row('b')]);

@@ -72,7 +72,10 @@ impl Entry {
     }
 
     fn by_size(a: &Self, b: &Self) -> SortOrder {
-        b.size.logical_bytes.cmp(&a.size.logical_bytes).then_with(|| a.name.cmp(&b.name))
+        b.size
+            .logical_bytes
+            .cmp(&a.size.logical_bytes)
+            .then_with(|| a.name.cmp(&b.name))
     }
 }
 

@@ -333,11 +333,21 @@ impl StorageState {
         Ok(())
     }
 
-    fn show_folder(&mut self, destination: FolderDestination, contents: Arc<folder::FolderContents>) {
+    fn show_folder(
+        &mut self,
+        destination: FolderDestination,
+        contents: Arc<folder::FolderContents>,
+    ) {
         match destination {
             FolderDestination::View => self.folders.push(contents),
             FolderDestination::Branch(row) => {
-                self.branches.insert(row, Branch { contents, open: true });
+                self.branches.insert(
+                    row,
+                    Branch {
+                        contents,
+                        open: true,
+                    },
+                );
             }
         }
     }
@@ -403,10 +413,13 @@ impl StorageState {
         if row.starts_with("entry:") {
             let current = self.folders.last().and_then(|folder| folder.entry(row));
             let entry = current.or_else(|| {
-                self.branches.values().filter(|branch| branch.open)
+                self.branches
+                    .values()
+                    .filter(|branch| branch.open)
                     .find_map(|branch| branch.contents.entry(row))
             });
-            return entry.map(|(p, is_dir)| (p.to_path_buf(), is_dir))
+            return entry
+                .map(|(p, is_dir)| (p.to_path_buf(), is_dir))
                 .ok_or_else(|| UNKNOWN_ROW.into());
         }
         if !self.folders.is_empty() {
@@ -1702,7 +1715,10 @@ mod tests {
         state.set_expanded(&parent, true, notifier()).unwrap();
         finish_job(&mut state);
         let expanded = state.view(false).rows;
-        assert_eq!(expanded.iter().filter(|r| r.name.ends_with(".txt")).count(), folder::MAX_FILES);
+        assert_eq!(
+            expanded.iter().filter(|r| r.name.ends_with(".txt")).count(),
+            folder::MAX_FILES
+        );
         let leaf = expanded.iter().find(|r| r.id == parent).unwrap();
         assert_eq!(leaf.sub.as_deref(), Some("Empty folder"));
         assert!(expanded.iter().any(|r| r.name == "Roaming"));
@@ -1798,11 +1814,17 @@ mod tests {
                 ("Size", ColumnKind::Size),
             ]
         );
-        assert_eq!(drv.rows.iter().map(|r| (r.id.as_str(), r.kind)).collect::<Vec<_>>(), [
-            ("rf:C:0", RowKind::Item),
-            ("dir:C:0", RowKind::Item),
-        ]);
-        assert_eq!(st.resolve_folder_for_dev("dir:C:0").unwrap(), PathBuf::from(r"C:\Users"));
+        assert_eq!(
+            drv.rows
+                .iter()
+                .map(|r| (r.id.as_str(), r.kind))
+                .collect::<Vec<_>>(),
+            [("rf:C:0", RowKind::Item), ("dir:C:0", RowKind::Item),]
+        );
+        assert_eq!(
+            st.resolve_folder_for_dev("dir:C:0").unwrap(),
+            PathBuf::from(r"C:\Users")
+        );
         assert_eq!(drv.rows[1].expanded, Some(false));
     }
 }
