@@ -104,6 +104,16 @@ pub fn analyze(fs: &dyn UpdateFiles, reg: &dyn UpdateVolumeCaches, cancel: &Atom
             out.bytes = bytes;
             out.count += 1;
             out.items.push(ITEM_DOWNLOAD.to_string());
+            out.candidates
+                .extend(
+                    files
+                        .into_iter()
+                        .map(|(path, bytes)| crate::native::NativeCandidate {
+                            path,
+                            bytes,
+                            files: 1,
+                        }),
+                );
         }
     }
     if reg.handler_exists() {

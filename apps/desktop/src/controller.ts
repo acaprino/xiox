@@ -170,6 +170,10 @@ export class Controller {
   /** Runs one top-bar action of `view`, passing the focused row for Storage's read-only row actions. */
   runAction(view: SectionView, id: string): void {
     const focus = view.section === 'storage' ? currentFocus(this.ui, view) : null;
+    if ((id === 'open' || id === 'addDev') && view.rows.find((row) => row.id === focus)?.storagePage) {
+      this.fail('Select a folder or file first.');
+      return;
+    }
     void this.send(view.section, actionIntent(view.section, id, focus));
   }
 

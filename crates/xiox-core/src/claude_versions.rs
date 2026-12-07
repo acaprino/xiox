@@ -148,6 +148,11 @@ pub fn analyze(fs: &dyn ClaudeFs, env: &Env, cancel: &AtomicBool) -> NativeFound
         out.files = out.files.saturating_add(entry.files);
         out.bytes = out.bytes.saturating_add(entry.bytes);
         out.items.push(entry.name.clone());
+        out.candidates.push(crate::native::NativeCandidate {
+            path: entry.path.clone(),
+            bytes: entry.bytes,
+            files: entry.files,
+        });
     }
     out
 }

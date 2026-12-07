@@ -206,6 +206,12 @@ impl Default for CleanupState {
     }
 }
 
+pub(crate) struct FolderMatch<'a> {
+    pub(crate) label: &'a str,
+    pub(crate) bytes: u64,
+    pub(crate) files: u64,
+}
+
 impl CleanupState {
     pub fn new() -> Self {
         Self::with(native::all(), rules::processes(), CleanupWorkers::REAL)
@@ -479,33 +485,65 @@ impl CleanupState {
     }
 
     /// Cleanup candidates inside a Storage folder, from the last completed preview.
-    pub(crate) fn preview_names_in(&self, folder: &Path) -> Vec<&str> {
+    pub(crate) fn preview_in(&self, folder: &Path) -> Option<Vec<FolderMatch<'_>>> {
         if self.clean_view != CleanView::Analyzed || self.clean_end != Some(CleanEnd::Done) {
-            return Vec::new();
+            return None;
         }
         let key = xiox_model::path_key(folder);
         let prefix = format!("{}\\", key.trim_end_matches('\\'));
-        let inside = |(path, _): &(PathBuf, u64)| {
-            (path != folder && path.starts_with(folder))
-                || xiox_model::path_key(path).starts_with(&prefix)
+        let inside = |path: &Path| {
+            path.starts_with(folder) || {
+                let path_key = xiox_model::path_key(path);
+                path_key == key || path_key.starts_with(&prefix)
+            }
         };
-        let builtin =
-            cleaner::CATEGORIES
-                .iter()
-                .zip(&self.found)
-                .filter_map(|(category, found)| {
-                    found
-                        .as_ref()
-                        .filter(|f| f.files.iter().any(inside))
-                        .map(|_| category.name)
+        let mut matches = Vec::new();
+        let mut include_files = |label, entries: &[(PathBuf, u64)]| {
+            let (mut bytes, mut files) = (0u64, 0u64);
+            for (_, size) in entries.iter().filter(|(path, _)| inside(path)) {
+                bytes = bytes.saturating_add(*size);
+                files += 1;
+            }
+            if files > 0 {
+                matches.push(FolderMatch {
+                    label,
+                    bytes,
+                    files,
                 });
-        let rules = self.rule_found.iter().filter_map(|(_, label, found)| {
-            (!found.cancelled && found.files.iter().any(inside)).then_some(label.as_str())
-        });
-        let mut names: Vec<_> = builtin.chain(rules).collect();
-        names.sort_unstable();
-        names.dedup();
-        names
+            }
+        };
+        for (category, found) in cleaner::CATEGORIES.iter().zip(&self.found) {
+            if let Some(found) = found {
+                include_files(category.name, &found.files);
+            }
+        }
+        for (_, label, found) in &self.rule_found {
+            if !found.cancelled {
+                include_files(label, &found.files);
+            }
+        }
+        for (_, label, found) in &self.native_found {
+            let mut candidates = found
+                .candidates
+                .iter()
+                .filter(|candidate| inside(&candidate.path))
+                .peekable();
+            if candidates.peek().is_some() {
+                let (bytes, files) = candidates.fold((0u64, 0u64), |(bytes, files), candidate| {
+                    (
+                        bytes.saturating_add(candidate.bytes),
+                        files.saturating_add(candidate.files),
+                    )
+                });
+                matches.push(FolderMatch {
+                    label,
+                    bytes,
+                    files,
+                });
+            }
+        }
+        matches.sort_by(|a, b| b.bytes.cmp(&a.bytes).then_with(|| a.label.cmp(b.label)));
+        Some(matches)
     }
 
     /// Almeno una voce da pulire è scelta (e non bloccata): abilita «Analizza» e «Avvia pulizia».

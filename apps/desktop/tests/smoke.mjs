@@ -424,9 +424,26 @@ try {
     await page.getByRole('button', { name: /^Drive C:/ }).click();
     await settle(page);
     expect(await sent(page, 'storage', 'select', (a) => a.intent.target === 'drive:C'), 'clicking a drive sent no select');
-    await page.getByRole('row', { name: /Users/ }).getByRole('button', { name: /Open|Unfold/ }).click();
-    await settle(page);
-    expect(await page.getByRole('row', { name: /alex/ }).count() >= 1, 'expanding Users did not reveal its subfolder');
+    const storageRow = (name) => page.getByRole('row').filter({ has: page.getByText(name, { exact: true }) });
+    const users = storageRow('Users');
+    const alex = storageRow('alex');
+    const downloads = storageRow('Downloads');
+    const chevron = (row) => row.getByRole('button', { name: /Open|Unfold|Fold|Collapse/i });
+    expect(await alex.count() === 0, 'drive overview exposed unloaded children');
+    await chevron(users).click();
+    await alex.waitFor();
+    expect(await sent(page, 'storage', 'setExpanded', (a) => a.intent.row === 'dir:C:0' && a.intent.open),
+      'expanding Users sent no lazy Storage request');
+    await chevron(alex).click();
+    await downloads.waitFor();
+    expect(await sent(page, 'storage', 'setExpanded', (a) => a.intent.row === 'dir:C:1' && a.intent.open),
+      'expanding the nested folder sent no Storage request');
+    await chevron(users).click();
+    await alex.waitFor({ state: 'detached' });
+    expect(await sent(page, 'storage', 'setExpanded', (a) => a.intent.row === 'dir:C:0' && !a.intent.open),
+      'folding Users sent no Storage request');
+    await chevron(users).click();
+    await downloads.waitFor();
     await clear(page);
     await page.getByRole('button', { name: 'Open in Explorer' }).click();
     await settle(page);

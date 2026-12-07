@@ -32,7 +32,7 @@ const START_ACTIONS: ReadonlySet<string> = new Set(['analyze', 'scan']);
 /** Actions shown in the window bar. Reports keep actions that work there. Storage keeps folder navigation in its panel. */
 export function barActions(view: Pick<SectionView, 'section' | 'actions' | 'report'>): ActionView[] {
   if (view.report !== null) return view.actions.filter((action) => action.enabled);
-  return view.section === 'storage' ? view.actions.filter((a) => a.id !== 'addDev' && a.id !== 'up') : view.actions;
+  return view.section === 'storage' ? view.actions.filter((a) => !['addDev', 'up', 'browseDrive'].includes(a.id)) : view.actions;
 }
 
 /** Secondary Storage action placed in the panel toolbar once results are on screen. */

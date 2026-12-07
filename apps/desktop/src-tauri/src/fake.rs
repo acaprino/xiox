@@ -13,7 +13,7 @@ use crate::backend::Backend;
 use crate::error::CmdResult;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::Duration;
@@ -255,6 +255,7 @@ pub struct FakeModel {
     /// Where `closeDialog` and `cancel` go back to; none = Home.
     back: BTreeMap<SectionId, String>,
     ticks: BTreeMap<SectionId, u32>,
+    storage_branches: BTreeSet<String>,
 }
 
 impl FakeModel {
@@ -277,6 +278,7 @@ impl FakeModel {
             revs: SECTIONS.iter().map(|s| (*s, 0)).collect(),
             back: BTreeMap::new(),
             ticks: SECTIONS.iter().map(|s| (*s, 0)).collect(),
+            storage_branches: BTreeSet::new(),
         })
     }
 
@@ -426,6 +428,31 @@ impl FakeModel {
         if let Some(job) = view.job.as_mut().filter(|_| lands(s, &state).is_some()) {
             job.fraction = self.ticks[&s].min(TICKS) as f32 / TICKS as f32;
         }
+        if s == SectionId::Storage && state == "drive" {
+            let parents: BTreeSet<_> = view
+                .rows
+                .iter()
+                .filter_map(|row| row.parent.clone())
+                .collect();
+            let mut open = BTreeSet::new();
+            view.rows.retain_mut(|row| {
+                if row
+                    .parent
+                    .as_ref()
+                    .is_some_and(|parent| !open.contains(parent))
+                {
+                    return false;
+                }
+                if parents.contains(&row.id) {
+                    let expanded = self.storage_branches.contains(&row.id);
+                    row.expanded = Some(expanded);
+                    if expanded {
+                        open.insert(row.id.clone());
+                    }
+                }
+                true
+            });
+        }
         view
     }
 
@@ -490,6 +517,27 @@ impl FakeModel {
             };
             if STORAGE_VIEWS.contains(&here.as_str()) && STORAGE_VIEWS.contains(&next) {
                 self.go_to(s, next);
+            }
+        } else if kind == "setExpanded" && s == SectionId::Storage && here == "drive" {
+            let Some(id) = intent["row"].as_str() else {
+                return;
+            };
+            if !self
+                .current(s)
+                .rows
+                .iter()
+                .any(|row| row.parent.as_deref() == Some(id))
+            {
+                return;
+            }
+            match intent["open"].as_bool() {
+                Some(true) => {
+                    self.storage_branches.insert(id.to_owned());
+                }
+                Some(false) => {
+                    self.storage_branches.remove(id);
+                }
+                None => {}
             }
         } else if kind == "toggle" {
             if !self.frozen(s) {

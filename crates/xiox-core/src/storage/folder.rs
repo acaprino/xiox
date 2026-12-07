@@ -1,88 +1,131 @@
-//! One level of Storage navigation. An NTFS snapshot supplies subtree totals when available.
+//! Paged Storage inspection. Folder totals use the NTFS snapshot or a bounded allocation walk.
 
 use super::{is_safe_local_path, share_text, UNSAFE_PATH};
 use crate::sys;
 use crate::view::{blank_row, RowKind, RowView};
-use std::cmp::Ordering as SortOrder;
-use std::fs::{self, DirEntry, Metadata};
+use std::fs::{self, DirEntry, Metadata, ReadDir};
 use std::io;
 use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
+use xiox_cleaner::{file_allocation, FileAllocation};
 use xiox_disktree::DiskIndex;
-use xiox_model::{DirIndex, SizeInfo};
+use xiox_model::DirIndex;
 
-pub(super) const MAX_FILES: usize = 250;
+pub(super) const PAGE_SIZE: usize = 200;
 const MAX_MEASURED_ENTRIES: usize = 2_000_000;
 const MEASUREMENT_TIME: Duration = Duration::from_secs(30);
 
+#[derive(Clone, Copy, Default)]
+struct Usage {
+    bytes: u64,
+    files: u64,
+    partial: bool,
+}
+
+impl Usage {
+    fn add(&mut self, other: Self) {
+        self.bytes = self.bytes.saturating_add(other.bytes);
+        self.files = self.files.saturating_add(other.files);
+        self.partial |= other.partial;
+    }
+
+    fn size_text(&self) -> String {
+        match (self.partial, self.bytes) {
+            (true, 0) => "Unmeasured".into(),
+            (true, bytes) => format!("≥ {}", sys::fmt_size(bytes)),
+            (false, bytes) => sys::fmt_size(bytes),
+        }
+    }
+}
+
 pub struct FolderContents {
     pub(super) path: PathBuf,
+    pub(super) offset: usize,
     entries: Vec<Entry>,
-    pub(super) total: u64,
-    pub(super) partial: bool,
-    pub(super) omitted: usize,
+    more: bool,
+    usage: Usage,
+    listing_partial: bool,
 }
 
 struct Entry {
     path: PathBuf,
     name: String,
     is_dir: bool,
-    size: SizeInfo,
-    partial: bool,
+    usage: Usage,
+    shared: bool,
+}
+
+pub(super) fn entry_id(path: &Path) -> String {
+    format!("entry:{}", path.display())
 }
 
 impl Entry {
-    fn id(&self) -> String {
-        format!("entry:{}", self.path.display())
-    }
-
-    fn row(&self, share: u64) -> RowView {
-        let bytes = self.size.logical_bytes;
-        let size = sys::fmt_size(bytes);
-        let size_text = self.partial.then(|| {
-            if self.size.file_count == 0 {
-                "Unmeasured".into()
-            } else {
-                format!("≥ {size}")
-            }
-        });
+    fn row(&self, drive_total: u64) -> RowView {
+        let bytes = self.usage.bytes;
+        let size = if self.shared {
+            "Shared allocation".into()
+        } else {
+            self.usage.size_text()
+        };
         RowView {
             name: self.name.clone(),
             sub: Some(if self.is_dir { "Folder" } else { "File" }.into()),
             explorable: self.is_dir && is_safe_local_path(&self.path),
             cells: vec![
-                if self.partial {
+                if self.usage.partial && self.is_dir {
                     "—".into()
                 } else {
-                    sys::fmt_count(self.size.file_count)
+                    sys::fmt_count(self.usage.files)
                 },
-                share_text(bytes, share),
+                if self.usage.partial {
+                    "—".into()
+                } else {
+                    share_text(bytes, drive_total)
+                },
             ],
-            bytes: Some(bytes),
+            bytes: (!self.usage.partial || bytes > 0).then_some(bytes),
             detail: vec![
                 ("path".into(), self.path.display().to_string()),
-                ("size".into(), size_text.clone().unwrap_or(size)),
+                ("size on disk".into(), size.clone()),
             ],
-            size_text,
-            ..blank_row(self.id(), RowKind::Item)
+            size_text: self.usage.partial.then_some(size),
+            ..blank_row(entry_id(&self.path), RowKind::Item)
         }
-    }
-
-    fn by_size(a: &Self, b: &Self) -> SortOrder {
-        b.size
-            .logical_bytes
-            .cmp(&a.size.logical_bytes)
-            .then_with(|| a.name.cmp(&b.name))
     }
 }
 
 impl FolderContents {
-    pub(super) fn rows(&self) -> Vec<RowView> {
-        let denominator = if self.partial { 0 } else { self.total };
-        self.entries.iter().map(|e| e.row(denominator)).collect()
+    pub(super) fn rows(&self, drive_total: u64) -> Vec<RowView> {
+        let mut rows: Vec<_> = self.entries.iter().map(|e| e.row(drive_total)).collect();
+        for (offset, name) in self.links() {
+            rows.push(RowView {
+                name: name.into(),
+                storage_page: true,
+                ..blank_row(self.page_id(offset), RowKind::Item)
+            });
+        }
+        rows
+    }
+
+    fn page_id(&self, offset: usize) -> String {
+        format!("page:{offset}:{}", self.path.display())
+    }
+
+    fn links(&self) -> impl Iterator<Item = (usize, &'static str)> {
+        [
+            (self.offset > 0).then(|| (self.offset.saturating_sub(PAGE_SIZE), "Previous entries")),
+            self.more.then(|| (self.offset + PAGE_SIZE, "Next entries")),
+        ]
+        .into_iter()
+        .flatten()
+    }
+
+    pub(super) fn page_offset(&self, id: &str) -> Option<usize> {
+        self.links()
+            .find_map(|(offset, _)| (self.page_id(offset) == id).then_some(offset))
     }
 
     pub(super) fn entry(&self, id: &str) -> Option<(&Path, bool)> {
@@ -93,23 +136,44 @@ impl FolderContents {
             .map(|e| (e.path.as_path(), e.is_dir))
     }
 
+    pub(super) fn directories(&self) -> impl Iterator<Item = &Path> {
+        self.entries
+            .iter()
+            .filter(|e| e.is_dir)
+            .map(|e| e.path.as_path())
+    }
+
+    pub(super) fn size_text(&self) -> String {
+        self.usage.size_text()
+    }
+
+    pub(super) fn empty(&self) -> bool {
+        self.entries.is_empty() && self.offset == 0 && !self.more
+    }
+
+    pub(super) fn has_partial_measurements(&self) -> bool {
+        self.listing_partial || self.usage.partial || self.entries.iter().any(|e| e.usage.partial)
+    }
+
+    pub(super) fn page_label(&self) -> Option<String> {
+        (self.offset > 0 || self.more).then(|| {
+            format!(
+                "Page {} · sort applies to this page",
+                self.offset / PAGE_SIZE + 1
+            )
+        })
+    }
+
     pub(super) fn describe(&self, row: &mut RowView) {
-        let label = if self.partial {
-            "Partial measurement"
-        } else if self.entries.is_empty() {
-            "Empty folder"
-        } else if self.omitted > 0 {
-            "Largest files shown"
-        } else {
-            return;
-        };
-        row.sub = Some(label.into());
-        if self.omitted > 0 {
-            row.lines.push(format!(
-                "{} more files are included in the total.",
-                sys::fmt_count(self.omitted as u64)
-            ));
-        }
+        row.sub = self.page_label().or_else(|| {
+            if self.has_partial_measurements() {
+                Some("Partial measurement".into())
+            } else if self.empty() {
+                Some("No local entries".into())
+            } else {
+                row.sub.take()
+            }
+        });
     }
 }
 
@@ -149,119 +213,194 @@ fn ordinary_entry(entry: io::Result<DirEntry>) -> io::Result<Option<(DirEntry, M
     Ok((!is_reparse(&meta)).then_some((entry, meta)))
 }
 
-fn measure(root: &Path, budget: &mut Budget<'_>) -> (SizeInfo, bool) {
-    let mut stack = vec![root.to_path_buf()];
-    let mut size = SizeInfo::default();
-    let mut partial = false;
-    while let Some(dir) = stack.pop() {
-        if !budget.take() {
-            return (size, true);
-        }
-        if !fs::symlink_metadata(&dir).is_ok_and(|meta| meta.is_dir() && !is_reparse(&meta)) {
-            partial = true;
-            continue;
-        }
-        let Ok(listing) = fs::read_dir(dir) else {
-            partial = true;
+fn file_usage(path: &Path) -> (Usage, bool) {
+    let allocation = file_allocation(path);
+    let usage = match allocation {
+        FileAllocation::Unique(bytes) => Usage {
+            bytes,
+            files: 1,
+            partial: false,
+        },
+        FileAllocation::Shared | FileAllocation::Unavailable => Usage {
+            files: 1,
+            partial: true,
+            ..Usage::default()
+        },
+    };
+    (usage, matches!(allocation, FileAllocation::Shared))
+}
+
+fn list(path: &Path) -> io::Result<ReadDir> {
+    if !fs::symlink_metadata(path).is_ok_and(|meta| meta.is_dir() && !is_reparse(&meta)) {
+        return Err(io::Error::other("Directory is unavailable"));
+    }
+    fs::read_dir(path)
+}
+
+fn measure(root: &Path, budget: &mut Budget<'_>) -> Usage {
+    let Ok(listing) = list(root) else {
+        return Usage {
+            partial: true,
+            ..Usage::default()
+        };
+    };
+    let mut stack = vec![listing];
+    let mut usage = Usage::default();
+    while let Some(listing) = stack.last_mut() {
+        let Some(item) = listing.next() else {
+            stack.pop();
             continue;
         };
-        for item in listing {
-            if !budget.take() {
-                return (size, true);
-            }
-            match ordinary_entry(item) {
-                Ok(Some((entry, meta))) if meta.is_dir() => stack.push(entry.path()),
-                Ok(Some((_, meta))) if meta.is_file() => {
-                    size.logical_bytes = size.logical_bytes.saturating_add(meta.len());
-                    size.file_count += 1;
-                }
-                Err(_) => partial = true,
-                _ => {}
-            }
+        if !budget.take() {
+            usage.partial = true;
+            break;
+        }
+        match ordinary_entry(item) {
+            Ok(Some((entry, meta))) if meta.is_dir() => match list(&entry.path()) {
+                Ok(listing) => stack.push(listing),
+                Err(_) => usage.partial = true,
+            },
+            Ok(Some((entry, meta))) if meta.is_file() => usage.add(file_usage(&entry.path()).0),
+            Err(_) => usage.partial = true,
+            _ => {}
         }
     }
-    (size, partial)
+    usage
+}
+
+fn indexed_usage(index: Option<&DiskIndex>, path: &Path) -> Option<Usage> {
+    let size = index?.size_of(path)?;
+    Some(Usage {
+        bytes: size.allocated_bytes?,
+        files: size.file_count,
+        partial: false,
+    })
 }
 
 pub(super) fn read(
     path: PathBuf,
+    offset: usize,
     index: Option<&DiskIndex>,
     cancel: &AtomicBool,
 ) -> Result<FolderContents, String> {
     if !real_directory(&path) {
         return Err(UNSAFE_PATH.into());
     }
-    let listing = fs::read_dir(&path).map_err(|e| format!("Could not read the folder: {e}"))?;
+    let listing = fs::read_dir(&path).map_err(|e| format!("Could not read the folder ({e})"))?;
     let mut budget = Budget {
         cancel,
         remaining: MAX_MEASURED_ENTRIES,
         deadline: Instant::now() + MEASUREMENT_TIME,
     };
-    let mut partial = false;
-    let mut folders = Vec::new();
-    let mut files = Vec::new();
-    let mut total = 0u64;
-    let mut file_count = 0usize;
-    for item in listing {
+    let mut entries = Vec::new();
+    let mut more = false;
+    let mut listing_partial = false;
+    let mut page_found = offset == 0;
+    for (at, item) in listing.enumerate() {
         if cancel.load(Ordering::Relaxed) {
-            partial = true;
+            listing_partial = true;
             break;
         }
-        match ordinary_entry(item) {
-            Ok(Some((entry, meta))) => {
-                let entry = Entry {
-                    path: entry.path(),
-                    name: entry.file_name().to_string_lossy().into_owned(),
-                    is_dir: meta.is_dir(),
-                    size: file_size(&meta),
-                    partial: false,
-                };
-                if entry.is_dir {
-                    folders.push(entry);
-                } else {
-                    total = total.saturating_add(entry.size.logical_bytes);
-                    file_count += 1;
-                    files.push(entry);
-                    if files.len() == 2 * MAX_FILES {
-                        files.select_nth_unstable_by(MAX_FILES, Entry::by_size);
-                        files.truncate(MAX_FILES);
-                    }
-                }
-            }
-            Err(_) => partial = true,
-            Ok(None) => {}
+        if at < offset {
+            continue;
         }
-    }
-    for entry in &mut folders {
-        (entry.size, entry.partial) = match index.and_then(|ix| ix.size_of(&entry.path)) {
-            Some(size) => (size, false),
-            None => measure(&entry.path, &mut budget),
+        page_found = true;
+        if at - offset == PAGE_SIZE {
+            more = true;
+            break;
+        }
+        let (entry, meta) = match ordinary_entry(item) {
+            Ok(Some(entry)) => entry,
+            Ok(None) => continue,
+            Err(_) => {
+                listing_partial = true;
+                continue;
+            }
         };
-        partial |= entry.partial;
-        total = total.saturating_add(entry.size.logical_bytes);
+        let path = entry.path();
+        let is_dir = meta.is_dir();
+        let (usage, shared) = if is_dir {
+            (
+                indexed_usage(index, &path).unwrap_or_else(|| measure(&path, &mut budget)),
+                false,
+            )
+        } else {
+            file_usage(&path)
+        };
+        entries.push(Entry {
+            path,
+            name: entry.file_name().to_string_lossy().into_owned(),
+            is_dir,
+            usage,
+            shared,
+        });
     }
-    files.sort_by(Entry::by_size);
-    files.truncate(MAX_FILES);
-    let omitted = file_count - files.len();
-    folders.extend(files);
-    folders.sort_by(Entry::by_size);
+    if !page_found && !listing_partial {
+        return read(path, 0, index, cancel);
+    }
+    entries.sort_by(|a, b| {
+        b.usage
+            .bytes
+            .cmp(&a.usage.bytes)
+            .then_with(|| a.name.cmp(&b.name))
+    });
+    let usage = indexed_usage(index, &path).unwrap_or_else(|| {
+        let mut subtotal = Usage {
+            partial: listing_partial || offset > 0 || more,
+            ..Usage::default()
+        };
+        for entry in &entries {
+            subtotal.add(entry.usage);
+        }
+        subtotal
+    });
     Ok(FolderContents {
         path,
-        entries: folders,
-        total,
-        partial,
-        omitted,
+        offset,
+        entries,
+        more,
+        usage,
+        listing_partial,
     })
 }
 
-fn file_size(meta: &Metadata) -> SizeInfo {
-    if meta.is_file() {
-        SizeInfo {
-            logical_bytes: meta.len(),
-            file_count: 1,
-            allocated_bytes: None,
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use xiox_disktree::Node;
+
+    #[test]
+    fn indexed_folders_use_physical_allocation_in_rows_and_shares() {
+        let index = DiskIndex::from_nodes(
+            r"C:\",
+            vec![
+                Node {
+                    is_dir: true,
+                    ..Default::default()
+                },
+                Node {
+                    is_dir: true,
+                    name: Some("Cache".into()),
+                    ..Default::default()
+                },
+                Node {
+                    parent: 1,
+                    size: 64 * 1024,
+                    alloc: 4096,
+                    ..Default::default()
+                },
+            ],
+        );
+        let path = PathBuf::from(r"C:\Cache");
+        let row = Entry {
+            usage: indexed_usage(Some(&index), &path).unwrap(),
+            path,
+            name: "Cache".into(),
+            is_dir: true,
+            shared: false,
         }
-    } else {
-        SizeInfo::default()
+        .row(40_960);
+        assert_eq!(row.bytes, Some(4096));
+        assert_eq!(row.cells, ["1", "10%"]);
     }
 }

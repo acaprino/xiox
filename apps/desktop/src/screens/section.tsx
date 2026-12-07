@@ -53,6 +53,7 @@ export function SectionScreen({ c, app, view, field }: { c: Controller; app: App
   const hasOptions = panelOptions(view).length > 0;
   const addDev = blank ? null : storageAddDevAction(view);
   const up = view.section === 'storage' ? view.actions.find((a) => a.id === 'up') : undefined;
+  const browse = view.section === 'storage' ? view.actions.find((a) => a.id === 'browseDrive') : undefined;
   const location = view.section === 'storage' ? `${view.title} ${view.subtitle}` : view.section;
   useFocusKept(location);
   const layout = layoutChoice(view);
@@ -73,10 +74,14 @@ export function SectionScreen({ c, app, view, field }: { c: Controller; app: App
     <>
       {app?.profileMismatch ? <ProfileNote text={app.profileMismatch} /> : null}
       {view.notices.map((notice, at) => <Notice key={`${at}:${notice.text}`} notice={notice} />)}
+      {browse ? (
+        <Button variant="outline" size="sm" disabled={!browse.enabled}
+          onAction={() => c.send('storage', actionIntent('storage', browse.id))}>{browse.label}</Button>
+      ) : null}
       {up ? (
         <>
           <Button variant="outline" size="sm" disabled={!up.enabled} onAction={() => c.send('storage', actionIntent('storage', up.id))}>{up.label}</Button>
-          <Button variant="ghost" size="sm" onAction={() => c.show('cleanup')}>Review Cleanup</Button>
+          <Button variant="ghost" size="sm" onAction={() => c.show('cleanup')}>Open Cleanup for all locations</Button>
         </>
       ) : null}
       {view.search ? <Cell grow><Search c={c} view={view} field={field} /></Cell> : null}

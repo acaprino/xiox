@@ -1192,8 +1192,32 @@ fn storage_cleanup_suggestions_use_only_completed_previews_under_the_folder() {
         ),
     ];
     let folder = Path::new(r"c:\Users\u\Cache");
-    assert!(state.preview_names_in(folder).is_empty());
+    state.native_found = vec![(
+        "native:python_bytecode".into(),
+        "Python bytecode caches".into(),
+        NativeFound {
+            candidates: vec![native::NativeCandidate {
+                path: PathBuf::from(r"C:\Users\u\Cache\data.pyc"),
+                bytes: 12,
+                files: 1,
+            }],
+            ..Default::default()
+        },
+    )];
+    assert!(state.preview_in(folder).is_none());
     state.clean_view = CleanView::Analyzed;
     state.clean_end = Some(CleanEnd::Done);
-    assert_eq!(state.preview_names_in(folder), ["Browser cache"]);
+    let matches = state.preview_in(folder).unwrap();
+    let shown: Vec<_> = matches
+        .iter()
+        .map(|m| (m.label, m.bytes, m.files))
+        .collect();
+    assert_eq!(
+        shown,
+        [("Python bytecode caches", 12, 1), ("Browser cache", 8, 1)]
+    );
+    assert!(state
+        .preview_in(Path::new(r"C:\Users\u\Empty"))
+        .unwrap()
+        .is_empty());
 }

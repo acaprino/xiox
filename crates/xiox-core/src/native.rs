@@ -44,6 +44,15 @@ pub struct NativeFound {
     pub skipped: u64,
     /// Su cosa può agire `clean` (canali, percorsi dei `.lnk`, `"clipboard"`…).
     pub items: Vec<String>,
+    /// File or directory candidates with a known location, for Storage's read-only preview.
+    pub candidates: Vec<NativeCandidate>,
+}
+
+#[derive(Debug, Clone)]
+pub struct NativeCandidate {
+    pub path: PathBuf,
+    pub bytes: u64,
+    pub files: u64,
 }
 
 /// Esito della pulizia di una voce.

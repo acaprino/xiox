@@ -13,6 +13,7 @@ export function actionIntent(s: SectionId, id: string, focus?: string | null): A
     case 'fix': return s === 'registry' ? { kind: 'openFix' } : null;
     case 'cancel': return s === 'cleanup' || s === 'developers' || s === 'storage' ? { kind: 'cancel' } : null;
     case 'explore': return s === 'storage' && focus ? { kind: 'explore', row: focus } : null;
+    case 'browseDrive': return s === 'storage' ? { kind: 'browseDrive' } : null;
     case 'up': return s === 'storage' ? { kind: 'up' } : null;
     case 'open': return s === 'storage' && focus ? { kind: 'openFolder', row: focus } : null;
     case 'addDev': return s === 'storage' && focus ? { kind: 'addToDevelopers', row: focus } : null;

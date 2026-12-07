@@ -45,6 +45,8 @@ pub struct Core {
     mismatch: Option<(String, String)>,
     version: String,
     rev: u64,
+    shown: Option<SectionId>,
+    storage_preview: Option<(PathBuf, NoticeView)>,
     notifier: SharedNotifier,
 }
 
@@ -95,6 +97,8 @@ impl Core {
             mismatch: None,
             version: o.version,
             rev: 0,
+            shown: None,
+            storage_preview: None,
             notifier,
         }
     }
@@ -154,8 +158,12 @@ impl Core {
     /// The page opens a section. Developers keeps its analysis across section switches; opening
     /// Cleanup refreshes the running-process snapshot so closed apps unlock right away.
     pub fn show(&mut self, s: SectionId) -> SectionView {
+        self.shown = Some(s);
         if s == SectionId::Cleanup {
             self.cleanup.refresh_processes();
+        }
+        if s == SectionId::Storage {
+            self.poll(SectionId::Cleanup);
         }
         self.view(s)
     }
@@ -163,6 +171,10 @@ impl Core {
     /// The section's view now: its workers are polled first, and it gets the next revision.
     pub fn view(&mut self, s: SectionId) -> SectionView {
         self.poll(s);
+        if s == SectionId::Storage && self.shown == Some(SectionId::Storage) {
+            self.storage
+                .refresh_if_stale(self.notifier.clone(), self.admin);
+        }
         let mut v = match s {
             SectionId::Cleanup => self.cleanup.view(self.admin),
             SectionId::Registry => self.registry.view(),
@@ -176,28 +188,61 @@ impl Core {
 
     fn poll(&mut self, s: SectionId) {
         match s {
-            SectionId::Cleanup => self.cleanup.poll(),
+            SectionId::Cleanup => {
+                let active = self.cleanup.busy();
+                let cleaning = self.cleanup.clean_view == CleanView::Cleaned;
+                self.cleanup.poll();
+                if active && !self.cleanup.busy() {
+                    self.storage_preview = None;
+                    if cleaning {
+                        self.storage.invalidate();
+                    }
+                    if self.shown == Some(SectionId::Storage) {
+                        self.notifier.notify(SectionId::Storage);
+                    }
+                }
+            }
             SectionId::Registry => self.registry.poll(),
             SectionId::Developers => self.dev.poll(),
             SectionId::Storage => self.storage.poll(),
         }
     }
 
-    fn storage_view(&self) -> SectionView {
+    fn storage_view(&mut self) -> SectionView {
         let mut view = self.storage.view(self.admin);
         if let Some(path) = self.storage.folder_path().filter(|_| view.job.is_none()) {
-            let names = self.cleanup.preview_names_in(path);
-            let text = if names.is_empty() {
-                "Run Cleanup’s Analyze to check for removable files in this folder.".into()
-            } else {
-                let count = crate::sys::plural(names.len(), "option", "options");
-                format!("Last Cleanup analysis found files here in {count}. Review the preview in Cleanup.")
+            if let Some((_, notice)) = self
+                .storage_preview
+                .as_ref()
+                .filter(|(cached, _)| cached == path)
+            {
+                view.notices.push(notice.clone());
+                return view;
+            }
+            let (text, more) = match self.cleanup.preview_in(path) {
+                None => ("Run Analyze in Cleanup to see matches for this folder. Cleanup scans all locations.".into(), Vec::new()),
+                Some(matches) if matches.is_empty() => ("The last Cleanup analysis found no file matches for this folder.".into(), Vec::new()),
+                Some(matches) => {
+                    let count = crate::sys::plural(matches.len(), "option", "options");
+                    let more = matches.into_iter().map(|item| {
+                        let size = crate::sys::fmt_size(item.bytes);
+                        if item.files == 0 {
+                            format!("{} · {size} in the preview", item.label)
+                        } else {
+                            let files = crate::sys::plural(item.files, "file", "files");
+                            format!("{} · {files} · {size} in the preview", item.label)
+                        }
+                    }).collect();
+                    (format!("Folder preview matches {count}. Cleanup acts on the selected options across all locations."), more)
+                }
             };
-            view.notices.push(NoticeView {
+            let notice = NoticeView {
                 tone: Tone::Info,
                 text,
-                more: names.into_iter().map(str::to_owned).collect(),
-            });
+                more,
+            };
+            self.storage_preview = Some((path.to_path_buf(), notice.clone()));
+            view.notices.push(notice);
         }
         view
     }
@@ -248,6 +293,9 @@ impl Core {
                 Ok(())
             }
         }?;
+        if self.cleanup.busy() {
+            self.storage_preview = None;
+        }
         Ok(self.view(SectionId::Cleanup))
     }
 
@@ -327,7 +375,9 @@ impl Core {
             StorageIntent::Cancel => self.storage.cancel_job()?,
             StorageIntent::Explore { row } => self.storage.explore(&row, n)?,
             StorageIntent::SetExpanded { row, open } => self.storage.set_expanded(&row, open, n)?,
-            StorageIntent::Up => self.storage.up()?,
+            StorageIntent::BrowseDrive => self.storage.browse_drive(n)?,
+            StorageIntent::TurnPage { row } => self.storage.turn_page(&row, n)?,
+            StorageIntent::Up => self.storage.up(n)?,
             StorageIntent::OpenFolder { row } => self.storage.open_folder(&row)?,
             StorageIntent::AddToDevelopers { row } => {
                 let dir = self.storage.resolve_folder_for_dev(&row)?;

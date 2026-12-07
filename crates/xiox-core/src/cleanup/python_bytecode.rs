@@ -124,6 +124,11 @@ fn analyze(ctx: &NativeCtx) -> NativeFound {
                     continue;
                 };
                 found.items.push(preview);
+                found.candidates.push(crate::native::NativeCandidate {
+                    path,
+                    bytes,
+                    files: 1,
+                });
                 found.count += 1;
                 found.files += 1;
                 found.bytes = found.bytes.saturating_add(bytes);

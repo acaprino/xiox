@@ -224,6 +224,22 @@ pub enum DirCheck {
 
 // ─────────────────────────────── measuring ───────────────────────────────
 
+/// Allocation that can be attributed to an individual ordinary file.
+pub enum FileAllocation {
+    Unique(u64),
+    Shared,
+    Unavailable,
+}
+
+/// Read physical file allocation without opening the data stream for reading.
+pub fn file_allocation(path: &Path) -> FileAllocation {
+    match sys::file_info(&verbatim(path)) {
+        Some(info) if info.nlinks > 1 => FileAllocation::Shared,
+        Some(info) => FileAllocation::Unique(info.alloc),
+        None => FileAllocation::Unavailable,
+    }
+}
+
 /// Walk `root` (never through links) and measure it.
 ///
 /// `logical_bytes` = sum of file lengths. `allocated_bytes` = real on-disk allocation as

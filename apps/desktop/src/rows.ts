@@ -158,7 +158,11 @@ export function sortStorageTree(rows: RowView[], order: Order): RowView[] {
     if (siblings) siblings.push(row);
     else children.set(row.parent, [row]);
   }
-  const ordered = (parent: string | null) => byValue(children.get(parent) ?? [], order.value, order.desc);
+  const ordered = (parent: string | null) => {
+    const siblings = children.get(parent) ?? [];
+    return [...byValue(siblings.filter((row) => !row.storagePage), order.value, order.desc),
+      ...siblings.filter((row) => row.storagePage)];
+  };
   const pending = ordered(null).reverse();
   const sorted: RowView[] = [];
   while (pending.length > 0) {

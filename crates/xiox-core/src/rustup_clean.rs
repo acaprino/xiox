@@ -218,6 +218,11 @@ pub fn analyze(fs: &dyn RustupFs, env: &Env, cancel: &AtomicBool) -> NativeFound
         out.files = out.files.saturating_add(files);
         out.bytes = out.bytes.saturating_add(bytes);
         out.items.push(entry.name);
+        out.candidates.push(crate::native::NativeCandidate {
+            path: entry.path,
+            bytes,
+            files,
+        });
     }
     out
 }

@@ -29,7 +29,12 @@ function Name({ c, row, withLevel, busy }: { c: Controller; row: RowView; withLe
   const line = blocked ? row.why : row.sub;
   return (
     <Column gap="xs">
-      {row.explorable ? (
+      {row.storagePage ? (
+        <Cluster wrap={false}>
+          <Button variant="link" size="inline" disabled={busy}
+            onAction={() => c.send('storage', { kind: 'turnPage', row: row.id })}>{row.name}</Button>
+        </Cluster>
+      ) : row.explorable ? (
         <Cluster wrap={false}>
           <Button
             variant="link" size="inline" aria-label={`Explore ${row.name}`} disabled={busy}
@@ -233,7 +238,8 @@ export function List({ c, view, rows }: { c: Controller; view: SectionView; rows
         const act = listKey(event);
         if (act?.kind === 'primary') {
           event.preventDefault();
-          if (row.expanded !== undefined) c.setOpen(row, !row.expanded);
+          if (row.storagePage && !busy) void c.send('storage', { kind: 'turnPage', row: row.id });
+          else if (row.expanded !== undefined) c.setOpen(row, !row.expanded);
           else if (row.explorable && !busy) void c.send('storage', actionIntent('storage', 'explore', row.id));
           else c.primary();
         } else if (act?.kind === 'toggle') {

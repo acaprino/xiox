@@ -18,6 +18,8 @@ mod recycle;
 mod tests;
 
 pub use fsops::measure as measure_dir;
+pub use fsops::{FileAllocation, file_allocation};
+pub use parallel::{Cancel, ParallelRemover, Tick, remove_files_parallel, worker_count};
 pub use recycle::{recycle_room, shortfall};
 pub use parallel::{Cancel, ParallelRemover, Tick, remove_files_parallel, worker_count};
 

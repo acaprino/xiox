@@ -203,6 +203,7 @@ export class MockModel {
   /** Where closeDialog and cancel go back to; undefined = Home. */
   private readonly back: Partial<Record<SectionId, string>> = {};
   private readonly ticks: Record<SectionId, number> = { cleanup: 0, registry: 0, developers: 0, storage: 0 };
+  private readonly storageBranches = new Set<string>();
 
   constructor(fixture: Fixture) {
     this.tray = structuredClone(fixture.sentinel);
@@ -309,6 +310,18 @@ export class MockModel {
     if (view.job && LANDS[s][this.state[s]] !== undefined) {
       view.job = { ...view.job, fraction: Math.min(this.ticks[s], TICKS) / TICKS };
     }
+    if (s === 'storage' && this.state[s] === 'drive') {
+      const parents = new Set(view.rows.map((row) => row.parent));
+      const open = new Set<string>();
+      view.rows = view.rows.filter((row) => {
+        if (row.parent !== null && !open.has(row.parent)) return false;
+        if (parents.has(row.id)) {
+          row.expanded = this.storageBranches.has(row.id);
+          if (row.expanded) open.add(row.id);
+        }
+        return true;
+      });
+    }
     return view;
   }
 
@@ -355,6 +368,10 @@ export class MockModel {
       const target = (intent as { target: string }).target;
       const next = target === 'highlights' ? 'highlights' : target.startsWith('drive:') ? 'drive' : '';
       if (STORAGE_VIEWS.includes(here) && STORAGE_VIEWS.includes(next)) this.goTo(s, next);
+    } else if (kind === 'setExpanded' && s === 'storage' && here === 'drive') {
+      if (!this.current(s).rows.some((row) => row.parent === intent.row)) return;
+      if (intent.open) this.storageBranches.add(intent.row);
+      else this.storageBranches.delete(intent.row);
     } else if (kind === 'toggle') {
       if (!this.frozen(s)) this.toggle(s, (intent as { row: string }).row);
     } else if (kind === 'selectAll') {

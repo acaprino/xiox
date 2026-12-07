@@ -46,9 +46,16 @@ fn analyze(ctx: &NativeCtx, kind: Kind) -> NativeFound {
             found.count += 1;
             found.files += size.files;
             found.bytes = found.bytes.saturating_add(size.bytes);
-            found
-                .detail
-                .push(format!("{} ({})", path.display(), xiox_model::fmt_size(size.bytes)));
+            found.detail.push(format!(
+                "{} ({})",
+                path.display(),
+                xiox_model::fmt_size(size.bytes)
+            ));
+            found.candidates.push(crate::native::NativeCandidate {
+                path,
+                bytes: size.bytes,
+                files: size.files,
+            });
         } else {
             found.skipped += 1;
         }
