@@ -1172,3 +1172,28 @@ fn a_write_that_fails_is_shown_under_the_options() {
     let v = st.view(false);
     assert!(v.options.iter().any(|o| matches!(o, OptionView::Text { text, tone: Tone::Error, .. } if text.starts_with("Choices not saved: "))));
 }
+#[test]
+fn storage_cleanup_suggestions_use_only_completed_previews_under_the_folder() {
+    let mut state = CleanupState::new();
+    let preview = |path| rules::RuleFound {
+        files: vec![(PathBuf::from(path), 8)],
+        ..Default::default()
+    };
+    state.rule_found = vec![
+        (
+            "here".into(),
+            "Browser cache".into(),
+            preview(r"C:\Users\U\Cache\data"),
+        ),
+        (
+            "elsewhere".into(),
+            "Other cache".into(),
+            preview(r"C:\Users\u\Cache2\data"),
+        ),
+    ];
+    let folder = Path::new(r"c:\Users\u\Cache");
+    assert!(state.preview_names_in(folder).is_empty());
+    state.clean_view = CleanView::Analyzed;
+    state.clean_end = Some(CleanEnd::Done);
+    assert_eq!(state.preview_names_in(folder), ["Browser cache"]);
+}

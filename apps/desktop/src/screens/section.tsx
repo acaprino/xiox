@@ -1,6 +1,7 @@
 // The content of a section: its panel (the title, what is chosen, Details and Options; under them the search and the layout of the list) and in it the
 // list, the report that replaces it, or what stands in its place: nothing to show (with the action that starts the work), a wait, an error.
 import { useEffect, useMemo, useRef, useState, type Ref } from 'react';
+import { useFocusKept } from '@acaprino/imago';
 import { useMedia } from '@acaprino/sigrid';
 import { Empty, SearchField } from '@acaprino/sigrid/components';
 import { Panel } from '@acaprino/sigrid/layout';
@@ -51,6 +52,9 @@ export function SectionScreen({ c, app, view, field }: { c: Controller; app: App
   const anyOpen = groups.some((g) => !foldedGroups(ui, view).has(g.id));
   const hasOptions = panelOptions(view).length > 0;
   const addDev = blank ? null : storageAddDevAction(view);
+  const up = view.section === 'storage' ? view.actions.find((a) => a.id === 'up') : undefined;
+  const location = view.section === 'storage' ? `${view.title} ${view.subtitle}` : view.section;
+  useFocusKept(location);
   const layout = layoutChoice(view);
   // Beside Options in a wide window; under the header in a narrow one, whose row wraps (the header's does not, and would run off the page).
   const wide = useMedia('(width >= 860px)');
@@ -69,6 +73,12 @@ export function SectionScreen({ c, app, view, field }: { c: Controller; app: App
     <>
       {app?.profileMismatch ? <ProfileNote text={app.profileMismatch} /> : null}
       {view.notices.map((notice, at) => <Notice key={`${at}:${notice.text}`} notice={notice} />)}
+      {up ? (
+        <>
+          <Button variant="outline" size="sm" disabled={!up.enabled} onAction={() => c.send('storage', actionIntent('storage', up.id))}>{up.label}</Button>
+          <Button variant="ghost" size="sm" onAction={() => c.show('cleanup')}>Review Cleanup</Button>
+        </>
+      ) : null}
       {view.search ? <Cell grow><Search c={c} view={view} field={field} /></Cell> : null}
       {groups.length >= 2 ? (
         <Button variant="outline" size="sm" disabled={searching(view)} onClick={() => c.foldAll(anyOpen)}>{anyOpen ? 'Fold all' : 'Open all'}</Button>
@@ -105,9 +115,9 @@ export function SectionScreen({ c, app, view, field }: { c: Controller; app: App
           description={waiting ? (view.job?.detail ?? undefined) : (view.empty?.text ?? 'Nothing to show.')}
           action={waiting
             ? <Progress inline aria-label={view.job?.label ?? 'Working'} value={view.job ? Math.round(view.job.fraction * 100) : null} />
-            : start === null ? undefined : <Button variant="outline" onClick={() => { void c.send(view.section, actionIntent(view.section, start.id)); }}>{start.label}</Button>}
+            : start === null || up !== undefined ? undefined : <Button variant="outline" onClick={() => { void c.send(view.section, actionIntent(view.section, start.id)); }}>{start.label}</Button>}
         />
-      ) : <List c={c} view={view} rows={rows} />}
+      ) : <List key={location} c={c} view={view} rows={rows} />}
     </Panel>
   );
 }

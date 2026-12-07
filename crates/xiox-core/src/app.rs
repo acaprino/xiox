@@ -167,7 +167,7 @@ impl Core {
             SectionId::Cleanup => self.cleanup.view(self.admin),
             SectionId::Registry => self.registry.view(),
             SectionId::Developers => self.dev.view(self.admin),
-            SectionId::Storage => self.storage.view(self.admin),
+            SectionId::Storage => self.storage_view(),
         };
         self.rev += 1;
         v.rev = self.rev;
@@ -181,6 +181,25 @@ impl Core {
             SectionId::Developers => self.dev.poll(),
             SectionId::Storage => self.storage.poll(),
         }
+    }
+
+    fn storage_view(&self) -> SectionView {
+        let mut view = self.storage.view(self.admin);
+        if let Some(path) = self.storage.folder_path().filter(|_| view.job.is_none()) {
+            let names = self.cleanup.preview_names_in(path);
+            let text = if names.is_empty() {
+                "Run Cleanup’s Analyze to check for removable files in this folder.".into()
+            } else {
+                let count = crate::sys::plural(names.len(), "option", "options");
+                format!("Last Cleanup analysis found files here in {count}. Review the preview in Cleanup.")
+            };
+            view.notices.push(NoticeView {
+                tone: Tone::Info,
+                text,
+                more: names.into_iter().map(str::to_owned).collect(),
+            });
+        }
+        view
     }
 
     // ---------- intents (page -> Rust) ----------
@@ -306,6 +325,8 @@ impl Core {
             StorageIntent::Select { target } => self.storage.select(&target)?,
             StorageIntent::Analyze => self.storage.analyze(n, admin)?,
             StorageIntent::Cancel => self.storage.cancel_job()?,
+            StorageIntent::Explore { row } => self.storage.explore(&row, n)?,
+            StorageIntent::Up => self.storage.up()?,
             StorageIntent::OpenFolder { row } => self.storage.open_folder(&row)?,
             StorageIntent::AddToDevelopers { row } => {
                 let dir = self.storage.resolve_folder_for_dev(&row)?;
@@ -681,22 +702,25 @@ mod tests {
     #[test]
     fn storage_add_to_developers_adds_root_and_shows_notice() {
         let mut c = core();
-        c.storage.set_scan(crate::storage::StorageScan {
-            drives: vec![],
-            highlights: vec![crate::storage::Highlight {
-                id: "hl:downloads".into(),
-                title: "Downloads folder".into(),
-                kind: "Personal folder".into(),
-                path: PathBuf::from(r"C:\Users\u\Downloads"),
-                is_dir: true,
-                bytes: Some(1_000_000_000),
-                size_text: None,
-                summary: "Personal folder".into(),
-                guidance: vec![],
-                detail: vec![],
-            }],
-            ..Default::default()
-        });
+        c.storage.set_scan(
+            crate::storage::StorageScan {
+                drives: vec![],
+                highlights: vec![crate::storage::Highlight {
+                    id: "hl:downloads".into(),
+                    title: "Downloads folder".into(),
+                    kind: "Personal folder".into(),
+                    path: PathBuf::from(r"C:\Users\u\Downloads"),
+                    is_dir: true,
+                    bytes: Some(1_000_000_000),
+                    size_text: None,
+                    summary: "Personal folder".into(),
+                    guidance: vec![],
+                    detail: vec![],
+                }],
+                ..Default::default()
+            },
+            None,
+        );
         let v = c
             .storage(StorageIntent::AddToDevelopers {
                 row: "hl:downloads".into(),

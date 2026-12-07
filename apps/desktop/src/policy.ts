@@ -29,10 +29,10 @@ export function panelOptions(view: Pick<SectionView, 'nav' | 'section' | 'option
 /** The actions that start the work of a section: an empty list offers the one that is enabled. */
 const START_ACTIONS: ReadonlySet<string> = new Set(['analyze', 'scan']);
 
-/** Actions shown in the window bar. Reports keep actions that work there. Storage puts Add to Developers in its panel. */
+/** Actions shown in the window bar. Reports keep actions that work there. Storage keeps folder navigation in its panel. */
 export function barActions(view: Pick<SectionView, 'section' | 'actions' | 'report'>): ActionView[] {
   if (view.report !== null) return view.actions.filter((action) => action.enabled);
-  return view.section === 'storage' ? view.actions.filter((a) => a.id !== 'addDev') : view.actions;
+  return view.section === 'storage' ? view.actions.filter((a) => a.id !== 'addDev' && a.id !== 'up') : view.actions;
 }
 
 /** Secondary Storage action placed in the panel toolbar once results are on screen. */

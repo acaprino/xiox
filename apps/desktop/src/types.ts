@@ -31,6 +31,7 @@ export type OptionView =
 export interface ColumnView { title: string; kind: ColumnKind }
 export interface RowView {
   id: string; kind: RowKind; parent: string | null; check: Check; enabled: boolean;
+  explorable?: boolean;
   name: string; sub: string | null; level: LevelView | null; cells: string[];
   bytes: number | null; sizeText: string | null; muted: boolean; why: string | null;
   detail: [string, string][]; lines: string[];
@@ -78,5 +79,6 @@ export type DevIntent =
   | { kind: 'setAck'; on: boolean } | { kind: 'setRemember'; on: boolean } | { kind: 'confirm' } | { kind: 'permanent' } | { kind: 'closeDialog' } | { kind: 'cancel' };
 export type StorageIntent =
   | { kind: 'select'; target: string } | { kind: 'analyze' } | { kind: 'cancel' }
+  | { kind: 'explore'; row: string } | { kind: 'up' }
   | { kind: 'openFolder'; row: string } | { kind: 'addToDevelopers'; row: string };
 export type AnyIntent = CleanupIntent | RegistryIntent | DevIntent | StorageIntent;

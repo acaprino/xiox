@@ -12,6 +12,8 @@ export function actionIntent(s: SectionId, id: string, focus?: string | null): A
     case 'clean': return s === 'cleanup' || s === 'developers' ? { kind: 'openConfirm' } : null;
     case 'fix': return s === 'registry' ? { kind: 'openFix' } : null;
     case 'cancel': return s === 'cleanup' || s === 'developers' || s === 'storage' ? { kind: 'cancel' } : null;
+    case 'explore': return s === 'storage' && focus ? { kind: 'explore', row: focus } : null;
+    case 'up': return s === 'storage' ? { kind: 'up' } : null;
     case 'open': return s === 'storage' && focus ? { kind: 'openFolder', row: focus } : null;
     case 'addDev': return s === 'storage' && focus ? { kind: 'addToDevelopers', row: focus } : null;
     default: return null;

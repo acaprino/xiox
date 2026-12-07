@@ -4,8 +4,9 @@
 //! disks, and duplicate numbered install folders in `Program Files`).
 //!
 //! Nothing here ever deletes or modifies files or system settings. The only actions are safe
-//! read-only handoffs: opening a folder or file in Windows Explorer and adding a folder to
-//! Developers' extra roots.
+//! read-only navigation and handoffs to Explorer and Developers.
+
+mod folder;
 
 use crate::dev::{BUSY, NOTHING_TO_CANCEL};
 use crate::notify::{Outbox, SectionId, SharedNotifier};
@@ -17,7 +18,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::sync::Arc;
 use std::time::Instant;
-use xiox_disktree::TreeDir;
+use xiox_disktree::{DiskIndex, TreeDir};
 use xiox_model::{path_key, DirIndex, SizeInfo};
 
 /// Target id of the Highlights view in the sidebar.
@@ -109,7 +110,8 @@ pub struct StorageScan {
 /// Messages sent from the background Storage scan thread.
 pub enum StorageMsg {
     Step(String, f32),
-    Scanned(StorageScan),
+    Scanned(StorageScan, Option<Arc<DiskIndex>>),
+    Explored(Result<folder::FolderContents, String>),
 }
 
 /// Worker seams so unit tests run without touching disks or launching Explorer.
@@ -126,6 +128,8 @@ impl StorageWorkers {
 pub struct StorageState {
     target: String,
     pub(crate) scan: Option<StorageScan>,
+    index: Option<Arc<DiskIndex>>,
+    folders: Vec<folder::FolderContents>,
     job: Option<Receiver<StorageMsg>>,
     cancel: Option<Arc<AtomicBool>>,
     text: String,
@@ -146,6 +150,8 @@ impl StorageState {
         StorageState {
             target: HIGHLIGHTS_TARGET.into(),
             scan: None,
+            index: None,
+            folders: Vec::new(),
             job: None,
             cancel: None,
             text: String::new(),
@@ -169,7 +175,7 @@ impl StorageState {
         self.cancel.as_ref().is_some_and(|c| c.load(Ordering::SeqCst))
     }
 
-    pub fn set_scan(&mut self, scan: StorageScan) {
+    pub(crate) fn set_scan(&mut self, scan: StorageScan, index: Option<Arc<DiskIndex>>) {
         self.notice = None;
         self.error = None;
         let valid_target = self.target == HIGHLIGHTS_TARGET
@@ -178,6 +184,8 @@ impl StorageState {
             self.target = HIGHLIGHTS_TARGET.into();
         }
         self.scan = Some(scan);
+        self.index = index;
+        self.folders.clear();
     }
 
     pub fn set_notice(&mut self, tone: Tone, text: String) {
@@ -205,8 +213,19 @@ impl StorageState {
                     self.text = t;
                     self.progress = p;
                 }
-                StorageMsg::Scanned(scan) => {
-                    self.set_scan(scan);
+                StorageMsg::Scanned(scan, index) => {
+                    self.set_scan(scan, index);
+                    done = true;
+                }
+                StorageMsg::Explored(result) => {
+                    if self.cancelling() {
+                        self.set_notice(Tone::Warn, "Folder inspection cancelled.".into());
+                    } else {
+                        match result {
+                            Ok(contents) => self.folders.push(contents),
+                            Err(reason) => self.error = Some(reason),
+                        }
+                    }
                     done = true;
                 }
             }
@@ -230,6 +249,7 @@ impl StorageState {
         if target == HIGHLIGHTS_TARGET {
             self.target = HIGHLIGHTS_TARGET.into();
             self.notice = None;
+            self.folders.clear();
             return Ok(());
         }
         let known = self.scan.as_ref().is_some_and(|s| s.drives.iter().any(|d| drive_target(d.letter) == target));
@@ -238,24 +258,78 @@ impl StorageState {
         }
         self.target = target.to_string();
         self.notice = None;
+        self.folders.clear();
         Ok(())
     }
 
     pub fn analyze(&mut self, notifier: SharedNotifier, admin: bool) -> Result<(), String> {
+        let scan = self.workers.scan;
+        self.start_job(
+            notifier,
+            "Inspecting drives…".into(),
+            move |cancel, out| scan(admin, cancel, out),
+        )?;
+        self.index = None;
+        Ok(())
+    }
+
+    fn start_job(
+        &mut self,
+        notifier: SharedNotifier,
+        text: String,
+        work: impl FnOnce(Arc<AtomicBool>, Outbox<StorageMsg>) + Send + 'static,
+    ) -> Result<(), String> {
         if self.busy() {
             return Err(BUSY.into());
         }
         self.error = None;
         self.notice = None;
-        self.text = "Inspecting drives…".into();
+        self.text = text;
         self.progress = 0.0;
         let cancel = Arc::new(AtomicBool::new(false));
         let (tx, rx) = channel();
         self.job = Some(rx);
         self.cancel = Some(cancel.clone());
-        let work = self.workers.scan;
-        std::thread::spawn(move || work(admin, cancel, Outbox::new(tx, notifier, SectionId::Storage)));
+        std::thread::spawn(move || work(cancel, Outbox::new(tx, notifier, SectionId::Storage)));
         Ok(())
+    }
+
+    pub(crate) fn explore(&mut self, row: &str, notifier: SharedNotifier) -> Result<(), String> {
+        if self.busy() {
+            return Err(BUSY.into());
+        }
+        let (path, is_dir) = self.row_target(row)?;
+        if !is_dir || !is_safe_local_path(&path) {
+            return Err(UNSAFE_PATH.into());
+        }
+        let index = self.index.clone();
+        self.start_job(
+            notifier,
+            format!("Measuring {}…", path.display()),
+            move |cancel, out| {
+                out.send(StorageMsg::Explored(folder::read(
+                    path,
+                    index.as_deref(),
+                    &cancel,
+                )));
+            },
+        )
+    }
+
+    pub(crate) fn up(&mut self) -> Result<(), String> {
+        if self.busy() {
+            return Err(BUSY.into());
+        }
+        self.folders
+            .pop()
+            .ok_or_else(|| UNKNOWN_TARGET.to_string())?;
+        self.error = None;
+        self.notice = None;
+        Ok(())
+    }
+
+    pub(crate) fn folder_path(&self) -> Option<&Path> {
+        self.folders.last().map(|f| f.path.as_path())
     }
 
     pub fn cancel_job(&mut self) -> Result<(), String> {
@@ -268,6 +342,12 @@ impl StorageState {
 
     /// Resolves a row id from the current scan to `(path, is_dir)`.
     pub fn row_target(&self, row: &str) -> Result<(PathBuf, bool), String> {
+        if let Some(folder) = self.folders.last() {
+            return folder
+                .entry(row)
+                .map(|(p, is_dir)| (p.to_path_buf(), is_dir))
+                .ok_or_else(|| UNKNOWN_ROW.into());
+        }
         let scan = self.scan.as_ref().ok_or_else(|| NO_SCAN.to_string())?;
         if let Some(h) = scan.highlights.iter().find(|h| h.id == row) {
             return Ok((h.path.clone(), h.is_dir));
@@ -347,6 +427,13 @@ impl StorageState {
     }
 
     fn title(&self) -> String {
+        if let Some(path) = self.folder_path() {
+            return path
+                .file_name()
+                .unwrap_or(path.as_os_str())
+                .to_string_lossy()
+                .into_owned();
+        }
         match self.current_drive() {
             Some(d) => format!("Drive {}:", d.letter),
             None => "Highlights".into(),
@@ -354,6 +441,14 @@ impl StorageState {
     }
 
     fn subtitle(&self) -> String {
+        if let Some(folder) = self.folders.last() {
+            return format!(
+                "{} · {}{}",
+                folder.path.display(),
+                if folder.partial { "≥ " } else { "" },
+                sys::fmt_size(folder.total)
+            );
+        }
         let Some(scan) = &self.scan else {
             return String::new();
         };
@@ -372,7 +467,7 @@ impl StorageState {
 
     fn columns(&self) -> Vec<ColumnView> {
         let col = |title: &str, kind| ColumnView { title: title.into(), kind };
-        if self.target == HIGHLIGHTS_TARGET {
+        if self.target == HIGHLIGHTS_TARGET && self.folders.is_empty() {
             vec![col("Location", ColumnKind::Name), col("Kind", ColumnKind::Cell), col("Size", ColumnKind::Size)]
         } else {
             vec![
@@ -440,6 +535,9 @@ impl StorageState {
     }
 
     fn rows(&self) -> Vec<RowView> {
+        if let Some(folder) = self.folders.last() {
+            return folder.rows();
+        }
         let Some(scan) = &self.scan else {
             return Vec::new();
         };
@@ -460,6 +558,16 @@ impl StorageState {
             EmptyView {
                 title: "Inspecting storage".into(),
                 text: "Reading fixed drives to find the largest folders, virtual disks and system files.".into(),
+            }
+        } else if let Some(folder) = self.folders.last() {
+            EmptyView {
+                title: if folder.partial {
+                    "No entries could be measured"
+                } else {
+                    "No local files or folders"
+                }
+                .into(),
+                text: "Use “Up one level” to return to the previous list.".into(),
             }
         } else if self.scan.is_none() {
             EmptyView {
@@ -493,6 +601,26 @@ impl StorageState {
                 text: "Analysis cancelled: some drives or folders were skipped.".into(),
                 more: Vec::new(),
             });
+        }
+        if let Some(folder) = self.folders.last() {
+            if folder.partial {
+                out.push(NoticeView {
+                    tone: Tone::Warn,
+                    text: "Partial sizes. Some entries could not be read or measured within the scan limit. Open a subfolder to measure it on its own.".into(),
+                    more: Vec::new(),
+                });
+            }
+            if folder.omitted > 0 {
+                out.push(NoticeView {
+                    tone: Tone::Info,
+                    text: format!(
+                        "Showing {} entries by measured size. {} more entries are included in the total.",
+                        folder::MAX_ROWS,
+                        sys::fmt_count(folder.omitted as u64)
+                    ),
+                    more: Vec::new(),
+                });
+            }
         }
         out
     }
@@ -541,6 +669,15 @@ impl StorageState {
             enabled: !busy && has_rows,
             primary: false,
         });
+        if !self.folders.is_empty() {
+            v.push(ActionView {
+                id: "up".into(),
+                label: "Up one level".into(),
+                key: None,
+                enabled: !busy,
+                primary: false,
+            });
+        }
         v
     }
 
@@ -589,6 +726,7 @@ fn highlight_row(h: &Highlight) -> RowView {
     RowView {
         check: Check::None,
         enabled: true,
+        explorable: h.is_dir && is_safe_local_path(&h.path),
         name: h.title.clone(),
         sub: Some(h.summary.clone()),
         cells: vec![h.kind.clone()],
@@ -642,6 +780,7 @@ fn drive_rows(drive: &DriveInfo) -> Vec<RowView> {
             check: Check::None,
             enabled: true,
             name: entry.dir.name.clone(),
+            explorable: is_safe_local_path(&entry.dir.path),
             sub: Some(entry.dir.path.display().to_string()),
             cells: vec![sys::fmt_count(entry.dir.size.file_count), share.clone()],
             bytes: Some(bytes),
@@ -1338,14 +1477,17 @@ fn real_scan(admin: bool, cancel: Arc<AtomicBool>, outbox: Outbox<StorageMsg>) {
         collect_highlights(index.as_ref(), &env, &cancel)
     };
 
-    outbox.send(StorageMsg::Scanned(StorageScan {
-        drives,
-        highlights,
-        warnings,
-        elapsed_ms: started.elapsed().as_millis() as u64,
-        used_mft,
-        cancelled: cancel.load(Ordering::Relaxed),
-    }));
+    outbox.send(StorageMsg::Scanned(
+        StorageScan {
+            drives,
+            highlights,
+            warnings,
+            elapsed_ms: started.elapsed().as_millis() as u64,
+            used_mft,
+            cancelled: cancel.load(Ordering::Relaxed),
+        },
+        index.map(Arc::new),
+    ));
 }
 
 #[cfg(test)]
@@ -1422,7 +1564,56 @@ mod tests {
 
     fn quick_scan(_admin: bool, _cancel: Arc<AtomicBool>, out: Outbox<StorageMsg>) {
         out.send(StorageMsg::Step("Reading MFT…".into(), 0.5));
-        out.send(StorageMsg::Scanned(sample_scan()));
+        out.send(StorageMsg::Scanned(sample_scan(), None));
+    }
+
+    fn finish_job(state: &mut StorageState) {
+        let deadline = Instant::now() + std::time::Duration::from_secs(5);
+        while state.busy() && Instant::now() < deadline {
+            state.poll();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(!state.busy());
+    }
+
+    #[test]
+    fn exploration_opens_children_past_the_drive_overview_and_returns_to_the_parent() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = xiox_model::normalize_path(temp.path()).join(r"Users\u\AppData");
+        let cache = path.join(r"Local\Vendor\Cache");
+        std::fs::create_dir_all(&cache).unwrap();
+        std::fs::write(cache.join("data.bin"), [0; 100]).unwrap();
+        std::fs::write(path.join("direct.txt"), [0; 10]).unwrap();
+        let mut scan = sample_scan();
+        scan.highlights[0].path = path;
+        scan.highlights[0].is_dir = true;
+        let id = scan.highlights[0].id.clone();
+        let mut state = StorageState::new();
+        state.set_scan(scan, None);
+
+        state.explore(&id, notifier()).unwrap();
+        finish_job(&mut state);
+        let app_data = state.view(false);
+        assert_eq!(app_data.title, "AppData");
+        assert_eq!(app_data.rows[0].name, "Local");
+        assert_eq!(app_data.rows[0].bytes, Some(100));
+        assert!(app_data.rows[0].explorable);
+        assert_eq!(app_data.rows[1].name, "direct.txt");
+        assert_eq!(app_data.rows[1].bytes, Some(10));
+        assert!(!app_data.rows[1].explorable);
+        assert!(state.explore(&app_data.rows[1].id, notifier()).is_err());
+
+        state.explore(&app_data.rows[0].id, notifier()).unwrap();
+        finish_job(&mut state);
+        let local = state.view(false);
+        assert_eq!(local.rows[0].name, "Vendor");
+        state.explore(&local.rows[0].id, notifier()).unwrap();
+        finish_job(&mut state);
+        assert_eq!(state.view(false).rows[0].name, "Cache");
+        state.up().unwrap();
+        assert_eq!(state.view(false).title, "Local");
+        state.up().unwrap();
+        assert_eq!(state.view(false).rows, app_data.rows);
     }
 
     #[test]
@@ -1482,14 +1673,7 @@ mod tests {
         assert_eq!(err(st.select("drive:C")), UNKNOWN_TARGET);
 
         st.analyze(notifier(), true).unwrap();
-        for _ in 0..500 {
-            st.poll();
-            if !st.busy() {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
-        assert!(!st.busy());
+        finish_job(&mut st);
         let hl = st.view(true);
         assert_eq!(hl.nav.iter().map(|n| n.id.as_str()).collect::<Vec<_>>(), ["highlights", "drive:C"]);
         assert_eq!(hl.rows.len(), 2);

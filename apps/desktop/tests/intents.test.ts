@@ -25,6 +25,9 @@ test('actions, buttons and options map to their section\'s intent', () => {
   assert.deepEqual(actionIntent('storage', 'cancel'), { kind: 'cancel' });
   assert.deepEqual(actionIntent('storage', 'open', 'hl:downloads'), { kind: 'openFolder', row: 'hl:downloads' });
   assert.equal(actionIntent('storage', 'open', null), null);
+  assert.deepEqual(actionIntent('storage', 'explore', 'dir:C:2'), { kind: 'explore', row: 'dir:C:2' });
+  assert.equal(actionIntent('storage', 'explore', null), null);
+  assert.deepEqual(actionIntent('storage', 'up'), { kind: 'up' });
   assert.deepEqual(actionIntent('storage', 'addDev', 'dir:C:0'), { kind: 'addToDevelopers', row: 'dir:C:0' });
   assert.equal(actionIntent('storage', 'addDev', null), null);
   // An id that belongs to another section, or to none, sends nothing.

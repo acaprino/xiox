@@ -10,7 +10,7 @@
 use crate::notify::{Outbox, SectionId, SharedNotifier};
 use crate::{browserdb, cleaner, native, rules, sys};
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::sync::Arc;
@@ -476,6 +476,36 @@ impl CleanupState {
     /// Un lavoro di pulizia o di analisi è in corso.
     pub fn busy(&self) -> bool {
         self.clean_job.is_some()
+    }
+
+    /// Cleanup candidates inside a Storage folder, from the last completed preview.
+    pub(crate) fn preview_names_in(&self, folder: &Path) -> Vec<&str> {
+        if self.clean_view != CleanView::Analyzed || self.clean_end != Some(CleanEnd::Done) {
+            return Vec::new();
+        }
+        let key = xiox_model::path_key(folder);
+        let prefix = format!("{}\\", key.trim_end_matches('\\'));
+        let inside = |(path, _): &(PathBuf, u64)| {
+            (path != folder && path.starts_with(folder))
+                || xiox_model::path_key(path).starts_with(&prefix)
+        };
+        let builtin =
+            cleaner::CATEGORIES
+                .iter()
+                .zip(&self.found)
+                .filter_map(|(category, found)| {
+                    found
+                        .as_ref()
+                        .filter(|f| f.files.iter().any(inside))
+                        .map(|_| category.name)
+                });
+        let rules = self.rule_found.iter().filter_map(|(_, label, found)| {
+            (!found.cancelled && found.files.iter().any(inside)).then_some(label.as_str())
+        });
+        let mut names: Vec<_> = builtin.chain(rules).collect();
+        names.sort_unstable();
+        names.dedup();
+        names
     }
 
     /// Almeno una voce da pulire è scelta (e non bloccata): abilita «Analizza» e «Avvia pulizia».
