@@ -8,6 +8,7 @@
 //! `native:<id>`, vedi `rules::native_key`) e lancia [`run_natives`] nel
 //! thread del job.
 
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use xiox_rules::{Env, Guard};

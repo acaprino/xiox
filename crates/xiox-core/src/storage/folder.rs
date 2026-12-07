@@ -213,8 +213,8 @@ fn ordinary_entry(entry: io::Result<DirEntry>) -> io::Result<Option<(DirEntry, M
     Ok((!is_reparse(&meta)).then_some((entry, meta)))
 }
 
-fn file_usage(path: &Path) -> (Usage, bool) {
-    let allocation = file_allocation(path);
+fn file_usage(path: &Path, metadata: &Metadata) -> (Usage, bool) {
+    let allocation = file_allocation(path, metadata.file_attributes());
     let usage = match allocation {
         FileAllocation::Unique(bytes) => Usage {
             bytes,
@@ -260,7 +260,9 @@ fn measure(root: &Path, budget: &mut Budget<'_>) -> Usage {
                 Ok(listing) => stack.push(listing),
                 Err(_) => usage.partial = true,
             },
-            Ok(Some((entry, meta))) if meta.is_file() => usage.add(file_usage(&entry.path()).0),
+            Ok(Some((entry, meta))) if meta.is_file() => {
+                usage.add(file_usage(&entry.path(), &meta).0)
+            }
             Err(_) => usage.partial = true,
             _ => {}
         }
@@ -325,7 +327,7 @@ pub(super) fn read(
                 false,
             )
         } else {
-            file_usage(&path)
+            file_usage(&path, &meta)
         };
         entries.push(Entry {
             path,
@@ -367,6 +369,10 @@ pub(super) fn read(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::{Seek, SeekFrom, Write};
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::System::Ioctl::FSCTL_SET_SPARSE;
+    use windows_sys::Win32::System::IO::DeviceIoControl;
     use xiox_disktree::Node;
 
     #[test]
@@ -402,5 +408,41 @@ mod tests {
         .row(40_960);
         assert_eq!(row.bytes, Some(4096));
         assert_eq!(row.cells, ["1", "10%"]);
+    }
+
+    #[test]
+    fn sparse_file_rows_report_allocated_bytes() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = xiox_model::normalize_path(temp.path());
+        let path = root.join("sparse.vhdx");
+        let mut file = fs::File::create(path).unwrap();
+        let mut returned = 0;
+        // SAFETY: the file handle is live and SET_SPARSE accepts empty input and output buffers.
+        let marked = unsafe {
+            DeviceIoControl(
+                file.as_raw_handle(),
+                FSCTL_SET_SPARSE,
+                std::ptr::null(),
+                0,
+                std::ptr::null_mut(),
+                0,
+                &mut returned,
+                std::ptr::null_mut(),
+            )
+        };
+        assert_ne!(marked, 0, "test requires an NTFS temporary directory");
+        let length = 64 * 1024 * 1024;
+        file.set_len(length).unwrap();
+        file.seek(SeekFrom::Start(1 << 20)).unwrap();
+        file.write_all(&[1; 4096]).unwrap();
+        file.sync_all().unwrap();
+        drop(file);
+        let contents = read(root, 0, None, &AtomicBool::new(false)).unwrap();
+        let rows = contents.rows(4 * length);
+        let bytes = rows[0].bytes.unwrap();
+        assert!(
+            bytes >= 4096 && bytes < length,
+            "reported {bytes} bytes for a sparse {length}-byte file"
+        );
     }
 }

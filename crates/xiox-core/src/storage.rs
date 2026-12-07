@@ -1315,7 +1315,7 @@ fn scan_root_files(root: &Path, min_bytes: u64) -> Vec<RootFile> {
                 .into_owned();
             if !name.is_empty() && name != "." && name != ".." {
                 let path = root.join(&name);
-                if let FileAllocation::Unique(bytes) = file_allocation(&path) {
+                if let FileAllocation::Unique(bytes) = file_allocation(&path, attrs) {
                     if bytes >= min_bytes {
                         out.push(RootFile { name, path, bytes });
                     }
@@ -1398,7 +1398,8 @@ fn walk_top_tree(
                 continue;
             }
             if md.is_file() {
-                if let FileAllocation::Unique(allocated) = file_allocation(&path) {
+                use std::os::windows::fs::MetadataExt;
+                if let FileAllocation::Unique(allocated) = file_allocation(&path, md.file_attributes()) {
                     bytes = bytes.saturating_add(allocated);
                 }
                 files += 1;
@@ -1971,13 +1972,13 @@ mod tests {
         let app_data = state.view(false);
         assert_eq!(app_data.title, "AppData");
         assert_eq!(app_data.rows[0].name, "Local");
-        let FileAllocation::Unique(allocated) = file_allocation(&data) else {
+        let FileAllocation::Unique(allocated) = file_allocation(&data, 0) else {
             panic!("temporary file allocation")
         };
         assert_eq!(app_data.rows[0].bytes, Some(allocated));
         assert!(app_data.rows[0].explorable);
         assert_eq!(app_data.rows[1].name, "direct.txt");
-        let FileAllocation::Unique(allocated) = file_allocation(&direct) else {
+        let FileAllocation::Unique(allocated) = file_allocation(&direct, 0) else {
             panic!("temporary file allocation")
         };
         assert_eq!(app_data.rows[1].bytes, Some(allocated));

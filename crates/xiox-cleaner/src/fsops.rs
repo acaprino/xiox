@@ -47,8 +47,9 @@ mod sys {
     use std::os::windows::io::AsRawHandle;
     use std::path::Path;
     use windows_sys::Win32::Storage::FileSystem::{
+        FILE_ATTRIBUTE_COMPRESSED, FILE_ATTRIBUTE_SPARSE_FILE, FILE_COMPRESSION_INFO,
         FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_ID_INFO, FILE_READ_ATTRIBUTES,
-        FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_STANDARD_INFO, FileIdInfo,
+        FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_STANDARD_INFO, FileCompressionInfo, FileIdInfo,
         FileStandardInfo, GetFileInformationByHandleEx,
     };
 
@@ -62,7 +63,7 @@ mod sys {
         pub id: Option<(u64, [u8; 16])>,
     }
 
-    pub fn file_info(p: &Path) -> Option<FileInfo> {
+    pub fn file_info(p: &Path, attributes: u32) -> Option<FileInfo> {
         let f = OpenOptions::new()
             .access_mode(FILE_READ_ATTRIBUTES)
             .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
@@ -96,7 +97,24 @@ mod sys {
                     id = Some((idi.VolumeSerialNumber, idi.FileId.Identifier));
                 }
             }
-            Some(FileInfo { alloc: std_info.AllocationSize.max(0) as u64, nlinks: std_info.NumberOfLinks, id })
+            let alloc = if attributes & (FILE_ATTRIBUTE_COMPRESSED | FILE_ATTRIBUTE_SPARSE_FILE) != 0
+                && std_info.NumberOfLinks == 1
+            {
+                let mut compression: FILE_COMPRESSION_INFO = std::mem::zeroed();
+                if GetFileInformationByHandleEx(
+                    h,
+                    FileCompressionInfo,
+                    (&mut compression as *mut FILE_COMPRESSION_INFO).cast(),
+                    size_of::<FILE_COMPRESSION_INFO>() as u32,
+                ) == 0
+                {
+                    return None;
+                }
+                compression.CompressedFileSize
+            } else {
+                std_info.AllocationSize
+            };
+            Some(FileInfo { alloc: alloc.max(0) as u64, nlinks: std_info.NumberOfLinks, id })
         }
     }
 
@@ -183,7 +201,7 @@ mod sys {
         pub nlinks: u32,
         pub id: Option<(u64, [u8; 16])>,
     }
-    pub fn file_info(_p: &Path) -> Option<FileInfo> {
+    pub fn file_info(_p: &Path, _attributes: u32) -> Option<FileInfo> {
         None
     }
     pub fn link_is_dir(p: &Path) -> bool {
@@ -232,8 +250,8 @@ pub enum FileAllocation {
 }
 
 /// Read physical file allocation without opening the data stream for reading.
-pub fn file_allocation(path: &Path) -> FileAllocation {
-    match sys::file_info(&verbatim(path)) {
+pub fn file_allocation(path: &Path, attributes: u32) -> FileAllocation {
+    match sys::file_info(&verbatim(path), attributes) {
         Some(info) if info.nlinks > 1 => FileAllocation::Shared,
         Some(info) => FileAllocation::Unique(info.alloc),
         None => FileAllocation::Unavailable,
@@ -273,7 +291,7 @@ pub fn measure_counted(root: &Path) -> (SizeInfo, u64) {
             let len = entry.metadata().map(|m| m.len()).unwrap_or(0);
             logical += len;
             count += 1;
-            match sys::file_info(&path) {
+            match sys::file_info(&path, 0) {
                 Some(fi) if fi.nlinks > 1 => {
                     if let Some(id) = fi.id {
                         linked.entry(id).or_insert((fi.alloc, 0, fi.nlinks)).1 += 1;
