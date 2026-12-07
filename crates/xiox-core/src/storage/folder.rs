@@ -1,6 +1,7 @@
 //! Paged Storage inspection. Folder totals use the NTFS snapshot or a bounded allocation walk.
 
 use super::{is_safe_local_path, share_text, UNSAFE_PATH};
+use crate::cleanup::cache_files::{local_metadata, ordinary};
 use crate::sys;
 use crate::view::{blank_row, RowKind, RowView};
 use std::fs::{self, DirEntry, Metadata, ReadDir};
@@ -9,7 +10,6 @@ use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
-use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
 use xiox_cleaner::{file_allocation, FileAllocation};
 use xiox_disktree::DiskIndex;
 use xiox_model::DirIndex;
@@ -196,21 +196,14 @@ impl Budget<'_> {
     }
 }
 
-fn is_reparse(meta: &Metadata) -> bool {
-    meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
-}
-
 fn real_directory(path: &Path) -> bool {
-    is_safe_local_path(path)
-        && path
-            .ancestors()
-            .all(|p| fs::symlink_metadata(p).is_ok_and(|meta| meta.is_dir() && !is_reparse(&meta)))
+    is_safe_local_path(path) && local_metadata(path).is_some_and(|meta| meta.is_dir())
 }
 
 fn ordinary_entry(entry: io::Result<DirEntry>) -> io::Result<Option<(DirEntry, Metadata)>> {
     let entry = entry?;
     let meta = entry.metadata()?;
-    Ok((!is_reparse(&meta)).then_some((entry, meta)))
+    Ok(ordinary(&meta).then_some((entry, meta)))
 }
 
 fn file_usage(path: &Path, metadata: &Metadata) -> (Usage, bool) {
@@ -231,7 +224,7 @@ fn file_usage(path: &Path, metadata: &Metadata) -> (Usage, bool) {
 }
 
 fn list(path: &Path) -> io::Result<ReadDir> {
-    if !fs::symlink_metadata(path).is_ok_and(|meta| meta.is_dir() && !is_reparse(&meta)) {
+    if !fs::symlink_metadata(path).is_ok_and(|meta| meta.is_dir() && ordinary(&meta)) {
         return Err(io::Error::other("Directory is unavailable"));
     }
     fs::read_dir(path)

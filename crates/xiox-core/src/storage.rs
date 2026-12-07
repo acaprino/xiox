@@ -1319,6 +1319,7 @@ fn scan_root_files(root: &Path, min_bytes: u64) -> Vec<RootFile> {
                     if bytes >= min_bytes {
                         out.push(RootFile { name, path, bytes });
                     }
+                }
             }
         }
         // SAFETY: `handle` is valid; `data` is valid writable storage.
