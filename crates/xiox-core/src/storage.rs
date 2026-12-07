@@ -136,10 +136,12 @@ pub struct Browsing {
     branches: BranchPages,
 }
 
-/// Worker seams so unit tests run without touching disks or launching Explorer.
+type ScanStorage = fn(bool, &AtomicBool, &Outbox<StorageMsg>) -> (StorageScan, Option<Arc<DiskIndex>>);
+
+/// Worker seams so unit tests can substitute the disk scanner and Explorer.
 #[derive(Clone, Copy)]
 pub struct StorageWorkers {
-    pub scan: fn(bool, &AtomicBool, &Outbox<StorageMsg>) -> (StorageScan, Option<Arc<DiskIndex>>),
+    pub scan: ScanStorage,
     pub open: fn(&Path, bool) -> Result<(), String>,
 }
 
@@ -357,6 +359,7 @@ impl StorageState {
             );
             out.send(StorageMsg::Scanned(scan, index, browsing));
         })?;
+        self.index = None;
         self.refresh_queued = false;
         Ok(())
     }
