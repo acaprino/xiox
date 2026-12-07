@@ -46,6 +46,9 @@ function Body({ c, view, dialog }: { c: Controller; view: SectionView; dialog: D
       {dialog.ack === null ? null : (
         <Checkbox label="I have read the warnings" checked={dialog.ack} onCheckedChange={(on) => { void c.send(view.section, { kind: 'setAck', on: on === true }); }} />
       )}
+      {dialog.remember === null ? null : (
+        <Checkbox label="Don't ask again for these items" checked={dialog.remember} onCheckedChange={(on) => { void c.send(view.section, { kind: 'setRemember', on: on === true }); }} />
+      )}
     </Column>
   );
 }

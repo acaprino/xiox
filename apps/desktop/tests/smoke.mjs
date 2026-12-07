@@ -217,6 +217,11 @@ try {
     await settle(page);
     expect(await sent(page, 'cleanup', 'setAck', (a) => a.intent.on === true), 'ticking Cleanup warnings sent no setAck');
     expect(await dialog.getByRole('button', { name: 'Clean 8 items' }).isEnabled(), 'ticking Cleanup warnings did not enable Clean 8 items');
+    const cleanupRemember = dialog.getByRole('checkbox', { name: "Don't ask again for these items" });
+    expect(await cleanupRemember.count() === 1, 'Cleanup confirmation lacks «Don\'t ask again for these items»');
+    await tick(cleanupRemember);
+    await settle(page);
+    expect(await sent(page, 'cleanup', 'setRemember', (a) => a.intent.on === true), 'ticking Don\'t ask again sent no setRemember');
     await page.screenshot({ path: `${out}cleanup-confirm.png` });
     await fit(page, 'cleanup confirm');
     await page.keyboard.press('Escape');
@@ -365,6 +370,10 @@ try {
     await page.getByRole('heading', { name: 'About Xiox' }).waitFor();
     expect(await page.getByText('Version').count() >= 1, 'About does not say the version');
     expect(await page.getByRole('switch', { name: 'Glass window' }).count() === 0, 'a browser has no glass: the switch is for a window of its own');
+    expect(await page.getByRole('heading', { name: 'Confirmations' }).count() === 1, 'Settings lacks Confirmations');
+    const restoreConfirmations = page.getByRole('button', { name: 'Restore confirmations' });
+    expect(await restoreConfirmations.count() === 1, 'Settings lacks Restore confirmations');
+    expect(await restoreConfirmations.isDisabled(), 'Restore confirmations is enabled when nothing is remembered');
     await page.screenshot({ path: `${out}settings.png` });
     // The tray's switches go to Rust; without the tray there is no start with Windows.
     const startWithWindows = page.getByRole('switch', { name: 'Start with Windows' });

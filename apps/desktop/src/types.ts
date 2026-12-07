@@ -11,6 +11,7 @@ export type ColumnKind = 'name' | 'cell' | 'count' | 'level' | 'size';
 
 export interface AppInfo { version: string; admin: boolean; ramTotalBytes: number; profileMismatch: string | null; fake: boolean }
 export interface AboutView { version: string; winapp2: string; attribution: string }
+export interface ConfirmationsView { remembered: number }
 /** The tray program's switches; `available` is false in a window that must not touch it (`--only-root`). */
 export interface SentinelSettings { inTray: boolean; startWithWindows: boolean; watch: boolean }
 export interface AlertView { atMs: number; title: string; text: string }
@@ -40,7 +41,7 @@ export interface ButtonView { id: string; label: string; enabled: boolean; prima
 export interface DialogView {
   id: string; title: string; text: string[]; summary: string[]; permanent: boolean; rows: [string, string][];
   warningsTitle: string | null; warnings: string[]; cautionTitle: string | null; cautions: [string, string][];
-  ack: boolean | null; error: string | null; buttons: ButtonView[];
+  ack: boolean | null; remember: boolean | null; error: string | null; buttons: ButtonView[];
 }
 export interface ReportLine { item: string; why: string; path: string }
 export interface ReportItem { name: string; freedBytes: number; removed: number; left: number; note: string | null; lines: string[] }
@@ -64,7 +65,7 @@ export interface CmdError { kind: 'refused' | 'failed'; message: string }
 export type CleanupIntent =
   | { kind: 'toggle'; row: string } | { kind: 'selectAll'; on: boolean } | { kind: 'setOnlyOld'; on: boolean }
   | { kind: 'setHideEmpty'; on: boolean } | { kind: 'search'; text: string } | { kind: 'analyze' }
-  | { kind: 'openConfirm' } | { kind: 'setAck'; on: boolean } | { kind: 'confirm' }
+  | { kind: 'openConfirm' } | { kind: 'setAck'; on: boolean } | { kind: 'setRemember'; on: boolean } | { kind: 'confirm' }
   | { kind: 'closeDialog' } | { kind: 'cancel' } | { kind: 'openKeepList' } | { kind: 'refreshProcesses' };
 export type RegistryIntent =
   | { kind: 'toggleCategory'; index: number } | { kind: 'toggle'; row: string } | { kind: 'selectAll'; on: boolean }
@@ -74,7 +75,7 @@ export type DevIntent =
   | { kind: 'setInactiveDays'; days: number } | { kind: 'setCopyShare'; percent: number } | { kind: 'setRemoveMode'; mode: 'recycle' | 'permanent' } | { kind: 'setLayout'; layout: 'tree' | 'flat' }
   | { kind: 'setScanRoots'; on: boolean }
   | { kind: 'selectRoot'; index: number | null } | { kind: 'removeRoot' } | { kind: 'analyze' } | { kind: 'openConfirm' }
-  | { kind: 'setAck'; on: boolean } | { kind: 'confirm' } | { kind: 'permanent' } | { kind: 'closeDialog' } | { kind: 'cancel' };
+  | { kind: 'setAck'; on: boolean } | { kind: 'setRemember'; on: boolean } | { kind: 'confirm' } | { kind: 'permanent' } | { kind: 'closeDialog' } | { kind: 'cancel' };
 export type StorageIntent =
   | { kind: 'select'; target: string } | { kind: 'analyze' } | { kind: 'cancel' }
   | { kind: 'openFolder'; row: string } | { kind: 'addToDevelopers'; row: string };

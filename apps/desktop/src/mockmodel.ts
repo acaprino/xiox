@@ -113,7 +113,7 @@
 //
 // `go(s, state)` jumps to a named state (smoke only): resets the tick counter and `back`.
 
-import type { AutoClean, AboutView, AnyIntent, AppInfo, Check, DialogView, RowView, SectionId, SectionView, SentinelSettings, SentinelView } from './types.ts';
+import type { AutoClean, AboutView, AnyIntent, AppInfo, Check, ConfirmationsView, DialogView, RowView, SectionId, SectionView, SentinelSettings, SentinelView } from './types.ts';
 
 export interface Fixture {
   app: AppInfo;
@@ -196,6 +196,7 @@ function recount(rows: RowView[]): void {
 
 export class MockModel {
   private tray: SentinelView;
+  private remembered = 0;
   private readonly work: Fixture['views'];
   private readonly state: Record<SectionId, string>;
   private readonly revs: Record<SectionId, number>;
@@ -226,6 +227,15 @@ export class MockModel {
   setSentinel(settings: SentinelSettings): SentinelView {
     this.tray = { ...this.tray, ...settings };
     return this.sentinel();
+  }
+
+  confirmations(): ConfirmationsView {
+    return { remembered: this.remembered };
+  }
+
+  resetConfirmations(): ConfirmationsView {
+    this.remembered = 0;
+    return this.confirmations();
   }
 
   /** Opens a section: its current view. */
@@ -357,6 +367,8 @@ export class MockModel {
       this.resetAck(s);
     } else if (kind === 'setAck' && (s === 'developers' || s === 'cleanup')) {
       this.setAck(s, (intent as { on: boolean }).on);
+    } else if (kind === 'setRemember' && (s === 'developers' || s === 'cleanup')) {
+      this.setRemember(s, (intent as { on: boolean }).on);
     } else if (runRule(s, intent) !== null) {
       this.run(s, intent);
     } else if (kind === 'closeDialog') {
@@ -408,10 +420,18 @@ export class MockModel {
     if (primary) primary.enabled = on;
   }
 
+  private setRemember(s: SectionId, on: boolean): void {
+    const dialog: DialogView | null = this.current(s).dialog;
+    if (!dialog || dialog.remember === null) return;
+    dialog.remember = on;
+  }
+
   /** A dialog that opens again must not start pre-checked. */
   private resetAck(s: SectionId): void {
     const dialog = this.current(s).dialog;
-    if (!dialog || dialog.ack === null) return;
+    if (!dialog) return;
+    if (dialog.remember !== null) dialog.remember = false;
+    if (dialog.ack === null) return;
     dialog.ack = false;
     const primary = dialog.buttons.find((b) => b.primary);
     if (primary) primary.enabled = false;
@@ -423,6 +443,7 @@ export class MockModel {
     const dialog = this.current(s).dialog;
     const button = dialog?.buttons.find((b) => b.id === rule.button);
     if (!dialog || !button || !button.enabled || (dialog.ack !== null && !dialog.ack)) return;
+    if (dialog.remember === true) this.remembered += Math.max(dialog.rows.length, 1);
     // `back` stays what it was when the dialog opened; a cancelled clean forgets it, a closed report ignores it.
     this.goTo(s, rule.busy);
   }

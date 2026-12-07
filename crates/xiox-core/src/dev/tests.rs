@@ -1,6 +1,6 @@
 use super::*;
-use xiox_model::{Artifact, ArtifactKind, BlockReason, GitState, SizeInfo};
 use std::path::PathBuf;
+use xiox_model::{Artifact, ArtifactKind, BlockReason, GitState, SizeInfo};
 
 fn report(id: &str, status: ProjectStatus, preselected: bool, bytes: u64) -> ProjectReport {
     ProjectReport {
@@ -20,7 +20,11 @@ fn report(id: &str, status: ProjectStatus, preselected: bool, bytes: u64) -> Pro
             path: PathBuf::from(format!(r"D:\p\{id}\target")),
             kind: ArtifactKind::RustTarget,
             label: "Build Rust (target)".into(),
-            size: SizeInfo { logical_bytes: bytes, allocated_bytes: None, file_count: 1 },
+            size: SizeInfo {
+                logical_bytes: bytes,
+                allocated_bytes: None,
+                file_count: 1,
+            },
             verified: true,
             class: xiox_model::Class::Build,
             level: xiox_model::Level::Recommended,
@@ -61,23 +65,43 @@ fn session(id: &str, blocked: Option<&str>, file: bool, bytes: u64) -> ArchivedS
 fn only_free_projects_are_selectable() {
     assert!(selectable(&report("a", ProjectStatus::Inactive, true, 1)));
     assert!(selectable(&report("b", ProjectStatus::Recent, false, 1)));
-    assert!(selectable(&report("c", ProjectStatus::NoSessions, false, 1)));
-    for st in [ProjectStatus::InUse, ProjectStatus::Blocked, ProjectStatus::Unreachable] {
+    assert!(selectable(&report(
+        "c",
+        ProjectStatus::NoSessions,
+        false,
+        1
+    )));
+    for st in [
+        ProjectStatus::InUse,
+        ProjectStatus::Blocked,
+        ProjectStatus::Unreachable,
+    ] {
         assert!(!selectable(&report("x", st, false, 1)), "{st:?}");
     }
     let mut blocked = report("d", ProjectStatus::Recent, false, 1);
     blocked.blocked_by.push(BlockReason::DirtyGit);
     assert!(!selectable(&blocked));
-    for st in [ProjectStatus::InUse, ProjectStatus::Blocked, ProjectStatus::Unreachable] {
+    for st in [
+        ProjectStatus::InUse,
+        ProjectStatus::Blocked,
+        ProjectStatus::Unreachable,
+    ] {
         let mut r = report("x", st, false, 1);
         r.reason = "modifiche non salvate".into();
         let why = locked_why(&r);
         assert!(why.starts_with("The project "), "{why}");
-        assert_eq!(why.contains("modifiche non salvate"), st != ProjectStatus::InUse, "{why}");
+        assert_eq!(
+            why.contains("modifiche non salvate"),
+            st != ProjectStatus::InUse,
+            "{why}"
+        );
     }
     let mut empty = report("e", ProjectStatus::Inactive, false, 0);
     empty.artifacts.clear();
-    assert!(!selectable(&empty), "un progetto senza artefatti non ha nulla da togliere");
+    assert!(
+        !selectable(&empty),
+        "un progetto senza artefatti non ha nulla da togliere"
+    );
     assert_eq!(nothing_to_remove(&empty), Some("Nothing to remove"));
     empty.is_agent_worktree = true;
     empty.git.main_worktree = Some(PathBuf::from(r"D:\repo"));
@@ -105,8 +129,14 @@ fn a_worktree_with_nothing_to_remove_is_greyed_out_with_the_reason() {
         assert_eq!(selectable(r), want, "{}", r.id);
         assert_eq!(plan > 0, want, "{}", r.id);
     }
-    assert_eq!(nothing_to_remove(&dirty), Some("Unsaved changes: the worktree stays"));
-    assert_eq!(nothing_to_remove(&unknown), Some("Git status not readable: the worktree stays"));
+    assert_eq!(
+        nothing_to_remove(&dirty),
+        Some("Unsaved changes: the worktree stays")
+    );
+    assert_eq!(
+        nothing_to_remove(&unknown),
+        Some("Git status not readable: the worktree stays")
+    );
     // Un worktree in uso lo dice già il suo stato.
     let mut busy = dirty.clone();
     busy.status = ProjectStatus::InUse;
@@ -117,31 +147,59 @@ fn a_worktree_with_nothing_to_remove_is_greyed_out_with_the_reason() {
     let mut sel = vec![false; 3];
     select_reports(&rs, &mut sel, true);
     assert_eq!(sel, vec![false, false, true]);
-    assert_eq!(report_stats(&rs, &[true, true, true]), (1, 3, 40), "i byte dei worktree che restano non contano");
+    assert_eq!(
+        report_stats(&rs, &[true, true, true]),
+        (1, 3, 40),
+        "i byte dei worktree che restano non contano"
+    );
 }
 
 fn dc_engine_plan_len(r: &ProjectReport) -> usize {
-    let scan = DevScan { worktrees: vec![r.clone()], ..Default::default() };
+    let scan = DevScan {
+        worktrees: vec![r.clone()],
+        ..Default::default()
+    };
     let sel = xiox_app::selection_for_projects(&scan, &[r.id.clone()]);
-    xiox_app::build_plan(&scan, &sel, RemoveMode::Recycle).unwrap().items.len()
+    xiox_app::build_plan(&scan, &sel, RemoveMode::Recycle)
+        .unwrap()
+        .items
+        .len()
 }
 
 #[test]
 fn preselection_follows_the_engine_but_never_a_blocked_row() {
     let mut odd = report("c", ProjectStatus::Blocked, true, 5);
     odd.preselected = true;
-    let rs = vec![report("a", ProjectStatus::Inactive, true, 1), report("b", ProjectStatus::Recent, false, 2), odd];
+    let rs = vec![
+        report("a", ProjectStatus::Inactive, true, 1),
+        report("b", ProjectStatus::Recent, false, 2),
+        odd,
+    ];
     assert_eq!(preselect_reports(&rs), vec![true, false, false]);
 }
 
 #[test]
 fn sessions_start_unticked_and_blocked_never_chosen() {
-    let ss = vec![session("1", None, false, 0), session("2", Some("session in use"), true, 10), session("3", None, true, 7)];
+    let ss = vec![
+        session("1", None, false, 0),
+        session("2", Some("session in use"), true, 10),
+        session("3", None, true, 7),
+    ];
     let mut st = state();
-    st.set_scan(DevScan { archived: ss.clone(), ..Default::default() });
-    assert_eq!(st.sel_sessions, vec![false, false, false], "dopo l'analisi nessuna sessione è spuntata");
+    st.set_scan(DevScan {
+        archived: ss.clone(),
+        ..Default::default()
+    });
+    assert_eq!(
+        st.sel_sessions,
+        vec![false, false, false],
+        "dopo l'analisi nessuna sessione è spuntata"
+    );
     st.set_section(Section::Sessions);
-    assert!(!st.can_clean(), "nulla scelto: «Avvia pulizia» resta spento");
+    assert!(
+        !st.can_clean(),
+        "nulla scelto: «Avvia pulizia» resta spento"
+    );
     assert_eq!(st.selection(), (0, 3, 0));
     // «Tutti» spunta le non bloccate.
     select_sessions(&ss, &mut st.sel_sessions, true);
@@ -156,13 +214,19 @@ fn sessions_start_unticked_and_blocked_never_chosen() {
 
 #[test]
 fn select_all_and_none_skip_what_cannot_go() {
-    let rs = vec![report("a", ProjectStatus::Inactive, true, 1), report("b", ProjectStatus::InUse, false, 2)];
+    let rs = vec![
+        report("a", ProjectStatus::Inactive, true, 1),
+        report("b", ProjectStatus::InUse, false, 2),
+    ];
     let mut sel = vec![false, false];
     select_reports(&rs, &mut sel, true);
     assert_eq!(sel, vec![true, false]);
     select_reports(&rs, &mut sel, false);
     assert_eq!(sel, vec![false, false]);
-    let ss = vec![session("1", Some("x"), true, 1), session("2", None, true, 1)];
+    let ss = vec![
+        session("1", Some("x"), true, 1),
+        session("2", None, true, 1),
+    ];
     let mut ssel = vec![false, false];
     select_sessions(&ss, &mut ssel, true);
     assert_eq!(ssel, vec![false, true]);
@@ -173,7 +237,10 @@ fn three_sections() -> DevScan {
     let mut wt = report("w", ProjectStatus::Recent, false, 30);
     wt.is_agent_worktree = true;
     DevScan {
-        projects: vec![report("a", ProjectStatus::Inactive, true, 100), report("b", ProjectStatus::Blocked, false, 50)],
+        projects: vec![
+            report("a", ProjectStatus::Inactive, true, 100),
+            report("b", ProjectStatus::Blocked, false, 50),
+        ],
         worktrees: vec![wt],
         archived: vec![session("1", None, false, 0), session("2", None, true, 4)],
         scanned_at_ms: xiox_app::now_ms(),
@@ -185,7 +252,10 @@ fn three_sections() -> DevScan {
 fn an_old_analysis_does_not_clean_projects_or_worktrees() {
     let at = 1_800_000_000_000;
     let mut st = state();
-    st.set_scan(DevScan { scanned_at_ms: at, ..three_sections() });
+    st.set_scan(DevScan {
+        scanned_at_ms: at,
+        ..three_sections()
+    });
     st.sel_worktrees = vec![true];
     let late = at + xiox_app::MAX_SCAN_AGE_MS + 1;
     for section in [Section::Projects, Section::Worktrees] {
@@ -194,7 +264,10 @@ fn an_old_analysis_does_not_clean_projects_or_worktrees() {
         assert!(st.confirm.is_none(), "{section:?}: nessun dialogo");
         assert_eq!(st.notice.as_deref(), Some(STALE_SCAN));
     }
-    assert_eq!(STALE_SCAN, "The analysis is too old: press “Analyze” again.");
+    assert_eq!(
+        STALE_SCAN,
+        "The analysis is too old: press “Analyze” again."
+    );
 
     // Entro la mezz'ora la conferma si apre e l'avviso sparisce.
     st.section = Section::Projects;
@@ -209,7 +282,10 @@ fn an_old_analysis_does_not_clean_projects_or_worktrees() {
     assert!(st.notice.is_none());
 
     // Un'analisi di età ignota vale come vecchia; una nuova analisi toglie l'avviso.
-    st.set_scan(DevScan { scanned_at_ms: 0, ..three_sections() });
+    st.set_scan(DevScan {
+        scanned_at_ms: 0,
+        ..three_sections()
+    });
     st.section = Section::Worktrees;
     st.sel_worktrees = vec![true];
     st.open_confirm_at(at);
@@ -222,13 +298,19 @@ fn an_old_analysis_does_not_clean_projects_or_worktrees() {
 fn a_dialog_left_open_past_half_an_hour_does_not_clean() {
     let t = 1_800_000_000_000;
     let mut st = state();
-    st.set_scan(DevScan { scanned_at_ms: t, ..three_sections() });
+    st.set_scan(DevScan {
+        scanned_at_ms: t,
+        ..three_sections()
+    });
     st.sel_worktrees = vec![true];
     for section in [Section::Projects, Section::Worktrees] {
         st.set_section(section);
         st.open_confirm_at(t);
         let c = st.confirm.take().expect("aperta in tempo");
-        assert!(st.accept_confirm(c, t + 31 * 60 * 1000).is_none(), "{section:?}");
+        assert!(
+            st.accept_confirm(c, t + 31 * 60 * 1000).is_none(),
+            "{section:?}"
+        );
         assert_eq!(st.notice.as_deref(), Some(STALE_SCAN));
         assert!(!st.busy(), "nessuna pulizia avviata");
         // Cambiare sezione toglie l'avviso.
@@ -252,10 +334,22 @@ fn stats_count_only_the_selectable_rows_of_one_section() {
     let scan = three_sections();
     let (sp, sw, ss) = (ids(&["a", "b"]), [true], [true, true]);
     // La cartella del progetto bloccato non conta anche se risultasse spuntata.
-    assert_eq!(section_stats(&scan, Section::Projects, &sp, &sw, &ss), (1, 2, 100));
-    assert_eq!(section_stats(&scan, Section::Worktrees, &sp, &sw, &ss), (1, 1, 30));
-    assert_eq!(section_stats(&scan, Section::Sessions, &sp, &sw, &ss), (2, 2, 4));
-    assert_eq!(section_stats(&scan, Section::Projects, &ids(&["b"]), &sw, &ss), (0, 2, 0));
+    assert_eq!(
+        section_stats(&scan, Section::Projects, &sp, &sw, &ss),
+        (1, 2, 100)
+    );
+    assert_eq!(
+        section_stats(&scan, Section::Worktrees, &sp, &sw, &ss),
+        (1, 1, 30)
+    );
+    assert_eq!(
+        section_stats(&scan, Section::Sessions, &sp, &sw, &ss),
+        (2, 2, 4)
+    );
+    assert_eq!(
+        section_stats(&scan, Section::Projects, &ids(&["b"]), &sw, &ss),
+        (0, 2, 0)
+    );
     assert_eq!(selection_text(Section::Projects, 1), "1 folder");
     assert_eq!(selection_text(Section::Projects, 2), "2 folders");
     assert_eq!(selection_text(Section::Worktrees, 3), "3 worktrees");
@@ -267,41 +361,87 @@ fn the_action_list_holds_only_the_visible_section() {
     let scan = three_sections();
     let (sp, sw, ss) = (ids(&["a"]), [true], [true, true]);
     let p = section_action(&scan, Section::Projects, &sp, &sw, &ss);
-    assert_eq!(p, Action { artifacts: vec![tid("a")], ..Default::default() });
+    assert_eq!(
+        p,
+        Action {
+            artifacts: vec![tid("a")],
+            ..Default::default()
+        }
+    );
     let w = section_action(&scan, Section::Worktrees, &sp, &sw, &ss);
-    assert_eq!(w, Action { worktrees: vec!["w".into()], ..Default::default() });
+    assert_eq!(
+        w,
+        Action {
+            worktrees: vec!["w".into()],
+            ..Default::default()
+        }
+    );
     let s = section_action(&scan, Section::Sessions, &sp, &sw, &ss);
-    assert_eq!(s, Action { sessions: vec![(Agent::Codex, "1".into()), (Agent::Codex, "2".into())], ..Default::default() });
+    assert_eq!(
+        s,
+        Action {
+            sessions: vec![(Agent::Codex, "1".into()), (Agent::Codex, "2".into())],
+            ..Default::default()
+        }
+    );
     let sel = p.selection(&scan);
     assert_eq!((sel.artifacts, sel.worktrees), (vec![tid("a")], vec![]));
     // Nulla scelto nella sezione visibile: niente da fare, qualunque cosa ci sia nelle altre.
-    assert_eq!(section_action(&scan, Section::Worktrees, &sp, &[false], &ss), Action::default());
-    assert_eq!(section_action(&scan, Section::Sessions, &sp, &sw, &[false, false]), Action::default());
+    assert_eq!(
+        section_action(&scan, Section::Worktrees, &sp, &[false], &ss),
+        Action::default()
+    );
+    assert_eq!(
+        section_action(&scan, Section::Sessions, &sp, &sw, &[false, false]),
+        Action::default()
+    );
 }
 
 #[test]
 fn the_confirmation_names_the_section_and_lists_only_its_items() {
     let mut st = state();
     st.set_scan(three_sections());
-    assert_eq!((&st.sel_artifacts, &st.sel_worktrees, &st.sel_sessions), (&ids(&["a"]), &vec![false], &vec![false, false]));
+    assert_eq!(
+        (&st.sel_artifacts, &st.sel_worktrees, &st.sel_sessions),
+        (&ids(&["a"]), &vec![false], &vec![false, false])
+    );
     st.sel_worktrees = vec![true];
     st.sel_sessions = vec![true, true];
 
     st.section = Section::Sessions;
     st.open_confirm();
     let c = st.confirm.take().unwrap();
-    assert!(c.plan.is_none(), "nessun progetto né worktree nella conferma delle sessioni");
+    assert!(
+        c.plan.is_none(),
+        "nessun progetto né worktree nella conferma delle sessioni"
+    );
     assert_eq!(c.sessions.len(), 2);
-    assert!(c.rows.iter().all(|(label, _)| label.starts_with("Codex · ")), "{:?}", c.rows);
-    assert_eq!(confirm_title(c.section), "Delete the selected archived sessions?");
+    assert!(
+        c.rows
+            .iter()
+            .all(|(label, _)| label.starts_with("Codex · ")),
+        "{:?}",
+        c.rows
+    );
+    assert_eq!(
+        confirm_title(c.section),
+        "Delete the selected archived sessions?"
+    );
     assert_eq!(confirm_button(&c), "Delete 2 sessions");
 
     st.section = Section::Projects;
     st.open_confirm();
     let c = st.confirm.take().unwrap();
-    assert!(c.sessions.is_empty(), "nessuna sessione nella conferma dei progetti");
+    assert!(
+        c.sessions.is_empty(),
+        "nessuna sessione nella conferma dei progetti"
+    );
     let plan = c.plan.as_ref().unwrap();
-    assert!(!plan.items.is_empty() && plan.items.iter().all(|i| i.project_id == "a"), "{:?}", plan.items);
+    assert!(
+        !plan.items.is_empty() && plan.items.iter().all(|i| i.project_id == "a"),
+        "{:?}",
+        plan.items
+    );
     assert_eq!(c.rows.len(), plan.items.len());
     assert_eq!(confirm_title(c.section), "Clean the selected folders?");
     assert_eq!(confirm_button(&c), "Clean 1 folder");
@@ -311,7 +451,11 @@ fn the_confirmation_names_the_section_and_lists_only_its_items() {
     let c = st.confirm.take().unwrap();
     assert!(c.sessions.is_empty());
     let plan = c.plan.as_ref().unwrap();
-    assert!(!plan.items.is_empty() && plan.items.iter().all(|i| i.project_id == "w"), "{:?}", plan.items);
+    assert!(
+        !plan.items.is_empty() && plan.items.iter().all(|i| i.project_id == "w"),
+        "{:?}",
+        plan.items
+    );
     assert_eq!(confirm_title(c.section), "Remove the selected worktrees?");
 }
 
@@ -321,17 +465,26 @@ fn confirmation_texts_follow_section_and_mode() {
         confirm_text(Section::Sessions, RemoveMode::Recycle),
         "A copy is put in the Recycle Bin before deletion, when the file exists."
     );
-    assert_eq!(confirm_text(Section::Sessions, RemoveMode::Permanent), "The sessions are deleted permanently.");
+    assert_eq!(
+        confirm_text(Section::Sessions, RemoveMode::Permanent),
+        "The sessions are deleted permanently."
+    );
     assert_eq!(
         confirm_text(Section::Worktrees, RemoveMode::Recycle),
         "Worktrees are removed permanently with git, even with “To the Recycle Bin”; the build folders inside a worktree go to the Recycle Bin."
     );
-    assert_eq!(confirm_text(Section::Worktrees, RemoveMode::Permanent), "The selected items will be deleted permanently.");
+    assert_eq!(
+        confirm_text(Section::Worktrees, RemoveMode::Permanent),
+        "The selected items will be deleted permanently."
+    );
     assert_eq!(
         confirm_text(Section::Projects, RemoveMode::Recycle),
         "The selected items go to the Recycle Bin."
     );
-    assert_eq!(confirm_text(Section::Projects, RemoveMode::Permanent), "The selected items will be deleted permanently.");
+    assert_eq!(
+        confirm_text(Section::Projects, RemoveMode::Permanent),
+        "The selected items will be deleted permanently."
+    );
     let one = Confirm {
         scan: Arc::new(DevScan::default()),
         section: Section::Sessions,
@@ -339,6 +492,7 @@ fn confirmation_texts_follow_section_and_mode() {
         plan: None,
         cautions: vec![],
         ack: false,
+        remember: false,
         shortfall: vec![],
         sessions: vec![(Agent::Pi, "x".into())],
         rows: vec![],
@@ -349,7 +503,12 @@ fn confirmation_texts_follow_section_and_mode() {
         others: None,
     };
     assert_eq!(confirm_button(&one), "Delete 1 session");
-    let three = Confirm { section: Section::Projects, sessions: vec![], selected: 3, ..one };
+    let three = Confirm {
+        section: Section::Projects,
+        sessions: vec![],
+        selected: 3,
+        ..one
+    };
     assert_eq!(confirm_button(&three), "Clean 3 folders");
 }
 
@@ -378,25 +537,38 @@ fn the_confirmation_says_what_it_leaves_out() {
     let mut st = state();
     st.set_scan(three_sections());
     st.sel_worktrees = vec![true];
-    assert_eq!((st.sel_artifacts.len(), st.sel_sessions.clone()), (1, vec![false, false]));
+    assert_eq!(
+        (st.sel_artifacts.len(), st.sel_sessions.clone()),
+        (1, vec![false, false])
+    );
     st.sel_sessions = vec![true, true];
 
     // Progetti: le righe scelte in Worktree e Sessioni restano fuori dal piano e sono nominate.
     st.set_section(Section::Projects);
     st.open_confirm();
     let c = st.confirm.take().unwrap();
-    assert_eq!(c.others.as_deref(), Some("Does not touch the other sections: 1 worktree selected and 2 sessions selected."));
+    assert_eq!(
+        c.others.as_deref(),
+        Some("Does not touch the other sections: 1 worktree selected and 2 sessions selected.")
+    );
     assert_eq!(c.selected, 1);
     assert_eq!(confirm_button(&c), "Clean 1 folder");
     let plan = c.plan.as_ref().unwrap();
-    assert!(!plan.items.is_empty() && plan.items.iter().all(|i| i.project_id == "a"), "{:?}", plan.items);
+    assert!(
+        !plan.items.is_empty() && plan.items.iter().all(|i| i.project_id == "a"),
+        "{:?}",
+        plan.items
+    );
     assert!(c.sessions.is_empty());
 
     // Sessioni: Progetti e Worktree, nell'ordine.
     st.set_section(Section::Sessions);
     st.open_confirm();
     let c = st.confirm.take().unwrap();
-    assert_eq!(c.others.as_deref(), Some("Does not touch the other sections: 1 folder selected and 1 worktree selected."));
+    assert_eq!(
+        c.others.as_deref(),
+        Some("Does not touch the other sections: 1 folder selected and 1 worktree selected.")
+    );
     assert_eq!(confirm_button(&c), "Delete 2 sessions");
 
     // Una sola altra sezione con qualcosa di scelto: una sola voce.
@@ -404,7 +576,10 @@ fn the_confirmation_says_what_it_leaves_out() {
     st.sel_sessions = vec![false, false];
     st.open_confirm();
     let c = st.confirm.take().unwrap();
-    assert_eq!(c.others.as_deref(), Some("Does not touch the other sections: 1 folder selected."));
+    assert_eq!(
+        c.others.as_deref(),
+        Some("Does not touch the other sections: 1 folder selected.")
+    );
     assert_eq!(confirm_button(&c), "Remove 1 worktree");
 
     // Le altre sezioni vuote: nessuna nota.
@@ -437,7 +612,11 @@ fn labels() {
 fn plan_labels_name_the_project_and_the_artifact() {
     let mut wt = report("wt", ProjectStatus::Inactive, true, 9);
     wt.is_agent_worktree = true;
-    let scan = DevScan { projects: vec![report("app", ProjectStatus::Inactive, true, 1)], worktrees: vec![wt], ..Default::default() };
+    let scan = DevScan {
+        projects: vec![report("app", ProjectStatus::Inactive, true, 1)],
+        worktrees: vec![wt],
+        ..Default::default()
+    };
     let item = |path: &str, id: &str, action| PlanItem {
         path: PathBuf::from(path),
         kind: ArtifactKind::RustTarget,
@@ -446,10 +625,27 @@ fn plan_labels_name_the_project_and_the_artifact() {
         project_id: id.into(),
         reason: String::new(),
     };
-    assert_eq!(plan_label(&scan, &item(r"D:\p\app\target", "app", PlanAction::RemoveDir)), "app · Build Rust (target)");
-    let remove_wt = PlanAction::GitWorktreeRemove { repo: PathBuf::from(r"D:\repo") };
-    assert_eq!(plan_label(&scan, &item(r"D:\p\wt", "wt", remove_wt)), "wt · whole worktree");
-    assert_eq!(plan_label(&scan, &item(r"D:\x\node_modules", "?", PlanAction::RemoveDir)), "node_modules · node_modules");
+    assert_eq!(
+        plan_label(
+            &scan,
+            &item(r"D:\p\app\target", "app", PlanAction::RemoveDir)
+        ),
+        "app · Build Rust (target)"
+    );
+    let remove_wt = PlanAction::GitWorktreeRemove {
+        repo: PathBuf::from(r"D:\repo"),
+    };
+    assert_eq!(
+        plan_label(&scan, &item(r"D:\p\wt", "wt", remove_wt)),
+        "wt · whole worktree"
+    );
+    assert_eq!(
+        plan_label(
+            &scan,
+            &item(r"D:\x\node_modules", "?", PlanAction::RemoveDir)
+        ),
+        "node_modules · node_modules"
+    );
 }
 
 #[test]
@@ -461,10 +657,16 @@ fn dates_are_iso() {
 
 #[test]
 fn a_failed_analysis_is_not_an_empty_one() {
-    let ok = DevScan { warnings: vec!["Sessioni di Pi illeggibili".into()], ..Default::default() };
+    let ok = DevScan {
+        warnings: vec!["Sessioni di Pi illeggibili".into()],
+        ..Default::default()
+    };
     assert!(!analysis_failed(&ok));
     assert_eq!(empty_text(Section::Projects, false), "No project found.");
-    let failed = DevScan { warnings: vec!["altro".into(), ANALYSIS_FAILED.into()], ..Default::default() };
+    let failed = DevScan {
+        warnings: vec!["altro".into(), ANALYSIS_FAILED.into()],
+        ..Default::default()
+    };
     assert!(analysis_failed(&failed));
     for s in [Section::Projects, Section::Worktrees] {
         assert!(empty_text(s, true).contains("failed"), "{s:?}");
@@ -481,7 +683,8 @@ fn scan_result_preselects_and_release_frees_it() {
     let mut st = state();
     let (tx, rx) = channel();
     st.job = Some(rx);
-    tx.send(DevMsg::Step("Lettura delle sessioni…".into(), 0.05)).unwrap();
+    tx.send(DevMsg::Step("Lettura delle sessioni…".into(), 0.05))
+        .unwrap();
     st.poll();
     assert!(st.busy());
     assert_eq!(st.text, "Lettura delle sessioni…");
@@ -491,8 +694,14 @@ fn scan_result_preselects_and_release_frees_it() {
     assert!(st.busy());
 
     let scan = DevScan {
-        projects: vec![report("a", ProjectStatus::Inactive, true, 10), report("b", ProjectStatus::Recent, false, 5)],
-        archived: vec![session("1", None, false, 0), session("2", Some("session in use"), true, 3)],
+        projects: vec![
+            report("a", ProjectStatus::Inactive, true, 10),
+            report("b", ProjectStatus::Recent, false, 5),
+        ],
+        archived: vec![
+            session("1", None, false, 0),
+            session("2", Some("session in use"), true, 3),
+        ],
         ..Default::default()
     };
     tx.send(DevMsg::Scanned(scan)).unwrap();
@@ -500,7 +709,11 @@ fn scan_result_preselects_and_release_frees_it() {
     assert!(!st.busy());
     assert_eq!(st.view, View::Scanned);
     assert_eq!(st.sel_artifacts, ids(&["a"]));
-    assert_eq!(st.sel_sessions, vec![false, false], "le sessioni partono non spuntate");
+    assert_eq!(
+        st.sel_sessions,
+        vec![false, false],
+        "le sessioni partono non spuntate"
+    );
     assert_eq!(st.selection(), (1, 2, 10));
 
     st.release();
@@ -517,7 +730,10 @@ fn a_dead_job_is_reported_not_left_spinning() {
     drop(tx);
     st.poll();
     assert!(!st.busy());
-    assert_eq!(st.error.as_deref(), Some("The job was interrupted by an internal error."));
+    assert_eq!(
+        st.error.as_deref(),
+        Some("The job was interrupted by an internal error.")
+    );
     assert_eq!(st.view, View::Empty);
 }
 
@@ -535,7 +751,9 @@ fn a_dead_cleanup_discards_the_scan_and_disables_the_button() {
     st.poll();
     assert!(!st.busy());
     assert!(st.scan.is_none());
-    assert!(st.sel_artifacts.is_empty() && st.sel_worktrees.is_empty() && st.sel_sessions.is_empty());
+    assert!(
+        st.sel_artifacts.is_empty() && st.sel_worktrees.is_empty() && st.sel_sessions.is_empty()
+    );
     assert!(!st.can_clean());
     assert_eq!(st.error.as_deref(), Some(CLEANUP_DIED));
     assert!(CLEANUP_DIED.contains("may already have been removed"));
@@ -546,11 +764,23 @@ fn a_dead_cleanup_discards_the_scan_and_disables_the_button() {
 fn a_panic_keeps_the_outcomes_collected_so_far() {
     let mut out = DevCleaned::new();
     guarded(&mut out, |o| {
-        add_session_outcome(&mut o.report, "Codex · a", &ItemOutcome::Removed { bytes_freed: 7 }, RemoveMode::Permanent);
+        add_session_outcome(
+            &mut o.report,
+            "Codex · a",
+            &ItemOutcome::Removed { bytes_freed: 7 },
+            RemoveMode::Permanent,
+        );
     });
     assert!(!out.interrupted);
     guarded(&mut out, |o| {
-        add_session_outcome(&mut o.report, "Codex · b", &ItemOutcome::Skipped { reason: "in uso".into() }, RemoveMode::Permanent);
+        add_session_outcome(
+            &mut o.report,
+            "Codex · b",
+            &ItemOutcome::Skipped {
+                reason: "in uso".into(),
+            },
+            RemoveMode::Permanent,
+        );
         panic!("prova");
     });
     assert!(out.interrupted);
@@ -581,12 +811,26 @@ fn the_confirmation_uses_the_chosen_mode_and_keeps_its_scan() {
 #[test]
 fn cleaning_result_drops_the_scan() {
     let mut st = state();
-    st.set_scan(DevScan { projects: vec![report("a", ProjectStatus::Inactive, true, 10)], ..Default::default() });
+    st.set_scan(DevScan {
+        projects: vec![report("a", ProjectStatus::Inactive, true, 10)],
+        ..Default::default()
+    });
     let (tx, rx) = channel();
     st.job = Some(rx);
-    st.tick = Some(Tick { done_bytes: 0, total_bytes: 10, done_items: 0, total_items: 1 });
+    st.tick = Some(Tick {
+        done_bytes: 0,
+        total_bytes: 10,
+        done_items: 0,
+        total_items: 1,
+    });
     st.cancel = Some(Cancel::default());
-    tx.send(DevMsg::Tick(Tick { done_bytes: 5, total_bytes: 10, done_items: 0, total_items: 1 })).unwrap();
+    tx.send(DevMsg::Tick(Tick {
+        done_bytes: 5,
+        total_bytes: 10,
+        done_items: 0,
+        total_items: 1,
+    }))
+    .unwrap();
     st.poll();
     assert_eq!(st.tick.map(|t| t.done_bytes), Some(5));
     let mut c = DevCleaned::new();
@@ -617,7 +861,11 @@ fn levels_project() -> ProjectReport {
             level,
             note: note.into(),
             preselected: false,
-            size: SizeInfo { logical_bytes: bytes, allocated_bytes: None, file_count: 1 },
+            size: SizeInfo {
+                logical_bytes: bytes,
+                allocated_bytes: None,
+                file_count: 1,
+            },
             ..base.clone()
         }
     };
@@ -701,7 +949,11 @@ fn levels_have_their_words() {
 
 fn levels_state() -> DevState {
     let mut st = state();
-    st.set_scan(DevScan { projects: vec![levels_project()], scanned_at_ms: xiox_app::now_ms(), ..Default::default() });
+    st.set_scan(DevScan {
+        projects: vec![levels_project()],
+        scanned_at_ms: xiox_app::now_ms(),
+        ..Default::default()
+    });
     st
 }
 
@@ -713,14 +965,25 @@ fn a_caution_folder_needs_the_warnings_read() {
     let c = st.confirm.take().unwrap();
     assert!(c.cautions.is_empty());
     assert!(confirm_ready(&c));
-    assert_eq!(c.plan.as_ref().unwrap().items.len(), 1, "solo la cartella scelta");
+    assert_eq!(
+        c.plan.as_ref().unwrap().items.len(),
+        1,
+        "solo la cartella scelta"
+    );
 
     // Con dist: elencata con il suo avviso, «Pulisci» spento finché non si legge.
-    st.sel_artifacts.insert(tid("web").replace("target", "dist"));
+    st.sel_artifacts
+        .insert(tid("web").replace("target", "dist"));
     st.open_confirm_with(xiox_app::now_ms(), |_| vec![]);
     let mut c = st.confirm.take().unwrap();
     assert_eq!(c.plan.as_ref().unwrap().items.len(), 2);
-    assert_eq!(c.cautions, vec![("web · Build JavaScript (dist)".to_string(), "May contain sources: git does not ignore it".to_string())]);
+    assert_eq!(
+        c.cautions,
+        vec![(
+            "web · Build JavaScript (dist)".to_string(),
+            "May contain sources: git does not ignore it".to_string()
+        )]
+    );
     assert!(!confirm_ready(&c));
     c.ack = true;
     assert!(confirm_ready(&c));
@@ -742,7 +1005,10 @@ fn a_small_recycle_bin_offers_permanent_deletion() {
     // Il pulsante è «Definitiva»: il testo non parla del Cestino.
     assert_eq!(c.mode, RemoveMode::Recycle);
     assert_eq!(shown_mode(&c), RemoveMode::Permanent);
-    assert_eq!(confirm_text(c.section, shown_mode(&c)), "The selected items will be deleted permanently.");
+    assert_eq!(
+        confirm_text(c.section, shown_mode(&c)),
+        "The selected items will be deleted permanently."
+    );
     make_permanent(&mut c).unwrap();
     assert_eq!(c.mode, RemoveMode::Permanent);
     assert_eq!(c.plan.as_ref().unwrap().mode, RemoveMode::Permanent);
@@ -773,19 +1039,51 @@ fn the_report_adds_up_folders_and_sessions() {
             ..Default::default()
         },
     );
-    out.labels.insert(path_key(Path::new(r"D:\p\web\dist")), "web · Build JavaScript (dist)".into());
-    add_session_outcome(&mut out.report, "Codex · x", &ItemOutcome::Removed { bytes_freed: 300 }, RemoveMode::Recycle);
-    let f = ItemOutcome::Failed { error: "locked".into(), locked_by: vec!["code.exe".into()] };
+    out.labels.insert(
+        path_key(Path::new(r"D:\p\web\dist")),
+        "web · Build JavaScript (dist)".into(),
+    );
+    add_session_outcome(
+        &mut out.report,
+        "Codex · x",
+        &ItemOutcome::Removed { bytes_freed: 300 },
+        RemoveMode::Recycle,
+    );
+    let f = ItemOutcome::Failed {
+        error: "locked".into(),
+        locked_by: vec!["code.exe".into()],
+    };
     add_session_outcome(&mut out.report, "Codex · y", &f, RemoveMode::Recycle);
     let r = &out.report;
-    assert_eq!((r.freed_bytes, r.recycled_bytes, r.files, r.dirs), (100, 300, 5, 2));
-    assert_eq!(r.by_category, vec![(SESSIONS_CATEGORY.to_string(), 300), ("Build Rust (target)".to_string(), 100)]);
-    assert_eq!(r.failed, vec![(PathBuf::from("Codex · y"), "locked (in use by: code.exe)".to_string())]);
-    assert_eq!(out.label(Path::new(r"D:\p\web\dist")), "web · Build JavaScript (dist)");
+    assert_eq!(
+        (r.freed_bytes, r.recycled_bytes, r.files, r.dirs),
+        (100, 300, 5, 2)
+    );
+    assert_eq!(
+        r.by_category,
+        vec![
+            (SESSIONS_CATEGORY.to_string(), 300),
+            ("Build Rust (target)".to_string(), 100)
+        ]
+    );
+    assert_eq!(
+        r.failed,
+        vec![(
+            PathBuf::from("Codex · y"),
+            "locked (in use by: code.exe)".to_string()
+        )]
+    );
+    assert_eq!(
+        out.label(Path::new(r"D:\p\web\dist")),
+        "web · Build JavaScript (dist)"
+    );
     assert_eq!(cleaned_title(Some(&out), false), "Cleanup cancelled");
     assert_eq!(cleaned_title(Some(&out), true), "Cleaning…");
     let text = r.to_text();
-    assert!(text.contains("Space freed") && text.contains("Skipped (1)") && text.contains("Failed (1)"), "{text}");
+    assert!(
+        text.contains("Space freed") && text.contains("Skipped (1)") && text.contains("Failed (1)"),
+        "{text}"
+    );
 
     let mut refused = DevCleaned::new();
     refused.errors.push("Plan refused".into());
@@ -794,13 +1092,34 @@ fn the_report_adds_up_folders_and_sessions() {
 
 #[test]
 fn progress_text_and_bar() {
-    let t = Tick { done_bytes: 512, total_bytes: 2048, done_items: 1, total_items: 4 };
+    let t = Tick {
+        done_bytes: 512,
+        total_bytes: 2048,
+        done_items: 1,
+        total_items: 4,
+    };
     assert_eq!(tick_text(&t), "512 B of 2 KB · 1 of 4 items");
     assert_eq!(tick_fraction(&t), 0.25);
-    let unknown = Tick { done_bytes: 0, total_bytes: 0, done_items: 1, total_items: 2 };
+    let unknown = Tick {
+        done_bytes: 0,
+        total_bytes: 0,
+        done_items: 1,
+        total_items: 2,
+    };
     assert_eq!(tick_fraction(&unknown), 0.5);
-    assert_eq!(tick_text(&Tick { total_items: 1, ..unknown }), "0 B of 0 B · 1 of 1 item");
-    let big = Tick { done_bytes: 0, total_bytes: 0, done_items: 1_500, total_items: 12_000 };
+    assert_eq!(
+        tick_text(&Tick {
+            total_items: 1,
+            ..unknown
+        }),
+        "0 B of 0 B · 1 of 1 item"
+    );
+    let big = Tick {
+        done_bytes: 0,
+        total_bytes: 0,
+        done_items: 1_500,
+        total_items: 12_000,
+    };
     assert_eq!(tick_text(&big), "0 B of 0 B · 1,500 of 12,000 items");
 }
 
@@ -811,7 +1130,10 @@ fn cancel_stops_the_running_cleanup() {
     st.cancel = Some(Cancel::default());
     let shared = st.cancel.clone().unwrap();
     st.cancel_clean();
-    assert!(st.cancelling() && shared.is_cancelled(), "lo stesso Cancel dei worker");
+    assert!(
+        st.cancelling() && shared.is_cancelled(),
+        "lo stesso Cancel dei worker"
+    );
 }
 
 /// Un report con la radice indicata.
@@ -828,9 +1150,16 @@ fn mixed_scan() -> DevScan {
     let mut wt_out = report_at("wo", r"D:\Projects\vero-wt");
     wt_out.is_agent_worktree = true;
     DevScan {
-        projects: vec![report_at("pi", r"D:\t\albero\p1"), report_at("po", r"D:\Projects\vero"), report_at("px", r"D:\t\albero-x\p2")],
+        projects: vec![
+            report_at("pi", r"D:\t\albero\p1"),
+            report_at("po", r"D:\Projects\vero"),
+            report_at("px", r"D:\t\albero-x\p2"),
+        ],
         worktrees: vec![wt_in, wt_out],
-        other_worktrees: vec![report_at("oi", r"D:\t\albero\o1"), report_at("oo", r"D:\altrove\o2")],
+        other_worktrees: vec![
+            report_at("oi", r"D:\t\albero\o1"),
+            report_at("oo", r"D:\altrove\o2"),
+        ],
         archived: vec![session("1", None, true, 4), session("2", None, true, 5)],
         scanned_at_ms: xiox_app::now_ms(),
         ..Default::default()
@@ -845,13 +1174,26 @@ fn report_ids(rs: &[ProjectReport]) -> Vec<&str> {
 fn keep_only_under_drops_everything_outside_the_root() {
     let mut scan = mixed_scan();
     keep_only_under(&mut scan, Path::new(r"D:\t\albero"));
-    assert_eq!(report_ids(&scan.projects), vec!["pi"], "il fratello albero-x non sta sotto albero");
+    assert_eq!(
+        report_ids(&scan.projects),
+        vec!["pi"],
+        "il fratello albero-x non sta sotto albero"
+    );
     assert_eq!(report_ids(&scan.worktrees), vec!["wi"]);
     assert_eq!(report_ids(&scan.other_worktrees), vec!["oi"]);
-    assert!(scan.archived.is_empty(), "le sessioni non hanno una cartella nell'albero finto");
+    assert!(
+        scan.archived.is_empty(),
+        "le sessioni non hanno una cartella nell'albero finto"
+    );
 
     // La radice stessa resta; maiuscole e barre non cambiano il giudizio.
-    let mut scan = DevScan { projects: vec![report_at("r", r"D:\t\albero"), report_at("c", "d:/T/ALBERO/sub")], ..Default::default() };
+    let mut scan = DevScan {
+        projects: vec![
+            report_at("r", r"D:\t\albero"),
+            report_at("c", "d:/T/ALBERO/sub"),
+        ],
+        ..Default::default()
+    };
     keep_only_under(&mut scan, Path::new(r"D:\t\albero"));
     assert_eq!(report_ids(&scan.projects), vec!["r", "c"]);
 }
@@ -862,7 +1204,11 @@ fn only_root_never_keeps_real_sessions_or_worktrees() {
     fake.set_scan(mixed_scan());
     let scan = fake.scan.clone().unwrap();
     assert!(scan.archived.is_empty() && fake.sel_sessions.is_empty());
-    assert_eq!(report_ids(&scan.worktrees), vec!["wi"], "solo il worktree dentro l'albero finto");
+    assert_eq!(
+        report_ids(&scan.worktrees),
+        vec!["wi"],
+        "solo il worktree dentro l'albero finto"
+    );
     assert_eq!(fake.sel_worktrees.len(), 1);
     assert_eq!(report_ids(&scan.projects), vec!["pi"]);
     assert_eq!(report_ids(&scan.other_worktrees), vec!["oi"]);
@@ -884,7 +1230,10 @@ fn only_root_keeps_everything_in_memory() {
     assert!(!s.session_projects && s.scan_roots && !s.all_drives);
     assert_eq!(s.roots, vec![dir.clone()]);
     assert_eq!(s.only_root.as_deref(), Some(dir.as_path()));
-    assert!(serde_json::to_value(&s).unwrap().get("onlyRoot").is_none(), "never written to pref.json");
+    assert!(
+        serde_json::to_value(&s).unwrap().get("onlyRoot").is_none(),
+        "never written to pref.json"
+    );
     let mut st = DevState::only_root(dir, Section::Projects);
     assert!(!st.persist);
     st.settings.inactive_days = 3;

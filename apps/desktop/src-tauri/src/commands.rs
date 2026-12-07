@@ -8,17 +8,17 @@
 //! is given back when it closes.
 
 use crate::backend::{Backend, BackendState};
-use crate::focus;
 use crate::error::{CmdError, CmdResult};
 use crate::files;
+use crate::focus;
 #[cfg(any(debug_assertions, test))]
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::State;
 use tauri_plugin_dialog::DialogExt;
-use xiox_core::notify::SectionId;
 use xiox_app::tray::{AutoClean, SentinelSettings};
+use xiox_core::notify::SectionId;
 use xiox_core::view::*;
 
 /// Where the debug window on fixtures "adds" a folder: no dialog opens, no real folder is named.
@@ -80,7 +80,13 @@ fn fake_save(_: &Arc<dyn Backend>, _: SectionId) -> Option<CmdResult<SectionView
 /// What the save dialog and the write came to goes on the report ONLY if the report on screen is
 /// still the one that was serialized (the page may have closed it or started another job while the
 /// dialog was open); otherwise the person gets the current view, without the notice.
-fn apply_saved(b: &Arc<dyn Backend>, section: SectionId, serialized: &str, saved: String, ok: bool) -> SectionView {
+fn apply_saved(
+    b: &Arc<dyn Backend>,
+    section: SectionId,
+    serialized: &str,
+    saved: String,
+    ok: bool,
+) -> SectionView {
     b.set_saved_if(section, serialized, saved, ok)
 }
 
@@ -118,15 +124,33 @@ pub async fn sentinel(state: State<'_, BackendState>) -> CmdResult<SentinelView>
 }
 
 #[tauri::command]
-pub async fn sentinel_set(state: State<'_, BackendState>, settings: SentinelSettings) -> CmdResult<SentinelView> {
+pub async fn sentinel_set(
+    state: State<'_, BackendState>,
+    settings: SentinelSettings,
+) -> CmdResult<SentinelView> {
     let b = backend(&state);
     blocking(move || b.sentinel_set(settings)).await
 }
 
 #[tauri::command]
-pub async fn autoclean_set(state: State<'_, BackendState>, chosen: AutoClean) -> CmdResult<SentinelView> {
+pub async fn autoclean_set(
+    state: State<'_, BackendState>,
+    chosen: AutoClean,
+) -> CmdResult<SentinelView> {
     let b = backend(&state);
     blocking(move || b.autoclean_set(chosen)).await
+}
+
+#[tauri::command]
+pub async fn confirmations(state: State<'_, BackendState>) -> CmdResult<ConfirmationsView> {
+    let b = backend(&state);
+    blocking(move || Ok(b.confirmations())).await
+}
+
+#[tauri::command]
+pub async fn confirmations_reset(state: State<'_, BackendState>) -> CmdResult<ConfirmationsView> {
+    let b = backend(&state);
+    blocking(move || b.confirmations_reset()).await
 }
 
 #[tauri::command]
@@ -136,25 +160,37 @@ pub async fn show(state: State<'_, BackendState>, section: SectionId) -> CmdResu
 }
 
 #[tauri::command]
-pub async fn cleanup(state: State<'_, BackendState>, intent: CleanupIntent) -> CmdResult<SectionView> {
+pub async fn cleanup(
+    state: State<'_, BackendState>,
+    intent: CleanupIntent,
+) -> CmdResult<SectionView> {
     let b = backend(&state);
     blocking(move || b.cleanup(intent)).await
 }
 
 #[tauri::command]
-pub async fn registry(state: State<'_, BackendState>, intent: RegistryIntent) -> CmdResult<SectionView> {
+pub async fn registry(
+    state: State<'_, BackendState>,
+    intent: RegistryIntent,
+) -> CmdResult<SectionView> {
     let b = backend(&state);
     blocking(move || b.registry(intent)).await
 }
 
 #[tauri::command]
-pub async fn developers(state: State<'_, BackendState>, intent: DevIntent) -> CmdResult<SectionView> {
+pub async fn developers(
+    state: State<'_, BackendState>,
+    intent: DevIntent,
+) -> CmdResult<SectionView> {
     let b = backend(&state);
     blocking(move || b.developers(intent)).await
 }
 
 #[tauri::command]
-pub async fn storage(state: State<'_, BackendState>, intent: StorageIntent) -> CmdResult<SectionView> {
+pub async fn storage(
+    state: State<'_, BackendState>,
+    intent: StorageIntent,
+) -> CmdResult<SectionView> {
     let b = backend(&state);
     blocking(move || b.storage(intent)).await
 }
@@ -162,14 +198,23 @@ pub async fn storage(state: State<'_, BackendState>, intent: StorageIntent) -> C
 /// «Add folder» of Developers: the folder picker opens here and the page never names a path.
 /// Cancelling the picker changes nothing.
 #[tauri::command]
-pub async fn developers_add_root(app: tauri::AppHandle, window: tauri::WebviewWindow, state: State<'_, BackendState>) -> CmdResult<SectionView> {
+pub async fn developers_add_root(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    state: State<'_, BackendState>,
+) -> CmdResult<SectionView> {
     let b = backend(&state);
     blocking(move || {
         if let Some(answer) = fake_add_root(&b) {
             return answer;
         }
         let _slot = DialogSlot::take()?;
-        let picked = app.dialog().file().set_parent(&window).set_title("Folder to analyze").blocking_pick_folder();
+        let picked = app
+            .dialog()
+            .file()
+            .set_parent(&window)
+            .set_title("Folder to analyze")
+            .blocking_pick_folder();
         focus::give_back(window.as_ref());
         match picked.and_then(|path| path.into_path().ok()) {
             Some(dir) => b.add_root(dir),
@@ -183,7 +228,12 @@ pub async fn developers_add_root(app: tauri::AppHandle, window: tauri::WebviewWi
 /// outcome the report shows. Cancelling the dialog changes nothing; a section with no report has
 /// nothing to save.
 #[tauri::command]
-pub async fn save_report(app: tauri::AppHandle, window: tauri::WebviewWindow, state: State<'_, BackendState>, section: SectionId) -> CmdResult<SectionView> {
+pub async fn save_report(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    state: State<'_, BackendState>,
+    section: SectionId,
+) -> CmdResult<SectionView> {
     let b = backend(&state);
     blocking(move || {
         let Some(text) = b.report_text(section) else {
@@ -235,7 +285,8 @@ mod tests {
     }
 
     fn blank() -> SectionView {
-        let fixture: serde_json::Value = serde_json::from_str(include_str!("../../fixtures/views.json")).unwrap();
+        let fixture: serde_json::Value =
+            serde_json::from_str(include_str!("../../fixtures/views.json")).unwrap();
         serde_json::from_value(fixture["views"]["cleanup"]["idle"].clone()).unwrap()
     }
 
@@ -270,7 +321,13 @@ mod tests {
         fn report_text(&self, _: SectionId) -> Option<String> {
             self.report.lock().unwrap().clone()
         }
-        fn set_saved_if(&self, _: SectionId, serialized: &str, text: String, ok: bool) -> SectionView {
+        fn set_saved_if(
+            &self,
+            _: SectionId,
+            serialized: &str,
+            text: String,
+            ok: bool,
+        ) -> SectionView {
             // One lock for the comparison and the write, as the real backend does.
             let report = self.report.lock().unwrap();
             if report.as_deref() == Some(serialized) {
@@ -287,6 +344,12 @@ mod tests {
         fn autoclean_set(&self, _: AutoClean) -> CmdResult<SentinelView> {
             unimplemented!()
         }
+        fn confirmations(&self) -> ConfirmationsView {
+            unimplemented!()
+        }
+        fn confirmations_reset(&self) -> CmdResult<ConfirmationsView> {
+            unimplemented!()
+        }
         fn is_fake(&self) -> bool {
             false
         }
@@ -296,16 +359,44 @@ mod tests {
     /// screen changed while the dialog was open, the person gets the current view and no notice.
     #[test]
     fn the_saved_notice_goes_only_on_the_report_that_was_saved() {
-        let screen = Arc::new(Screen { report: std::sync::Mutex::new(Some("report A".into())), saved: Default::default() });
+        let screen = Arc::new(Screen {
+            report: std::sync::Mutex::new(Some("report A".into())),
+            saved: Default::default(),
+        });
         let b: Arc<dyn Backend> = screen.clone();
-        apply_saved(&b, SectionId::Cleanup, "report A", "Report saved to x".into(), true);
-        assert_eq!(*screen.saved.lock().unwrap(), vec![("Report saved to x".to_string(), true)]);
+        apply_saved(
+            &b,
+            SectionId::Cleanup,
+            "report A",
+            "Report saved to x".into(),
+            true,
+        );
+        assert_eq!(
+            *screen.saved.lock().unwrap(),
+            vec![("Report saved to x".to_string(), true)]
+        );
         // The report was closed and another one finished meanwhile.
         *screen.report.lock().unwrap() = Some("report B".into());
-        apply_saved(&b, SectionId::Cleanup, "report A", "Report saved to y".into(), true);
+        apply_saved(
+            &b,
+            SectionId::Cleanup,
+            "report A",
+            "Report saved to y".into(),
+            true,
+        );
         // Or closed with nothing in its place.
         *screen.report.lock().unwrap() = None;
-        apply_saved(&b, SectionId::Cleanup, "report A", "Report saved to z".into(), true);
-        assert_eq!(screen.saved.lock().unwrap().len(), 1, "the notice was applied once, to the report that was saved");
+        apply_saved(
+            &b,
+            SectionId::Cleanup,
+            "report A",
+            "Report saved to z".into(),
+            true,
+        );
+        assert_eq!(
+            screen.saved.lock().unwrap().len(),
+            1,
+            "the notice was applied once, to the report that was saved"
+        );
     }
 }

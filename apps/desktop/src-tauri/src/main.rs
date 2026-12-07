@@ -18,13 +18,15 @@ mod real;
 mod sentinel;
 
 use backend::{Backend, BackendState};
-use imago_shell::single_instance::{launch, Launch};
-use imago_shell::{on_run_event, open_main, plugin, show_main, Material, Options, DARK_GROUND, LIGHT_GROUND};
+use imago_shell::single_instance::{Launch, launch};
+use imago_shell::{
+    DARK_GROUND, LIGHT_GROUND, Material, Options, on_run_event, open_main, plugin, show_main,
+};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use tauri::{Emitter, Manager, WindowEvent};
 use xiox_core::app::{Core, CoreOptions};
-use xiox_core::pump::{pump_channel, spawn_pump, ViewSink};
+use xiox_core::pump::{ViewSink, pump_channel, spawn_pump};
 use xiox_core::view::SectionView;
 
 /// The event the page listens to (`apps/desktop/src/api.ts`).
@@ -49,7 +51,9 @@ fn only_root(args: &[String]) -> Result<Option<PathBuf>, String> {
     };
     match args.get(at + 1) {
         Some(dir) if !dir.is_empty() && !dir.starts_with("--") => Ok(Some(PathBuf::from(dir))),
-        Some(other) => Err(format!("--only-root needs a folder, but is followed by {other:?}")),
+        Some(other) => Err(format!(
+            "--only-root needs a folder, but is followed by {other:?}"
+        )),
         None => Err("--only-root needs a folder, but it is the last argument".to_string()),
     }
 }
@@ -87,12 +91,18 @@ fn fake_backend(_sink: Arc<dyn ViewSink>) -> Option<Arc<dyn Backend>> {
 
 /// The engine: leftovers of an interrupted wipe go first (never on a fake tree), then the core, its
 /// rules thread and the view pump.
-fn real_backend(sink: Arc<dyn ViewSink>, only_root: Option<PathBuf>, sentinel: sentinel::Sentinel) -> Arc<dyn Backend> {
+fn real_backend(
+    sink: Arc<dyn ViewSink>,
+    only_root: Option<PathBuf>,
+    sentinel: sentinel::Sentinel,
+) -> Arc<dyn Backend> {
     if only_root.is_none() {
         xiox_core::wipe::remove_leftovers_in_background();
     }
     let (notifier, rx) = pump_channel();
-    let (load_rules, update_rules) = rules_policy(only_root.as_ref(), || xiox_core::rules::should_update(false));
+    let (load_rules, update_rules) = rules_policy(only_root.as_ref(), || {
+        xiox_core::rules::should_update(false)
+    });
     let core = Core::new(
         CoreOptions {
             version: env!("CARGO_PKG_VERSION").to_string(),
@@ -119,7 +129,10 @@ fn data_dir(fake: bool, only_root: bool) -> Option<PathBuf> {
     if fake || only_root {
         return None;
     }
-    let dir = xiox_app::prefs::Store::beside_exe().path().parent()?.to_path_buf();
+    let dir = xiox_app::prefs::Store::beside_exe()
+        .path()
+        .parent()?
+        .to_path_buf();
     if let Some(old) = xiox_app::settings_path().parent() {
         adopt_old_files(old, &dir);
     }
@@ -143,12 +156,17 @@ fn instance_dir(fake: bool) -> PathBuf {
     if fake {
         std::env::temp_dir().join("xiox-ui-fixtures")
     } else {
-        xiox_app::settings_path().parent().map_or_else(|| std::env::temp_dir().join("xiox-ui"), PathBuf::from)
+        xiox_app::settings_path()
+            .parent()
+            .map_or_else(|| std::env::temp_dir().join("xiox-ui"), PathBuf::from)
     }
 }
 
 /// What the window is made of without glass: the ground of the look, the same as the page's, until the person chooses glass.
-const MATERIAL: Material = Material::Opaque { dark: DARK_GROUND, light: LIGHT_GROUND };
+const MATERIAL: Material = Material::Opaque {
+    dark: DARK_GROUND,
+    light: LIGHT_GROUND,
+};
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
@@ -176,7 +194,8 @@ fn main() {
     // The tray program: started with the window, so that closing the window leaves its icon. Not started again at the
     // close: `Quit` in the tray holds until Xiox is opened again, and an installer that closes the window finds none back.
     let other_account = !fake && xiox_core::sys::profile_mismatch().is_some();
-    let sentinel = sentinel::Sentinel::new(sentinel::enabled(fake, only_root.is_some(), other_account));
+    let sentinel =
+        sentinel::Sentinel::new(sentinel::enabled(fake, only_root.is_some(), other_account));
     tauri::Builder::default()
         .plugin(plugin())
         .plugin(tauri_plugin_dialog::init())
@@ -221,6 +240,8 @@ fn main() {
             commands::sentinel,
             commands::sentinel_set,
             commands::autoclean_set,
+            commands::confirmations,
+            commands::confirmations_reset,
             commands::show,
             commands::cleanup,
             commands::registry,
@@ -246,14 +267,23 @@ mod tests {
     #[test]
     fn only_root_reads_its_folder() {
         assert_eq!(only_root(&args(&["xiox"])), Ok(None));
-        assert_eq!(only_root(&args(&["xiox", "--only-root", r"D:\Work"])), Ok(Some(PathBuf::from(r"D:\Work"))));
-        assert_eq!(only_root(&args(&["xiox", "--only-root", "dir", "--other"])), Ok(Some(PathBuf::from("dir"))));
+        assert_eq!(
+            only_root(&args(&["xiox", "--only-root", r"D:\Work"])),
+            Ok(Some(PathBuf::from(r"D:\Work")))
+        );
+        assert_eq!(
+            only_root(&args(&["xiox", "--only-root", "dir", "--other"])),
+            Ok(Some(PathBuf::from("dir")))
+        );
     }
 
     #[test]
     fn only_root_without_a_folder_is_an_error_not_the_real_profile() {
         let last = only_root(&args(&["xiox", "--only-root"])).unwrap_err();
-        assert!(last.contains("--only-root") && last.contains("last argument"), "{last}");
+        assert!(
+            last.contains("--only-root") && last.contains("last argument"),
+            "{last}"
+        );
         let flag = only_root(&args(&["xiox", "--only-root", "--screenshot"])).unwrap_err();
         assert!(flag.contains("--only-root"), "{flag}");
         assert!(only_root(&args(&["xiox", "--only-root", ""])).is_err());
@@ -262,7 +292,10 @@ mod tests {
     #[test]
     fn a_developers_only_run_loads_and_downloads_no_rules() {
         let dir = PathBuf::from("dir");
-        assert_eq!(rules_policy(Some(&dir), || panic!("the update check must not even run")), (false, false));
+        assert_eq!(
+            rules_policy(Some(&dir), || panic!("the update check must not even run")),
+            (false, false)
+        );
         // Without the flag the rules load as before; whether they update is the rules' own decision.
         assert_eq!(rules_policy(None, || true), (true, true));
         assert_eq!(rules_policy(None, || false), (true, false));
@@ -271,9 +304,21 @@ mod tests {
     #[test]
     fn the_data_folder_is_the_programs_folder_unless_the_run_remembers_nothing() {
         let exe = std::env::current_exe().unwrap();
-        assert_eq!(data_dir(false, false).as_deref(), exe.parent(), "beside the executable and pref.json: the portable copy keeps them");
-        assert_eq!(data_dir(true, false), None, "the fixtures window reads and writes nothing of the user's");
-        assert_eq!(data_dir(false, true), None, "--only-root writes no file outside its folder");
+        assert_eq!(
+            data_dir(false, false).as_deref(),
+            exe.parent(),
+            "beside the executable and pref.json: the portable copy keeps them"
+        );
+        assert_eq!(
+            data_dir(true, false),
+            None,
+            "the fixtures window reads and writes nothing of the user's"
+        );
+        assert_eq!(
+            data_dir(false, true),
+            None,
+            "--only-root writes no file outside its folder"
+        );
         assert_eq!(data_dir(true, true), None);
     }
 
@@ -288,17 +333,40 @@ mod tests {
         std::fs::write(old.join("window-theme"), "light").unwrap();
         std::fs::write(dir.join("window-theme"), "dark").unwrap();
         adopt_old_files(&old, &dir);
-        assert_eq!(std::fs::read_to_string(dir.join("window.json")).unwrap(), "old place", "taken from the old folder");
-        assert_eq!(std::fs::read_to_string(dir.join("window-theme")).unwrap(), "dark", "the one already there wins");
-        assert!(!dir.join("window-material").exists(), "a file the old folder lacks is not made up");
+        assert_eq!(
+            std::fs::read_to_string(dir.join("window.json")).unwrap(),
+            "old place",
+            "taken from the old folder"
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.join("window-theme")).unwrap(),
+            "dark",
+            "the one already there wins"
+        );
+        assert!(
+            !dir.join("window-material").exists(),
+            "a file the old folder lacks is not made up"
+        );
         std::fs::write(old.join("window.json"), "older still").unwrap();
         adopt_old_files(&old, &dir);
-        assert_eq!(std::fs::read_to_string(dir.join("window.json")).unwrap(), "old place", "taken once");
+        assert_eq!(
+            std::fs::read_to_string(dir.join("window.json")).unwrap(),
+            "old place",
+            "taken once"
+        );
     }
 
     #[test]
     fn the_fixtures_window_has_a_copy_of_its_own() {
-        assert_ne!(instance_dir(true), instance_dir(false), "it runs beside a real window");
-        assert_eq!(instance_dir(false).as_path(), xiox_app::settings_path().parent().unwrap(), "a real window and a --only-root run are one copy");
+        assert_ne!(
+            instance_dir(true),
+            instance_dir(false),
+            "it runs beside a real window"
+        );
+        assert_eq!(
+            instance_dir(false).as_path(),
+            xiox_app::settings_path().parent().unwrap(),
+            "a real window and a --only-root run are one copy"
+        );
     }
 }

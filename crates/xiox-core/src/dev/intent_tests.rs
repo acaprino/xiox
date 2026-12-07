@@ -27,7 +27,11 @@ fn report(id: &str, status: ProjectStatus, preselected: bool, bytes: u64) -> Pro
             path: PathBuf::from(format!(r"D:\p\{id}\target")),
             kind: ArtifactKind::RustTarget,
             label: "Build Rust (target)".into(),
-            size: SizeInfo { logical_bytes: bytes, allocated_bytes: None, file_count: 1 },
+            size: SizeInfo {
+                logical_bytes: bytes,
+                allocated_bytes: None,
+                file_count: 1,
+            },
             verified: true,
             class: xiox_model::Class::Build,
             level: xiox_model::Level::Recommended,
@@ -41,7 +45,6 @@ fn report(id: &str, status: ProjectStatus, preselected: bool, bytes: u64) -> Pro
         git: GitState::default(),
     }
 }
-
 
 fn tid(id: &str) -> String {
     xiox_model::path_key(&PathBuf::from(format!(r"D:\p\{id}\target")))
@@ -64,20 +67,21 @@ fn session(id: &str, blocked: Option<&str>, file: bool, bytes: u64) -> ArchivedS
     }
 }
 
-
 /// Un progetto (più uno bloccato), un worktree d'agente e due sessioni.
 pub(crate) fn three_sections() -> DevScan {
     let mut wt = report("w", ProjectStatus::Recent, false, 30);
     wt.is_agent_worktree = true;
     DevScan {
-        projects: vec![report("a", ProjectStatus::Inactive, true, 100), report("b", ProjectStatus::Blocked, false, 50)],
+        projects: vec![
+            report("a", ProjectStatus::Inactive, true, 100),
+            report("b", ProjectStatus::Blocked, false, 50),
+        ],
         worktrees: vec![wt],
         archived: vec![session("1", None, false, 0), session("2", None, true, 4)],
         scanned_at_ms: xiox_app::now_ms(),
         ..Default::default()
     }
 }
-
 
 /// Un progetto inattivo con tre cartelle: target consigliato e preselezionato,
 /// node_modules facoltativo, dist al livello Attenzione.
@@ -94,7 +98,11 @@ fn levels_project() -> ProjectReport {
             level,
             note: note.into(),
             preselected: false,
-            size: SizeInfo { logical_bytes: bytes, allocated_bytes: None, file_count: 1 },
+            size: SizeInfo {
+                logical_bytes: bytes,
+                allocated_bytes: None,
+                file_count: 1,
+            },
             ..base.clone()
         }
     };
@@ -130,7 +138,10 @@ static CALLS: Mutex<Vec<(RemoveMode, usize)>> = Mutex::new(Vec::new());
 static CALLS_SERIAL: Mutex<()> = Mutex::new(());
 
 fn clean_recording(job: DevCleanJob, out: Outbox<DevMsg>) {
-    CALLS.lock().unwrap().push((job.mode, job.plan.as_ref().map_or(0, |p| p.items.len())));
+    CALLS
+        .lock()
+        .unwrap()
+        .push((job.mode, job.plan.as_ref().map_or(0, |p| p.items.len())));
     out.send(DevMsg::Cleaned(DevCleaned::new()));
 }
 
@@ -154,11 +165,15 @@ fn clean_until_cancelled(job: DevCleanJob, out: Outbox<DevMsg>) {
     out.send(DevMsg::Cleaned(done));
 }
 
-const TEST_WORKERS: DevWorkers = DevWorkers { scan: scan_none, clean: clean_recording };
+const TEST_WORKERS: DevWorkers = DevWorkers {
+    scan: scan_none,
+    clean: clean_recording,
+};
 
 /// A state whose workers never reach the engine. Tests that change settings use `persist = false`.
 fn state() -> DevState {
-    DevState::with_settings(xiox_app::default_settings(), Section::Projects).with_workers(TEST_WORKERS)
+    DevState::with_settings(xiox_app::default_settings(), Section::Projects)
+        .with_workers(TEST_WORKERS)
 }
 
 /// `set_scan` empties a scan when `persist` is false and there is no single root, so the scan goes
@@ -175,7 +190,11 @@ fn scanned() -> DevState {
 }
 
 fn levels_state() -> DevState {
-    with_scan(DevScan { projects: vec![levels_project()], scanned_at_ms: xiox_app::now_ms(), ..Default::default() })
+    with_scan(DevScan {
+        projects: vec![levels_project()],
+        scanned_at_ms: xiox_app::now_ms(),
+        ..Default::default()
+    })
 }
 
 fn dist_id() -> String {
@@ -200,12 +219,22 @@ fn finish(st: &mut DevState) {
 fn toggles_follow_the_tables() {
     let mut scan = three_sections();
     // A blocked session next to the free ones: Claude's «1» (the codex «1» is free).
-    scan.archived.push(ArchivedSession { agent: Agent::Claude, ..session("1", Some("session in use"), true, 9) });
+    scan.archived.push(ArchivedSession {
+        agent: Agent::Claude,
+        ..session("1", Some("session in use"), true, 9)
+    });
     let mut st = with_scan(scan);
-    assert_eq!(st.sel_artifacts, ids(&["a"]), "the engine preselects the free project's folder");
+    assert_eq!(
+        st.sel_artifacts,
+        ids(&["a"]),
+        "the engine preselects the free project's folder"
+    );
 
     // A project the table greys out (blocked): neither its box nor its folders move.
-    assert_eq!(err(st.toggle("p:b")), locked_why(&st.scan.as_ref().unwrap().projects[1]));
+    assert_eq!(
+        err(st.toggle("p:b")),
+        locked_why(&st.scan.as_ref().unwrap().projects[1])
+    );
     assert!(st.toggle(&format!("a:{}", tid("b"))).is_err());
     assert_eq!(st.sel_artifacts, ids(&["a"]));
 
@@ -233,7 +262,20 @@ fn toggles_follow_the_tables() {
     assert_eq!(st.sel_sessions, vec![false, true, false]);
 
     // Not rows of a table: the «other worktrees» (information only), the header, the unknown.
-    for row in ["o:x", "h:others", "x:1", "p:nope", "a:nope", "w:nope", "s:codex:nope", "s:nobody:1", "s:", "p:", "", "a"] {
+    for row in [
+        "o:x",
+        "h:others",
+        "x:1",
+        "p:nope",
+        "a:nope",
+        "w:nope",
+        "s:codex:nope",
+        "s:nobody:1",
+        "s:",
+        "p:",
+        "",
+        "a",
+    ] {
         assert!(st.toggle(row).is_err(), "{row} must be refused");
     }
     assert_eq!(st.sel_artifacts, ids(&["a"]));
@@ -243,28 +285,55 @@ fn toggles_follow_the_tables() {
 #[test]
 fn a_heading_ticks_the_free_rows_under_it() {
     let mut scan = three_sections();
-    scan.archived.push(ArchivedSession { agent: Agent::Claude, ..session("1", Some("session in use"), true, 9) });
-    scan.archived.push(ArchivedSession { cwd: None, ..session("3", None, true, 2) });
+    scan.archived.push(ArchivedSession {
+        agent: Agent::Claude,
+        ..session("1", Some("session in use"), true, 9)
+    });
+    scan.archived.push(ArchivedSession {
+        cwd: None,
+        ..session("3", None, true, 2)
+    });
     let mut st = with_scan(scan);
     st.select_category(DevCategory::Sessions).unwrap();
     let v = st.view(false);
     let demo = r"h:project:D:\Projects\demo";
     assert_eq!(
         v.rows.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(),
-        [demo, "s:codex:1", "s:codex:2", "s:claude:1", "h:project:none", "s:codex:3"],
+        [
+            demo,
+            "s:codex:1",
+            "s:codex:2",
+            "s:claude:1",
+            "h:project:none",
+            "s:codex:3"
+        ],
         "the sessions under their project, those with none last"
     );
-    assert_eq!((row(&v, demo).name.as_str(), row(&v, demo).sub.as_deref(), row(&v, demo).check), ("demo (3 sessions)", Some(r"D:\Projects\demo"), Check::Off));
+    assert_eq!(
+        (
+            row(&v, demo).name.as_str(),
+            row(&v, demo).sub.as_deref(),
+            row(&v, demo).check
+        ),
+        ("demo (3 sessions)", Some(r"D:\Projects\demo"), Check::Off)
+    );
     assert_eq!(row(&v, "h:project:none").name, "No project (1 session)");
     st.toggle(demo).unwrap();
-    assert_eq!(st.sel_sessions, vec![true, true, false, false], "the session in use stays, the other project does not move");
+    assert_eq!(
+        st.sel_sessions,
+        vec![true, true, false, false],
+        "the session in use stays, the other project does not move"
+    );
     assert_eq!(row(&st.view(false), demo).check, Check::On);
     st.toggle(demo).unwrap();
     assert_eq!(st.sel_sessions, vec![false; 4]);
 
     // The worktrees under their repository; a heading of another list is not there to click.
     st.select_category(DevCategory::Worktrees).unwrap();
-    assert_eq!(row(&st.view(false), "h:repo:none").name, "No main repository (1 worktree)");
+    assert_eq!(
+        row(&st.view(false), "h:repo:none").name,
+        "No main repository (1 worktree)"
+    );
     st.toggle("h:repo:none").unwrap();
     assert_eq!(st.sel_worktrees, vec![true]);
     assert_eq!(err(st.toggle(demo)), unknown_row(demo));
@@ -272,11 +341,19 @@ fn a_heading_ticks_the_free_rows_under_it() {
 
 #[test]
 fn projects_sit_in_a_tree_of_their_folders_whose_boxes_tick_the_free_ones_inside() {
-    let at = |id: &str, root: &str, status, pre| ProjectReport { root: PathBuf::from(root), ..report(id, status, pre, 10) };
+    let at = |id: &str, root: &str, status, pre| ProjectReport {
+        root: PathBuf::from(root),
+        ..report(id, status, pre, 10)
+    };
     let scan = DevScan {
         projects: vec![
             at("a", r"D:\Projects\a", ProjectStatus::Inactive, true),
-            at("b", r"D:\Projects\clients\b", ProjectStatus::Inactive, false),
+            at(
+                "b",
+                r"D:\Projects\clients\b",
+                ProjectStatus::Inactive,
+                false,
+            ),
             at("c", r"D:\Projects\clients\c", ProjectStatus::Blocked, false),
             // Another spelling of the same folder.
             at("d", r"d:\projects\d", ProjectStatus::Inactive, false),
@@ -289,8 +366,17 @@ fn projects_sit_in_a_tree_of_their_folders_whose_boxes_tick_the_free_ones_inside
     };
     let mut st = with_scan(scan);
     let v = st.view(false);
-    let (top, clients, code) = (r"h:folder:D:\Projects", r"h:folder:D:\Projects\clients", r"h:folder:C:\code");
-    let tree: Vec<(&str, Option<&str>)> = v.rows.iter().filter(|r| r.kind != RowKind::Child).map(|r| (r.id.as_str(), r.parent.as_deref())).collect();
+    let (top, clients, code) = (
+        r"h:folder:D:\Projects",
+        r"h:folder:D:\Projects\clients",
+        r"h:folder:C:\code",
+    );
+    let tree: Vec<(&str, Option<&str>)> = v
+        .rows
+        .iter()
+        .filter(|r| r.kind != RowKind::Child)
+        .map(|r| (r.id.as_str(), r.parent.as_deref()))
+        .collect();
     assert_eq!(
         tree,
         [
@@ -310,12 +396,27 @@ fn projects_sit_in_a_tree_of_their_folders_whose_boxes_tick_the_free_ones_inside
         let r = row(v, id);
         (r.name.clone(), r.sub.clone(), r.check)
     };
-    assert_eq!(heading(&v, top), (r"D:\Projects".to_string(), None, Check::Mixed));
-    assert_eq!(heading(&v, clients), ("clients".to_string(), None, Check::Off), "the blocked project is not in its box");
-    assert_eq!(row(&v, &format!("a:{}", tid("b"))).parent.as_deref(), Some("p:b"), "a project's folders to clean stay under it");
+    assert_eq!(
+        heading(&v, top),
+        (r"D:\Projects".to_string(), None, Check::Mixed)
+    );
+    assert_eq!(
+        heading(&v, clients),
+        ("clients".to_string(), None, Check::Off),
+        "the blocked project is not in its box"
+    );
+    assert_eq!(
+        row(&v, &format!("a:{}", tid("b"))).parent.as_deref(),
+        Some("p:b"),
+        "a project's folders to clean stay under it"
+    );
 
     st.toggle(top).unwrap();
-    assert_eq!(st.sel_artifacts, ids(&["a", "b", "d"]), "every free project inside it, the inner folder's too");
+    assert_eq!(
+        st.sel_artifacts,
+        ids(&["a", "b", "d"]),
+        "every free project inside it, the inner folder's too"
+    );
     assert_eq!(heading(&st.view(false), top).2, Check::On);
     st.toggle(top).unwrap();
     assert!(st.sel_artifacts.is_empty());
@@ -326,7 +427,10 @@ fn projects_sit_in_a_tree_of_their_folders_whose_boxes_tick_the_free_ones_inside
 
 /// `report` with another root: its one folder to clean keeps the id `tid(id)`.
 fn rooted(id: &str, root: &str) -> ProjectReport {
-    ProjectReport { root: PathBuf::from(root), ..report(id, ProjectStatus::Inactive, false, 10) }
+    ProjectReport {
+        root: PathBuf::from(root),
+        ..report(id, ProjectStatus::Inactive, false, 10)
+    }
 }
 
 /// gw holds ui and ext, ui holds deep; app-old only shares a prefix with app.
@@ -347,7 +451,11 @@ fn nested_scan() -> DevScan {
 
 /// The rows of the list without the folders to clean: (id, parent).
 fn tree_of(v: &SectionView) -> Vec<(&str, Option<&str>)> {
-    v.rows.iter().filter(|r| r.kind != RowKind::Child).map(|r| (r.id.as_str(), r.parent.as_deref())).collect()
+    v.rows
+        .iter()
+        .filter(|r| r.kind != RowKind::Child)
+        .map(|r| (r.id.as_str(), r.parent.as_deref()))
+        .collect()
 }
 
 #[test]
@@ -356,18 +464,43 @@ fn a_project_inside_another_sits_under_it_and_not_under_a_twin_folder() {
     let top = r"h:folder:D:\Projects";
     assert_eq!(
         tree_of(&v),
-        [(top, None), ("p:gw", Some(top)), ("p:ui", Some("p:gw")), ("p:deep", Some("p:ui")), ("p:ext", Some("p:gw")), ("p:app", Some(top)), ("p:old", Some(top))]
+        [
+            (top, None),
+            ("p:gw", Some(top)),
+            ("p:ui", Some("p:gw")),
+            ("p:deep", Some("p:ui")),
+            ("p:ext", Some("p:gw")),
+            ("p:app", Some(top)),
+            ("p:old", Some(top))
+        ]
     );
-    assert!(!v.rows.iter().any(|r| r.kind == RowKind::Header && r.id != top), "no twin folder heading");
+    assert!(
+        !v.rows
+            .iter()
+            .any(|r| r.kind == RowKind::Header && r.id != top),
+        "no twin folder heading"
+    );
     assert_eq!(row(&v, "p:ui").name, "admin-ui");
     assert_eq!(row(&v, "p:ext").name, r"tools\ext");
     assert_eq!(row(&v, "p:deep").name, r"pkg\deep");
-    assert_eq!(row(&v, "p:gw").bytes, Some(40), "its own and every project inside it, once");
+    assert_eq!(
+        row(&v, "p:gw").bytes,
+        Some(40),
+        "its own and every project inside it, once"
+    );
     assert_eq!(row(&v, "p:ui").bytes, Some(20));
     assert_eq!(row(&v, "p:app").bytes, Some(10));
-    let with_subs = |id: &str| row(&v, id).detail.iter().any(|(k, _)| k == "with sub-projects");
+    let with_subs = |id: &str| {
+        row(&v, id)
+            .detail
+            .iter()
+            .any(|(k, _)| k == "with sub-projects")
+    };
     assert!(with_subs("p:gw") && with_subs("p:ui") && !with_subs("p:app") && !with_subs("p:deep"));
-    assert_eq!(row(&v, &format!("a:{}", tid("ui"))).parent.as_deref(), Some("p:ui"));
+    assert_eq!(
+        row(&v, &format!("a:{}", tid("ui"))).parent.as_deref(),
+        Some("p:ui")
+    );
 }
 
 #[test]
@@ -375,19 +508,37 @@ fn a_parent_box_ticks_only_its_own_folders_and_the_folder_box_ticks_the_sub_proj
     let mut st = with_scan(nested_scan());
     st.toggle("p:gw").unwrap();
     assert_eq!(st.sel_artifacts, ids(&["gw"]));
-    assert_eq!(row(&st.view(false), "p:gw").check, Check::On, "its box is about its own folders");
+    assert_eq!(
+        row(&st.view(false), "p:gw").check,
+        Check::On,
+        "its box is about its own folders"
+    );
     st.toggle("p:gw").unwrap();
     st.toggle(r"h:folder:D:\Projects").unwrap();
-    assert_eq!(st.sel_artifacts, ids(&["gw", "ui", "ext", "deep", "app", "old"]));
+    assert_eq!(
+        st.sel_artifacts,
+        ids(&["gw", "ui", "ext", "deep", "app", "old"])
+    );
     st.select_all(false).unwrap();
     assert!(st.sel_artifacts.is_empty());
 }
 
 #[test]
 fn a_drive_root_project_is_never_a_parent() {
-    let scan = DevScan { projects: vec![rooted("r", r"D:\"), rooted("a", r"D:\Projects\a")], scanned_at_ms: xiox_app::now_ms(), ..Default::default() };
+    let scan = DevScan {
+        projects: vec![rooted("r", r"D:\"), rooted("a", r"D:\Projects\a")],
+        scanned_at_ms: xiox_app::now_ms(),
+        ..Default::default()
+    };
     let v = with_scan(scan).view(false);
-    assert_eq!(tree_of(&v), [("p:r", None), (r"h:folder:D:\Projects", None), ("p:a", Some(r"h:folder:D:\Projects"))]);
+    assert_eq!(
+        tree_of(&v),
+        [
+            ("p:r", None),
+            (r"h:folder:D:\Projects", None),
+            ("p:a", Some(r"h:folder:D:\Projects"))
+        ]
+    );
     assert_eq!(row(&v, "p:r").bytes, Some(10));
 }
 
@@ -396,12 +547,35 @@ fn flat_lists_every_project_once_with_its_full_path_and_its_own_size() {
     let mut st = with_scan(nested_scan());
     st.set_layout(ProjectLayout::Flat).unwrap();
     let v = st.view(false);
-    assert_eq!(tree_of(&v), [("p:gw", None), ("p:ui", None), ("p:ext", None), ("p:deep", None), ("p:app", None), ("p:old", None)]);
+    assert_eq!(
+        tree_of(&v),
+        [
+            ("p:gw", None),
+            ("p:ui", None),
+            ("p:ext", None),
+            ("p:deep", None),
+            ("p:app", None),
+            ("p:old", None)
+        ]
+    );
     assert_eq!(row(&v, "p:ui").name, "ui");
-    assert_eq!(row(&v, "p:ui").sub.as_deref(), Some(r"d:\projects\GW\admin-ui"));
-    assert_eq!(row(&v, "p:gw").bytes, Some(10), "its own size only: nothing is counted twice");
-    assert!(!row(&v, "p:gw").detail.iter().any(|(k, _)| k == "with sub-projects"));
-    assert_eq!(row(&v, &format!("a:{}", tid("ui"))).parent.as_deref(), Some("p:ui"));
+    assert_eq!(
+        row(&v, "p:ui").sub.as_deref(),
+        Some(r"d:\projects\GW\admin-ui")
+    );
+    assert_eq!(
+        row(&v, "p:gw").bytes,
+        Some(10),
+        "its own size only: nothing is counted twice"
+    );
+    assert!(!row(&v, "p:gw")
+        .detail
+        .iter()
+        .any(|(k, _)| k == "with sub-projects"));
+    assert_eq!(
+        row(&v, &format!("a:{}", tid("ui"))).parent.as_deref(),
+        Some("p:ui")
+    );
     // The ticks do not depend on the layout.
     st.toggle("p:ui").unwrap();
     st.set_layout(ProjectLayout::Tree).unwrap();
@@ -420,23 +594,45 @@ fn flat_keeps_the_path_of_a_project_in_use_and_puts_why_in_its_details() {
     let ui = row(&v, "p:ui");
     assert!(!ui.enabled && ui.muted, "it still cannot be ticked");
     assert_eq!(ui.sub.as_deref(), Some(r"d:\projects\GW\admin-ui"));
-    assert_eq!(ui.why, None, "the path stays in sight: the page shows `why` in its place");
-    assert!(ui.detail.iter().any(|(k, text)| k == "why" && *text == why), "why is in the details");
+    assert_eq!(
+        ui.why, None,
+        "the path stays in sight: the page shows `why` in its place"
+    );
+    assert!(
+        ui.detail.iter().any(|(k, text)| k == "why" && *text == why),
+        "why is in the details"
+    );
     // The tree keeps the reason on the row: the folders say where the project is.
     st.set_layout(ProjectLayout::Tree).unwrap();
-    assert_eq!(row(&st.view(false), "p:ui").why.as_deref(), Some(why.as_str()));
+    assert_eq!(
+        row(&st.view(false), "p:ui").why.as_deref(),
+        Some(why.as_str())
+    );
 }
 
 #[test]
 fn the_layout_is_the_first_option_and_follows_the_setting() {
     let mut st = with_scan(nested_scan());
     let layout = |st: &DevState| match st.view(false).options.into_iter().next() {
-        Some(OptionView::Choice { id, label, value, choices, enabled: true }) if id == "layout" && label == "Layout" => {
-            (value, choices.into_iter().map(|c| (c.id, c.label)).collect::<Vec<_>>())
-        }
+        Some(OptionView::Choice {
+            id,
+            label,
+            value,
+            choices,
+            enabled: true,
+        }) if id == "layout" && label == "Layout" => (
+            value,
+            choices
+                .into_iter()
+                .map(|c| (c.id, c.label))
+                .collect::<Vec<_>>(),
+        ),
         other => panic!("the first option is not Layout: {other:?}"),
     };
-    let choices = vec![("tree".to_string(), "Tree".to_string()), ("flat".to_string(), "Flat".to_string())];
+    let choices = vec![
+        ("tree".to_string(), "Tree".to_string()),
+        ("flat".to_string(), "Flat".to_string()),
+    ];
     assert_eq!(layout(&st), ("tree".to_string(), choices.clone()));
     st.set_layout(ProjectLayout::Flat).unwrap();
     assert_eq!(layout(&st), ("flat".to_string(), choices));
@@ -456,9 +652,16 @@ fn a_worktree_that_cannot_be_removed_cannot_be_ticked() {
     dirty.git.dirty = Some(true);
     let mut in_use = report("u", ProjectStatus::InUse, false, 5);
     in_use.is_agent_worktree = true;
-    let mut st = with_scan(DevScan { worktrees: vec![dirty, in_use], scanned_at_ms: xiox_app::now_ms(), ..Default::default() });
+    let mut st = with_scan(DevScan {
+        worktrees: vec![dirty, in_use],
+        scanned_at_ms: xiox_app::now_ms(),
+        ..Default::default()
+    });
     assert_eq!(err(st.toggle("w:d")), "Unsaved changes: the worktree stays");
-    assert_eq!(err(st.toggle("w:u")), locked_why(&st.scan.as_ref().unwrap().worktrees[1]));
+    assert_eq!(
+        err(st.toggle("w:u")),
+        locked_why(&st.scan.as_ref().unwrap().worktrees[1])
+    );
     assert_eq!(st.sel_worktrees, vec![false, false]);
     // «All» skips them too.
     st.select_category(DevCategory::Worktrees).unwrap();
@@ -473,14 +676,26 @@ fn select_all_and_category_need_an_analysis_and_act_on_the_visible_list() {
     assert_eq!(err(st.select_all(true)), NO_ANALYSIS);
     assert_eq!(err(st.toggle("p:a")), NO_ANALYSIS);
     st.select_category(DevCategory::Sessions).unwrap();
-    assert_eq!(st.section, Section::Projects, "ignored before an analysis: no error, no change");
+    assert_eq!(
+        st.section,
+        Section::Projects,
+        "ignored before an analysis: no error, no change"
+    );
 
     let mut st = scanned();
     st.select_all(false).unwrap();
     assert!(st.sel_artifacts.is_empty());
     st.select_all(true).unwrap();
-    assert_eq!(st.sel_artifacts, ids(&["a"]), "the blocked project's folders never go in");
-    assert_eq!(st.sel_worktrees, vec![false], "only the visible list changes");
+    assert_eq!(
+        st.sel_artifacts,
+        ids(&["a"]),
+        "the blocked project's folders never go in"
+    );
+    assert_eq!(
+        st.sel_worktrees,
+        vec![false],
+        "only the visible list changes"
+    );
     st.select_category(DevCategory::Worktrees).unwrap();
     assert_eq!(st.section, Section::Worktrees);
     st.select_all(true).unwrap();
@@ -529,7 +744,10 @@ fn nothing_changes_while_busy_or_with_the_dialog_open() {
         ("analyze", st.analyze(notifier(), false)),
         ("request_clean", st.request_clean()),
         ("set_ack", st.set_ack(true)),
-        ("take_ready_confirm", st.take_ready_confirm(false, xiox_app::now_ms()).map(|_| ())),
+        (
+            "take_ready_confirm",
+            st.take_ready_confirm(false, xiox_app::now_ms()).map(|_| ()),
+        ),
         ("confirm", st.confirm(notifier(), false)),
     ];
     for (name, r) in results {
@@ -562,7 +780,10 @@ fn nothing_changes_while_busy_or_with_the_dialog_open() {
         assert_eq!(err(r), DIALOG_OPEN, "{name} with the confirmation open");
     }
     assert_eq!(snapshot(&st), before);
-    assert!(st.confirm.is_some() && !st.busy(), "the dialog is untouched");
+    assert!(
+        st.confirm.is_some() && !st.busy(),
+        "the dialog is untouched"
+    );
 
     // Closing it gives the selection back.
     st.close_confirm();
@@ -578,8 +799,12 @@ fn settings_intents_clamp_dedupe_and_stay_in_memory_with_only_root() {
     // The real settings file (`%APPDATA%\Xiox`) is never looked at here: what keeps it untouched is
     // `persist`, which `only_root` turns off.
     let tmp = tempfile::tempdir().unwrap();
-    let mut st = DevState::only_root(tmp.path().to_path_buf(), Section::Projects).with_workers(TEST_WORKERS);
-    assert!(!st.persist, "an --only-root state keeps its settings in memory");
+    let mut st =
+        DevState::only_root(tmp.path().to_path_buf(), Section::Projects).with_workers(TEST_WORKERS);
+    assert!(
+        !st.persist,
+        "an --only-root state keeps its settings in memory"
+    );
     st.set_inactive_days(0).unwrap();
     assert_eq!(st.settings.inactive_days, 1);
     st.set_inactive_days(999).unwrap();
@@ -600,9 +825,16 @@ fn settings_intents_clamp_dedupe_and_stay_in_memory_with_only_root() {
     st.add_root(extra.clone()).unwrap();
     st.add_root(extra.clone()).unwrap();
     st.add_root(PathBuf::from(r"d:\extra\folder")).unwrap();
-    assert_eq!(st.settings.roots, vec![tmp.path().to_path_buf(), extra.clone()], "a duplicate (even by case) is ignored");
+    assert_eq!(
+        st.settings.roots,
+        vec![tmp.path().to_path_buf(), extra.clone()],
+        "a duplicate (even by case) is ignored"
+    );
 
-    assert!(st.select_root(Some(7)).is_err(), "no such folder in the list");
+    assert!(
+        st.select_root(Some(7)).is_err(),
+        "no such folder in the list"
+    );
     assert_eq!(err(st.remove_root()), NO_ROOT_SELECTED);
     st.select_root(Some(1)).unwrap();
     assert_eq!(st.root_sel, Some(1));
@@ -625,7 +857,10 @@ fn confirm_needs_an_open_ready_dialog() {
     // No dialog: nothing runs, whatever the selection says.
     let mut st = scanned();
     assert_eq!(err(st.confirm(notifier(), false)), NO_DIALOG);
-    assert_eq!(err(st.take_ready_confirm(false, xiox_app::now_ms())), NO_DIALOG);
+    assert_eq!(
+        err(st.take_ready_confirm(false, xiox_app::now_ms())),
+        NO_DIALOG
+    );
     assert_eq!(err(st.set_ack(true)), NO_DIALOG);
     assert!(!st.busy());
 
@@ -634,18 +869,31 @@ fn confirm_needs_an_open_ready_dialog() {
     st.sel_artifacts.insert(dist_id());
     st.open_confirm_with(xiox_app::now_ms(), |_| vec![]);
     assert_eq!(err(st.confirm(notifier(), false)), NOT_READY);
-    assert_eq!(err(st.take_ready_confirm(false, xiox_app::now_ms())), NOT_READY);
+    assert_eq!(
+        err(st.take_ready_confirm(false, xiox_app::now_ms())),
+        NOT_READY
+    );
     assert!(st.confirm.is_some(), "the dialog stays open");
     assert!(!st.busy());
     // «Permanently» is not the button of this dialog (no shortfall): refused even when ready.
     st.set_ack(true).unwrap();
-    assert_eq!(err(st.take_ready_confirm(true, xiox_app::now_ms())), PERMANENT_NOT_OFFERED);
+    assert_eq!(
+        err(st.take_ready_confirm(true, xiox_app::now_ms())),
+        PERMANENT_NOT_OFFERED
+    );
     assert!(st.confirm.is_some());
     // The warnings read: the plan comes out, once, and the dialog is gone.
-    let c = st.take_ready_confirm(false, xiox_app::now_ms()).unwrap().expect("a ready confirmation");
+    let c = st
+        .take_ready_confirm(false, xiox_app::now_ms())
+        .unwrap()
+        .expect("a ready confirmation");
     assert_eq!(c.plan.as_ref().unwrap().items.len(), 2);
     assert!(st.confirm.is_none());
-    assert_eq!(err(st.confirm(notifier(), false)), NO_DIALOG, "a second Enter does nothing");
+    assert_eq!(
+        err(st.confirm(notifier(), false)),
+        NO_DIALOG,
+        "a second Enter does nothing"
+    );
 
     // The Recycle Bin is too small: only «Permanently» is offered.
     let _serial = CALLS_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
@@ -659,7 +907,11 @@ fn confirm_needs_an_open_ready_dialog() {
     st.confirm(notifier(), true).unwrap();
     assert!(st.busy() && st.confirm.is_none());
     finish(&mut st);
-    assert_eq!(*CALLS.lock().unwrap(), vec![(RemoveMode::Permanent, 1)], "the worker got the permanent plan");
+    assert_eq!(
+        *CALLS.lock().unwrap(),
+        vec![(RemoveMode::Permanent, 1)],
+        "the worker got the permanent plan"
+    );
     assert_eq!(st.view, View::Cleaned);
 }
 
@@ -677,26 +929,47 @@ fn permanently_with_unread_warnings_is_refused_before_the_plan_turns_permanent()
     st.sel_artifacts.insert(dist_id());
     st.open_confirm_with(xiox_app::now_ms(), |p| vec![('D', p.expected_bytes, 0)]);
     let c = st.confirm.as_ref().expect("the dialog is open");
-    assert!(!c.shortfall.is_empty() && !c.cautions.is_empty() && !c.ack, "shortfall + caution + warnings not read");
+    assert!(
+        !c.shortfall.is_empty() && !c.cautions.is_empty() && !c.ack,
+        "shortfall + caution + warnings not read"
+    );
     assert_eq!(c.mode, RemoveMode::Recycle);
 
     assert_eq!(err(st.confirm(notifier(), true)), NOT_READY);
-    assert_eq!(err(st.take_ready_confirm(true, xiox_app::now_ms())), NOT_READY);
+    assert_eq!(
+        err(st.take_ready_confirm(true, xiox_app::now_ms())),
+        NOT_READY
+    );
     let c = st.confirm.as_ref().expect("the dialog stays open");
-    assert!(!c.shortfall.is_empty(), "the shortfall is still offered: the plan was not made permanent");
+    assert!(
+        !c.shortfall.is_empty(),
+        "the shortfall is still offered: the plan was not made permanent"
+    );
     assert_eq!(c.mode, RemoveMode::Recycle);
     assert!(!st.busy());
     assert!(CALLS.lock().unwrap().is_empty(), "nothing ran");
     let d = st.view(false).dialog.expect("the dialog is still drawn");
-    assert_eq!(d.buttons.iter().map(|b| b.id.as_str()).collect::<Vec<_>>(), vec!["permanent", "cancel"]);
-    assert!(!button(&d, "permanent").enabled, "the button is off until the warnings are read");
+    assert_eq!(
+        d.buttons.iter().map(|b| b.id.as_str()).collect::<Vec<_>>(),
+        vec!["permanent", "cancel"]
+    );
+    assert!(
+        !button(&d, "permanent").enabled,
+        "the button is off until the warnings are read"
+    );
 
     // The other button is not this dialog's either, and it is refused for the same first reason.
-    assert_eq!(err(st.take_ready_confirm(false, xiox_app::now_ms())), NOT_READY);
+    assert_eq!(
+        err(st.take_ready_confirm(false, xiox_app::now_ms())),
+        NOT_READY
+    );
 
     // The warnings read: now «Permanently» runs, as a permanent plan.
     st.set_ack(true).unwrap();
-    assert_eq!(err(st.take_ready_confirm(false, xiox_app::now_ms())), PERMANENT_ONLY);
+    assert_eq!(
+        err(st.take_ready_confirm(false, xiox_app::now_ms())),
+        PERMANENT_ONLY
+    );
     st.confirm(notifier(), true).unwrap();
     assert!(st.busy() && st.confirm.is_none());
     finish(&mut st);
@@ -709,11 +982,17 @@ fn a_plan_that_did_not_build_is_not_run() {
     let mut st = levels_state();
     st.open_confirm_with(xiox_app::now_ms(), |_| vec![]);
     st.confirm.as_mut().unwrap().error = Some("Plan refused: test".into());
-    assert_eq!(err(st.take_ready_confirm(false, xiox_app::now_ms())), NOTHING_TO_RUN);
+    assert_eq!(
+        err(st.take_ready_confirm(false, xiox_app::now_ms())),
+        NOTHING_TO_RUN
+    );
     assert!(st.confirm.is_some());
     let v = st.view(false);
     assert!(!button(v.dialog.as_ref().unwrap(), "clean").enabled);
-    assert_eq!(v.dialog.as_ref().unwrap().error.as_deref(), Some("Plan refused: test"));
+    assert_eq!(
+        v.dialog.as_ref().unwrap().error.as_deref(),
+        Some("Plan refused: test")
+    );
 }
 
 #[test]
@@ -724,18 +1003,30 @@ fn confirm_after_half_an_hour_only_warns() {
     assert!(st.confirm.is_some());
     let late = t + 31 * 60 * 1000;
     assert!(late - t > xiox_app::MAX_SCAN_AGE_MS);
-    assert!(matches!(st.take_ready_confirm(false, late), Ok(None)), "an old analysis does not clean");
+    assert!(
+        matches!(st.take_ready_confirm(false, late), Ok(None)),
+        "an old analysis does not clean"
+    );
     assert_eq!(st.notice.as_deref(), Some(STALE_SCAN));
     assert!(!st.busy());
-    assert!(st.confirm.is_none(), "the dialog is closed, the warning is on screen");
+    assert!(
+        st.confirm.is_none(),
+        "the dialog is closed, the warning is on screen"
+    );
     let v = st.view(false);
-    assert!(v.notices.iter().any(|n| n.tone == Tone::Warn && n.text == STALE_SCAN));
+    assert!(v
+        .notices
+        .iter()
+        .any(|n| n.tone == Tone::Warn && n.text == STALE_SCAN));
 
     // Just inside the limit it goes.
     let mut st = scanned();
     let t = st.scan.as_ref().unwrap().scanned_at_ms;
     st.open_confirm_with(t, |_| vec![]);
-    assert!(matches!(st.take_ready_confirm(false, t + xiox_app::MAX_SCAN_AGE_MS), Ok(Some(_))));
+    assert!(matches!(
+        st.take_ready_confirm(false, t + xiox_app::MAX_SCAN_AGE_MS),
+        Ok(Some(_))
+    ));
     assert!(st.notice.is_none());
 }
 
@@ -766,7 +1057,10 @@ fn cancel_stops_a_running_cleanup_and_never_leaves_the_old_analysis_to_clean() {
     assert_eq!(err(st.cancel()), NOTHING_TO_CANCEL, "idle");
 
     // A real cleanup through the seam, held by a worker that waits for the cancel flag.
-    st.workers = DevWorkers { scan: scan_none, clean: clean_until_cancelled };
+    st.workers = DevWorkers {
+        scan: scan_none,
+        clean: clean_until_cancelled,
+    };
     st.settings.remove_mode = RemoveMode::Recycle;
     st.request_clean().unwrap();
     st.confirm(notifier(), false).unwrap();
@@ -791,13 +1085,22 @@ fn cancel_stops_a_running_cleanup_and_never_leaves_the_old_analysis_to_clean() {
     // The worker saw the flag and answered: a report, not the old analysis.
     finish(&mut st);
     assert!(st.cancel.is_none() && st.scan.is_none());
-    assert!(!st.can_clean(), "no Clean button over an analysis a partial cleanup has changed");
+    assert!(
+        !st.can_clean(),
+        "no Clean button over an analysis a partial cleanup has changed"
+    );
     assert_eq!(err(st.request_clean()), NOTHING_SELECTED);
     let v = st.view(false);
     assert_eq!(v.status.badge, "Cleanup cancelled");
-    let report = v.report.as_ref().expect("the report of the partial cleanup");
+    let report = v
+        .report
+        .as_ref()
+        .expect("the report of the partial cleanup");
     assert!(report.cancelled);
-    assert!(report.notes.iter().any(|n| n.text == "Cancelled: the items not yet started stayed where they were."));
+    assert!(report
+        .notes
+        .iter()
+        .any(|n| n.text == "Cancelled: the items not yet started stayed where they were."));
     assert!(!action(&v, "clean").enabled && action(&v, "analyze").enabled);
     assert!(v.actions.iter().all(|a| a.id != "cancel"));
 }
@@ -806,7 +1109,10 @@ fn cancel_stops_a_running_cleanup_and_never_leaves_the_old_analysis_to_clean() {
 fn a_cleanup_without_a_plan_has_nothing_to_cancel() {
     // Sessions have no cancellable engine call: no Cancel button, and the intent says so.
     let mut st = scanned();
-    st.workers = DevWorkers { scan: scan_none, clean: clean_quiet };
+    st.workers = DevWorkers {
+        scan: scan_none,
+        clean: clean_quiet,
+    };
     st.select_category(DevCategory::Sessions).unwrap();
     st.select_all(true).unwrap();
     st.request_clean().unwrap();
@@ -826,13 +1132,27 @@ fn dev_view_lists_sections_rows_and_the_clean_button() {
     assert_eq!(v.section, SectionId::Developers);
     assert_eq!(v.rev, 0, "Core numbers the revisions");
     assert_eq!(v.status.badge, "Analysis done");
-    assert!(v.status.text.starts_with(&format!("{} to free · 1 of 2 selected · Analysis in ", sys::fmt_size(100))), "{}", v.status.text);
-    assert!(v.status.text.ends_with("folders measured one by one"), "{}", v.status.text);
+    assert!(
+        v.status.text.starts_with(&format!(
+            "{} to free · 1 of 2 selected · Analysis in ",
+            sys::fmt_size(100)
+        )),
+        "{}",
+        v.status.text
+    );
+    assert!(
+        v.status.text.ends_with("folders measured one by one"),
+        "{}",
+        v.status.text
+    );
     assert!(v.job.is_none());
 
     // The four lists, the open one marked, the picks and totals of each (nothing found by the search for copies here).
-    let nav: Vec<(&str, bool, Option<&str>, Option<u64>)> =
-        v.nav.iter().map(|n| (n.id.as_str(), n.active, n.note.as_deref(), n.bytes)).collect();
+    let nav: Vec<(&str, bool, Option<&str>, Option<u64>)> = v
+        .nav
+        .iter()
+        .map(|n| (n.id.as_str(), n.active, n.note.as_deref(), n.bytes))
+        .collect();
     assert_eq!(
         nav,
         vec![
@@ -848,15 +1168,44 @@ fn dev_view_lists_sections_rows_and_the_clean_button() {
     // its reason. The folder's box is the free project's.
     let ids: Vec<String> = v.rows.iter().map(|r| r.id.clone()).collect();
     let folder = r"h:folder:D:\p";
-    assert_eq!(ids, vec![folder.to_string(), "p:a".to_string(), format!("a:{}", tid("a")), "p:b".to_string(), format!("a:{}", tid("b"))]);
+    assert_eq!(
+        ids,
+        vec![
+            folder.to_string(),
+            "p:a".to_string(),
+            format!("a:{}", tid("a")),
+            "p:b".to_string(),
+            format!("a:{}", tid("b"))
+        ]
+    );
     let f = row(&v, folder);
-    assert_eq!((f.kind, f.name.as_str(), f.parent.as_deref(), f.check, f.enabled), (RowKind::Header, r"D:\p", None, Check::On, true));
+    assert_eq!(
+        (
+            f.kind,
+            f.name.as_str(),
+            f.parent.as_deref(),
+            f.check,
+            f.enabled
+        ),
+        (RowKind::Header, r"D:\p", None, Check::On, true)
+    );
     let a = row(&v, "p:a");
-    assert_eq!((a.kind, a.check, a.enabled, a.muted), (RowKind::Item, Check::On, true, false));
+    assert_eq!(
+        (a.kind, a.check, a.enabled, a.muted),
+        (RowKind::Item, Check::On, true, false)
+    );
     assert_eq!(a.bytes, Some(100));
     assert!(a.parent.as_deref() == Some(folder) && a.why.is_none());
     let child = row(&v, &format!("a:{}", tid("a")));
-    assert_eq!((child.kind, child.parent.as_deref(), child.check, child.enabled), (RowKind::Child, Some("p:a"), Check::On, true));
+    assert_eq!(
+        (
+            child.kind,
+            child.parent.as_deref(),
+            child.check,
+            child.enabled
+        ),
+        (RowKind::Child, Some("p:a"), Check::On, true)
+    );
     assert_eq!(child.level, Some(LevelView::Recommended));
     assert_eq!(child.name, "Build Rust (target)");
     let keys: Vec<&str> = child.detail.iter().map(|(k, _)| k.as_str()).collect();
@@ -865,14 +1214,28 @@ fn dev_view_lists_sections_rows_and_the_clean_button() {
     assert_eq!(child.detail[4].1, "to the Recycle Bin");
     let b = row(&v, "p:b");
     let why = locked_why(&st.scan.as_ref().unwrap().projects[1]);
-    assert_eq!((b.check, b.enabled, b.muted, b.why.as_deref()), (Check::Off, false, true, Some(why.as_str())));
+    assert_eq!(
+        (b.check, b.enabled, b.muted, b.why.as_deref()),
+        (Check::Off, false, true, Some(why.as_str()))
+    );
     let bchild = row(&v, &format!("a:{}", tid("b")));
-    assert_eq!((bchild.check, bchild.enabled, bchild.muted), (Check::Off, false, true));
+    assert_eq!(
+        (bchild.check, bchild.enabled, bchild.muted),
+        (Check::Off, false, true)
+    );
     assert_eq!(bchild.parent.as_deref(), Some("p:b"));
 
     // The columns of the open list and the buttons.
     let cols: Vec<ColumnKind> = v.columns.iter().map(|c| c.kind).collect();
-    assert_eq!(cols, vec![ColumnKind::Name, ColumnKind::Cell, ColumnKind::Level, ColumnKind::Size]);
+    assert_eq!(
+        cols,
+        vec![
+            ColumnKind::Name,
+            ColumnKind::Cell,
+            ColumnKind::Level,
+            ColumnKind::Size
+        ]
+    );
     let clean = action(&v, "clean");
     assert_eq!(clean.label, clean_button(Section::Projects, 1));
     assert!(clean.enabled && clean.primary);
@@ -880,10 +1243,18 @@ fn dev_view_lists_sections_rows_and_the_clean_button() {
     let analyze = action(&v, "analyze");
     assert!(analyze.enabled);
     assert_eq!(analyze.key.as_deref(), Some("a"));
-    assert!(v.actions.iter().all(|a| a.id != "cancel"), "nothing to cancel");
+    assert!(
+        v.actions.iter().all(|a| a.id != "cancel"),
+        "nothing to cancel"
+    );
     assert!(v.bulk);
     assert!(v.empty.is_none() && v.dialog.is_none() && v.report.is_none());
-    let footer = format!("Selected in {}: {} · {}", Section::Projects.name(), sys::fmt_size(100), "1 folder");
+    let footer = format!(
+        "Selected in {}: {} · {}",
+        Section::Projects.name(),
+        sys::fmt_size(100),
+        "1 folder"
+    );
     assert_eq!(v.footer.as_deref(), Some(footer.as_str()));
     assert!(v.options.iter().any(|o| matches!(o, OptionView::Number { id, value, min: 1, max: 365, enabled: true, .. } if id == "inactiveDays" && *value == st.settings.inactive_days)));
 
@@ -891,17 +1262,31 @@ fn dev_view_lists_sections_rows_and_the_clean_button() {
     let mut st = st;
     st.select_category(DevCategory::Worktrees).unwrap();
     let v = st.view(false);
-    assert_eq!(v.rows.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), vec!["h:repo:none", "w:w"], "the worktree under its repository");
+    assert_eq!(
+        v.rows.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(),
+        vec!["h:repo:none", "w:w"],
+        "the worktree under its repository"
+    );
     let w = row(&v, "w:w");
     assert_eq!((w.check, w.enabled), (Check::Off, true));
-    assert!(w.detail.iter().any(|(k, val)| k == "mode" && val == "permanently (git)"));
-    assert_eq!(action(&v, "clean").label, clean_button(Section::Worktrees, 0));
+    assert!(w
+        .detail
+        .iter()
+        .any(|(k, val)| k == "mode" && val == "permanently (git)"));
+    assert_eq!(
+        action(&v, "clean").label,
+        clean_button(Section::Worktrees, 0)
+    );
     assert!(!action(&v, "clean").enabled, "nothing ticked in this list");
     assert!(v.nav[1].active && !v.nav[0].active);
     st.select_category(DevCategory::Sessions).unwrap();
     let v = st.view(false);
     let s1 = row(&v, "s:codex:1");
-    assert_eq!((s1.bytes, s1.size_text.as_deref()), (None, Some("database row only")), "no file: the text, not a size");
+    assert_eq!(
+        (s1.bytes, s1.size_text.as_deref()),
+        (None, Some("database row only")),
+        "no file: the text, not a size"
+    );
     let s2 = row(&v, "s:codex:2");
     assert_eq!((s2.bytes, s2.size_text.as_deref()), (Some(4), None));
     assert_eq!(s2.cells.len(), 3, "harness, project folder, date");
@@ -920,15 +1305,24 @@ fn dev_view_without_a_scan_and_while_scanning() {
     assert!(v.nav.iter().all(|n| n.bytes.is_none() && n.note.is_none()));
     let e = v.empty.as_ref().unwrap();
     assert_eq!(e.title, "Developer cleanup");
-    assert_eq!(e.text, "Press “Analyze”: the projects come from the Claude Code, Codex, OpenCode and Pi sessions.");
+    assert_eq!(
+        e.text,
+        "Press “Analyze”: the projects come from the Claude Code, Codex, OpenCode and Pi sessions."
+    );
     assert!(action(&v, "analyze").enabled && !action(&v, "clean").enabled);
-    assert_eq!(action(&v, "clean").label, clean_button(Section::Projects, 0));
+    assert_eq!(
+        action(&v, "clean").label,
+        clean_button(Section::Projects, 0)
+    );
     assert_eq!(v.options.len(), 7, "layout, days, share of the copies, deletion, the Recycle Bin note, scan roots, folders: no error text");
 
     // A failure to start leaves the reason on screen.
     st.error = Some("The job was interrupted by an internal error.".into());
     let v = st.view(false);
-    assert!(v.notices.iter().any(|n| n.tone == Tone::Error && n.text.starts_with("The job was interrupted")));
+    assert!(v
+        .notices
+        .iter()
+        .any(|n| n.tone == Tone::Error && n.text.starts_with("The job was interrupted")));
 
     // Scanning: a job without a tick shows the worker's own text and progress; options are locked.
     st.error = None;
@@ -937,10 +1331,16 @@ fn dev_view_without_a_scan_and_while_scanning() {
     let v = st.view(false);
     assert_eq!(v.status.badge, "Analyzing");
     let job = v.job.as_ref().unwrap();
-    assert_eq!((job.label.as_str(), job.fraction, job.detail.as_deref()), ("Starting the analysis…", 0.0, None));
+    assert_eq!(
+        (job.label.as_str(), job.fraction, job.detail.as_deref()),
+        ("Starting the analysis…", 0.0, None)
+    );
     let e = v.empty.as_ref().unwrap();
     assert_eq!(e.title, "Analyzing");
-    assert_eq!(e.text, "The analysis can take a minute: meanwhile you can use the other sections.");
+    assert_eq!(
+        e.text,
+        "The analysis can take a minute: meanwhile you can use the other sections."
+    );
     assert!(!action(&v, "analyze").enabled && !v.bulk);
     assert!(v.options.iter().all(|o| match o {
         OptionView::Number { enabled, .. }
@@ -963,13 +1363,23 @@ fn dev_view_dialog_shows_cautions_ack_and_shortfall() {
     let d = v.dialog.as_ref().expect("the confirmation");
     assert_eq!(d.id, "confirm");
     assert_eq!(d.title, confirm_title(Section::Projects));
-    assert_eq!(d.text, vec![confirm_text(Section::Projects, st.settings.remove_mode).to_string()]);
+    assert_eq!(
+        d.text,
+        vec![confirm_text(Section::Projects, st.settings.remove_mode).to_string()]
+    );
     assert_eq!(d.caution_title.as_deref(), Some(caution_title(1).as_str()));
     assert_eq!(d.cautions.len(), 1);
     assert_eq!(d.ack, Some(false));
     assert_eq!(d.rows.len(), 2);
-    assert_eq!(d.permanent, st.settings.remove_mode == RemoveMode::Permanent, "the flag follows the mode the button acts in");
-    assert_eq!(d.buttons.iter().map(|b| b.id.as_str()).collect::<Vec<_>>(), vec!["clean", "cancel"]);
+    assert_eq!(
+        d.permanent,
+        st.settings.remove_mode == RemoveMode::Permanent,
+        "the flag follows the mode the button acts in"
+    );
+    assert_eq!(
+        d.buttons.iter().map(|b| b.id.as_str()).collect::<Vec<_>>(),
+        vec!["clean", "cancel"]
+    );
     assert!(!button(d, "clean").enabled && button(d, "clean").primary);
     assert_eq!(button(d, "clean").label, clean_button(Section::Projects, 2));
     assert!(button(d, "cancel").enabled && !button(d, "cancel").primary);
@@ -980,7 +1390,10 @@ fn dev_view_dialog_shows_cautions_ack_and_shortfall() {
     assert_eq!(d.ack, Some(true));
     assert!(button(d, "clean").enabled);
     st.set_ack(false).unwrap();
-    assert!(!button(st.view(false).dialog.as_ref().unwrap(), "clean").enabled, "taking the tick back disables it again");
+    assert!(
+        !button(st.view(false).dialog.as_ref().unwrap(), "clean").enabled,
+        "taking the tick back disables it again"
+    );
 
     // Only target in the plan: no cautions, no ack box, ready at once.
     let mut st = levels_state();
@@ -997,14 +1410,36 @@ fn dev_view_dialog_shows_cautions_ack_and_shortfall() {
     st.open_confirm_with(xiox_app::now_ms(), |p| vec![('D', p.expected_bytes, 0)]);
     let v = st.view(false);
     let d = v.dialog.as_ref().unwrap();
-    assert_eq!(d.buttons.iter().map(|b| b.id.as_str()).collect::<Vec<_>>(), vec!["permanent", "cancel"]);
+    assert_eq!(
+        d.buttons.iter().map(|b| b.id.as_str()).collect::<Vec<_>>(),
+        vec!["permanent", "cancel"]
+    );
     let label = &button(d, "permanent").label;
-    assert!(label.ends_with(" permanently"), "the verb and the object, with permanently: {label}");
-    assert!(["Clean ", "Remove ", "Delete "].iter().any(|verb| label.starts_with(verb)), "the section's verb first: {label}");
-    assert!(d.permanent, "the way out of a full Recycle Bin deletes for good");
+    assert!(
+        label.ends_with(" permanently"),
+        "the verb and the object, with permanently: {label}"
+    );
+    assert!(
+        ["Clean ", "Remove ", "Delete "]
+            .iter()
+            .any(|verb| label.starts_with(verb)),
+        "the section's verb first: {label}"
+    );
+    assert!(
+        d.permanent,
+        "the way out of a full Recycle Bin deletes for good"
+    );
     assert!(button(d, "permanent").enabled && button(d, "permanent").primary);
-    assert!(d.text.last().unwrap().ends_with("Delete permanently this time?"));
-    assert_eq!(d.text[0], confirm_text(Section::Projects, RemoveMode::Permanent), "the text describes what the button does");
+    assert!(d
+        .text
+        .last()
+        .unwrap()
+        .ends_with("Delete permanently this time?"));
+    assert_eq!(
+        d.text[0],
+        confirm_text(Section::Projects, RemoveMode::Permanent),
+        "the text describes what the button does"
+    );
 }
 
 #[test]
@@ -1020,7 +1455,10 @@ fn dev_view_report_after_cleaning_and_save_text() {
     out.report.elapsed_ms = 1500;
     out.report.by_category = vec![("Progetti".into(), 10)];
     out.report.skipped = vec![(PathBuf::from(r"D:\p\a\target"), "in uso".into())];
-    out.labels.insert(xiox_model::path_key(Path::new(r"D:\p\a\target")), "a · Build Rust (target)".into());
+    out.labels.insert(
+        xiox_model::path_key(Path::new(r"D:\p\a\target")),
+        "a · Build Rust (target)".into(),
+    );
     out.errors = vec!["Plan refused: test".into()];
     tx.send(DevMsg::Cleaned(out)).unwrap();
     st.poll();
@@ -1031,21 +1469,56 @@ fn dev_view_report_after_cleaning_and_save_text() {
     assert_eq!(v.status.text, format!("{} freed", sys::fmt_size(10)));
     assert!(v.rows.is_empty() && !v.bulk && v.empty.is_none() && v.footer.is_none());
     let r = v.report.as_ref().expect("the report");
-    assert_eq!((r.freed_bytes, r.recycled_bytes, r.files, r.dirs, r.elapsed_ms), (10, 0, 2, 1, 1500));
+    assert_eq!(
+        (
+            r.freed_bytes,
+            r.recycled_bytes,
+            r.files,
+            r.dirs,
+            r.elapsed_ms
+        ),
+        (10, 0, 2, 1, 1500)
+    );
     assert!(r.can_save && !r.cancelled && r.saved.is_none() && r.items.is_empty());
     assert_eq!(r.by_category, vec![("Progetti".to_string(), 10)]);
-    assert_eq!(r.skipped, vec![ReportLine { item: "a · Build Rust (target)".into(), why: "in uso".into(), path: r"D:\p\a\target".into() }]);
+    assert_eq!(
+        r.skipped,
+        vec![ReportLine {
+            item: "a · Build Rust (target)".into(),
+            why: "in uso".into(),
+            path: r"D:\p\a\target".into()
+        }]
+    );
     // A refused request is reported inside the report's own notes (the report hides `v.notices`).
-    assert!(r.notes.iter().any(|n| n.tone == Tone::Error && n.text == "Plan refused: test"));
-    assert!(r.notes.iter().any(|n| n.text == "That part was not touched. Press “Analyze” to analyze again before retrying."));
-    assert!(!action(&v, "clean").enabled, "nothing to clean from a report");
+    assert!(r
+        .notes
+        .iter()
+        .any(|n| n.tone == Tone::Error && n.text == "Plan refused: test"));
+    assert!(r.notes.iter().any(|n| n.text
+        == "That part was not touched. Press “Analyze” to analyze again before retrying."));
+    assert!(
+        !action(&v, "clean").enabled,
+        "nothing to clean from a report"
+    );
 
     let text = st.report_text().expect("a non-empty result");
     assert!(text.starts_with("Cleanup report"), "{text}");
     st.set_saved("x".into(), true);
-    assert_eq!(st.view(false).report.unwrap().saved, Some(SavedView { text: "x".into(), ok: true }));
+    assert_eq!(
+        st.view(false).report.unwrap().saved,
+        Some(SavedView {
+            text: "x".into(),
+            ok: true
+        })
+    );
     st.set_saved("no".into(), false);
-    assert_eq!(st.view(false).report.unwrap().saved, Some(SavedView { text: "no".into(), ok: false }));
+    assert_eq!(
+        st.view(false).report.unwrap().saved,
+        Some(SavedView {
+            text: "no".into(),
+            ok: false
+        })
+    );
 }
 
 #[test]
@@ -1065,36 +1538,79 @@ fn dev_view_report_notes_for_an_empty_or_interrupted_cleanup() {
     let st = landed(&|_| {});
     let v = st.view(false);
     let r = v.report.unwrap();
-    assert_eq!(r.notes, vec![NoticeView { tone: Tone::Info, text: "Nothing to clean.".into(), more: vec![] }]);
+    assert_eq!(
+        r.notes,
+        vec![NoticeView {
+            tone: Tone::Info,
+            text: "Nothing to clean.".into(),
+            more: vec![]
+        }]
+    );
     assert!(!r.can_save);
     assert!(st.report_text().is_none());
     // Interrupted: the error note inside the report, not «Nothing to clean».
     let st = landed(&|o| o.interrupted = true);
     let v = st.view(false);
     let r = v.report.unwrap();
-    assert!(r.notes.iter().any(|n| n.tone == Tone::Error && n.text.starts_with("An internal error stopped the cleanup")));
+    assert!(r
+        .notes
+        .iter()
+        .any(|n| n.tone == Tone::Error
+            && n.text.starts_with("An internal error stopped the cleanup")));
     assert_eq!(v.status.badge, "Cleanup interrupted");
 }
 
 #[test]
 fn warnings_go_to_the_sidebar_and_only_the_failure_and_answers_stay_over_the_list() {
     let mut scan = three_sections();
-    scan.warnings = vec!["uno".into(), xiox_app::ANALYSIS_FAILED.to_string(), "tre".into(), "quattro".into()];
+    scan.warnings = vec![
+        "uno".into(),
+        xiox_app::ANALYSIS_FAILED.to_string(),
+        "tre".into(),
+        "quattro".into(),
+    ];
     let mut st = with_scan(scan);
     st.notice = Some("un avviso".into());
-    st.relations = Some(std::sync::Arc::new(Relations { warnings: vec!["copie".into()], complete: true, ..Default::default() }));
+    st.relations = Some(std::sync::Arc::new(Relations {
+        warnings: vec!["copie".into()],
+        complete: true,
+        ..Default::default()
+    }));
     let v = st.view(false);
-    assert_eq!(v.warnings, ["uno", "tre", "quattro", "copie"], "every warning of the analysis and of the search, in order");
+    assert_eq!(
+        v.warnings,
+        ["uno", "tre", "quattro", "copie"],
+        "every warning of the analysis and of the search, in order"
+    );
     assert_eq!(v.notices.len(), 2);
-    assert_eq!((v.notices[0].tone, v.notices[0].text.as_str()), (Tone::Warn, "un avviso"));
-    let failed = format!("{} The projects and worktrees were not analyzed: press “Analyze” to try again.", xiox_app::ANALYSIS_FAILED);
-    assert_eq!((v.notices[1].tone, v.notices[1].text.as_str()), (Tone::Warn, failed.as_str()));
+    assert_eq!(
+        (v.notices[0].tone, v.notices[0].text.as_str()),
+        (Tone::Warn, "un avviso")
+    );
+    let failed = format!(
+        "{} The projects and worktrees were not analyzed: press “Analyze” to try again.",
+        xiox_app::ANALYSIS_FAILED
+    );
+    assert_eq!(
+        (v.notices[1].tone, v.notices[1].text.as_str()),
+        (Tone::Warn, failed.as_str())
+    );
     // A failed analysis explains an empty list.
-    let mut st = with_scan(DevScan { warnings: vec![xiox_app::ANALYSIS_FAILED.to_string()], scanned_at_ms: xiox_app::now_ms(), ..Default::default() });
+    let mut st = with_scan(DevScan {
+        warnings: vec![xiox_app::ANALYSIS_FAILED.to_string()],
+        scanned_at_ms: xiox_app::now_ms(),
+        ..Default::default()
+    });
     let v = st.view(false);
-    assert_eq!(v.empty.as_ref().unwrap().text, empty_text(Section::Projects, true));
+    assert_eq!(
+        v.empty.as_ref().unwrap().text,
+        empty_text(Section::Projects, true)
+    );
     st.select_category(DevCategory::Sessions).unwrap();
-    assert_eq!(st.view(false).empty.as_ref().unwrap().text, empty_text(Section::Sessions, false));
+    assert_eq!(
+        st.view(false).empty.as_ref().unwrap().text,
+        empty_text(Section::Sessions, false)
+    );
 }
 
 #[test]
@@ -1107,14 +1623,24 @@ fn dev_view_options_report_the_settings_and_the_save_error() {
     st.root_sel = Some(0);
     st.settings_err = Some("access denied".into());
     let v = st.view(false);
-    assert!(v.options.iter().any(|o| matches!(o, OptionView::Number { value: 45, .. })));
+    assert!(v
+        .options
+        .iter()
+        .any(|o| matches!(o, OptionView::Number { value: 45, .. })));
     assert!(v.options.iter().any(|o| matches!(o, OptionView::Choice { id, value, choices, .. } if id == "removeMode" && value == "permanent" && choices.len() == 2)));
-    assert!(v.options.iter().any(|o| matches!(o, OptionView::Toggle { id, on: true, .. } if id == "scanRoots")));
+    assert!(v
+        .options
+        .iter()
+        .any(|o| matches!(o, OptionView::Toggle { id, on: true, .. } if id == "scanRoots")));
     assert!(v.options.iter().any(|o| matches!(o, OptionView::List { id, items, selected: Some(0), .. } if id == "roots" && items == &vec![r"D:\Work".to_string()])));
     assert!(v.options.iter().any(|o| matches!(o, OptionView::Text { text, tone: Tone::Error, .. } if text == "Settings not saved: access denied")));
     let detail_mode = |st: &DevState| {
         let v = st.view(false);
-        row(&v, &format!("a:{}", tid("a"))).detail.iter().find(|(k, _)| k == "mode").map(|(_, m)| m.clone())
+        row(&v, &format!("a:{}", tid("a")))
+            .detail
+            .iter()
+            .find(|(k, _)| k == "mode")
+            .map(|(_, m)| m.clone())
     };
     assert_eq!(detail_mode(&st).as_deref(), Some("permanently"));
     st.settings.remove_mode = RemoveMode::Recycle;
@@ -1124,19 +1650,38 @@ fn dev_view_options_report_the_settings_and_the_save_error() {
 // ---------- the shared script ----------
 
 /// Builder-vs-fixture drift (see `crate::drift`): the static strings of the view against the fixture state `name`.
-fn drift_check(doc: &serde_json::Value, st: &DevState, name: &str, out: &mut Vec<String>, seen: &mut std::collections::BTreeSet<String>) {
+fn drift_check(
+    doc: &serde_json::Value,
+    st: &DevState,
+    name: &str,
+    out: &mut Vec<String>,
+    seen: &mut std::collections::BTreeSet<String>,
+) {
     // The notices are the scan's warnings (an agent whose sessions could not be read): data, not text.
     let fixture = crate::drift::fixture_view(doc, "developers", name);
     // The job label is the worker's progress text, a cleanup of nothing (the replay's) has a report of its
     // own, and the fixture's dialogs and jobs are on Projects: a replay that is on another list is not it.
-    let opts = crate::drift::Opts { notices: false, job: false, report: false, ..crate::drift::Opts::all() };
+    let opts = crate::drift::Opts {
+        notices: false,
+        job: false,
+        report: false,
+        ..crate::drift::Opts::all()
+    };
     let same_list = fixture["title"] == serde_json::to_value(st.view(false).title).unwrap();
     if !same_list && !["projects", "worktrees", "sessions"].contains(&name) {
         seen.insert(name.to_string());
         return;
     }
-    out.extend(crate::drift::diff(&format!("developers:{name}"), &st.view(false), &fixture, opts));
-    out.extend(crate::drift::view_problems(&format!("real developers:{name}"), &serde_json::to_value(st.view(false)).unwrap()));
+    out.extend(crate::drift::diff(
+        &format!("developers:{name}"),
+        &st.view(false),
+        &fixture,
+        opts,
+    ));
+    out.extend(crate::drift::view_problems(
+        &format!("real developers:{name}"),
+        &serde_json::to_value(st.view(false)).unwrap(),
+    ));
     seen.insert(name.to_string());
 }
 
@@ -1190,14 +1735,24 @@ fn script_scan() -> DevScan {
 /// The script's name for what a state looks like.
 fn shape(st: &DevState) -> &'static str {
     if st.busy() {
-        return if st.view == View::Cleaned { "cleaning" } else { "analyzing" };
+        return if st.view == View::Cleaned {
+            "cleaning"
+        } else {
+            "analyzing"
+        };
     }
     if let Some(c) = &st.confirm {
-        return if c.shortfall.is_empty() { "confirm" } else { "shortfall" };
+        return if c.shortfall.is_empty() {
+            "confirm"
+        } else {
+            "shortfall"
+        };
     }
     match (st.view, st.section) {
         (View::Empty, _) => "idle",
-        (View::Cleaned, _) if st.cleaned.as_ref().is_some_and(|c| c.report.cancelled) => "cancelled",
+        (View::Cleaned, _) if st.cleaned.as_ref().is_some_and(|c| c.report.cancelled) => {
+            "cancelled"
+        }
         (View::Cleaned, _) => "report",
         (View::Scanned, Section::Projects) => "projects",
         (View::Scanned, Section::Worktrees) => "worktrees",
@@ -1232,7 +1787,10 @@ fn clean_script(job: DevCleanJob, out: Outbox<DevMsg>) {
 /// The state the script calls `name` (`go`).
 fn script_state(name: &str) -> DevState {
     let mut st = DevState::with_settings(xiox_app::default_settings(), Section::Projects)
-        .with_workers(DevWorkers { scan: scan_script, clean: clean_script });
+        .with_workers(DevWorkers {
+            scan: scan_script,
+            clean: clean_script,
+        });
     if name == "idle" {
         st.persist = false;
         return st;
@@ -1269,6 +1827,7 @@ fn apply(st: &mut DevState, intent: DevIntent) -> Result<(), String> {
         DevIntent::Analyze => st.analyze(notifier(), false),
         DevIntent::OpenConfirm => st.request_clean(),
         DevIntent::SetAck { on } => st.set_ack(on),
+        DevIntent::SetRemember { on } => st.set_remember(on),
         DevIntent::Confirm => st.confirm(notifier(), false),
         DevIntent::Permanent => st.confirm(notifier(), true),
         DevIntent::CloseDialog if st.confirm.is_some() => {
@@ -1295,11 +1854,16 @@ fn apply(st: &mut DevState, intent: DevIntent) -> Result<(), String> {
 #[test]
 fn replays_the_developers_steps_of_the_shared_script() {
     use std::sync::atomic::Ordering::SeqCst;
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/desktop/fixtures/intent-script.json");
-    let script: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../apps/desktop/fixtures/intent-script.json");
+    let script: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
     let mut st = script_state("idle");
     let doc = crate::drift::document();
-    let (mut drift, mut seen) = (Vec::<String>::new(), std::collections::BTreeSet::<String>::new());
+    let (mut drift, mut seen) = (
+        Vec::<String>::new(),
+        std::collections::BTreeSet::<String>::new(),
+    );
     drift_check(&doc, &st, "idle", &mut drift, &mut seen);
     // Compared intents; scans that landed; cleanups that finished by themselves; cleanups cancelled.
     let (mut compared, mut landed, mut finished, mut cancelled) = (0, 0, 0, 0);
@@ -1313,7 +1877,12 @@ fn replays_the_developers_steps_of_the_shared_script() {
                 }
             }
             "tick" => {
-                for pushed in step["pushed"].as_array().unwrap().iter().filter(|p| p["section"] == "developers") {
+                for pushed in step["pushed"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .filter(|p| p["section"] == "developers")
+                {
                     match (shape(&st), pushed["state"].as_str().unwrap()) {
                         // The scan ends: its answer is polled in, like the pump does.
                         ("analyzing", "projects" | "worktrees" | "sessions") => {
@@ -1321,7 +1890,11 @@ fn replays_the_developers_steps_of_the_shared_script() {
                             st.persist = true;
                             finish(&mut st);
                             st.persist = false;
-                            assert_eq!(shape(&st), "projects", "{note}: the scan lands on projects");
+                            assert_eq!(
+                                shape(&st),
+                                "projects",
+                                "{note}: the scan lands on projects"
+                            );
                             landed += 1;
                         }
                         ("cleaning", "report") => {
@@ -1360,10 +1933,17 @@ fn replays_the_developers_steps_of_the_shared_script() {
                 }
                 if let Some(on) = step["expect"]["primaryEnabled"].as_bool() {
                     let d = v.dialog.as_ref().unwrap();
-                    assert_eq!(d.buttons.iter().find(|b| b.primary).unwrap().enabled, on, "{note}: primary button");
+                    assert_eq!(
+                        d.buttons.iter().find(|b| b.primary).unwrap().enabled,
+                        on,
+                        "{note}: primary button"
+                    );
                 }
                 if let Some(active) = step["expect"]["active"].as_str() {
-                    assert!(v.nav.iter().any(|n| n.id == active && n.active), "{note}: active list");
+                    assert!(
+                        v.nav.iter().any(|n| n.id == active && n.active),
+                        "{note}: active list"
+                    );
                 }
                 if let Some(report) = step["expect"]["report"].as_bool() {
                     assert_eq!(v.report.is_some(), report, "{note}: report");
@@ -1373,21 +1953,56 @@ fn replays_the_developers_steps_of_the_shared_script() {
             _ => {}
         }
     }
-    assert!(crate::drift::unknown(&drift).is_empty(), "the views the builders make differ from the fixture:\n{}", crate::drift::unknown(&drift).join("\n"));
-    for want in ["idle", "analyzing", "projects", "worktrees", "sessions", "confirm", "shortfall", "cleaning", "report", "cancelled"] {
-        assert!(seen.contains(want), "developers:{want} was compared with the fixture (compared: {seen:?})");
+    assert!(
+        crate::drift::unknown(&drift).is_empty(),
+        "the views the builders make differ from the fixture:\n{}",
+        crate::drift::unknown(&drift).join("\n")
+    );
+    for want in [
+        "idle",
+        "analyzing",
+        "projects",
+        "worktrees",
+        "sessions",
+        "confirm",
+        "shortfall",
+        "cleaning",
+        "report",
+        "cancelled",
+    ] {
+        assert!(
+            seen.contains(want),
+            "developers:{want} was compared with the fixture (compared: {seen:?})"
+        );
     }
-    assert!(compared >= 20, "most of the script's intents were compared: {compared}");
-    assert_eq!((landed, finished, cancelled), (2, 1, 1), "scans landed, cleanups finished, cleanups cancelled");
+    assert!(
+        compared >= 20,
+        "most of the script's intents were compared: {compared}"
+    );
+    assert_eq!(
+        (landed, finished, cancelled),
+        (2, 1, 1),
+        "scans landed, cleanups finished, cleanups cancelled"
+    );
 }
 
 // ───────────────────────────── Copies (look only) ─────────────────────────────
 
-fn copy_listed(path: &str, why: xiox_project::Why, level: xiox_project::Level, blocked: Vec<xiox_project::Block>, bytes: u64) -> xiox_project::Item {
+fn copy_listed(
+    path: &str,
+    why: xiox_project::Why,
+    level: xiox_project::Level,
+    blocked: Vec<xiox_project::Block>,
+    bytes: u64,
+) -> xiox_project::Item {
     let p = PathBuf::from(path);
     xiox_project::Item {
         key: xiox_model::path_key(&p),
-        category: if matches!(why, xiox_project::Why::SameRepository { .. }) { xiox_project::Category::Copies } else { xiox_project::Category::Named },
+        category: if matches!(why, xiox_project::Why::SameRepository { .. }) {
+            xiox_project::Category::Copies
+        } else {
+            xiox_project::Category::Named
+        },
         path: Some(p),
         bytes: Some(bytes),
         level,
@@ -1395,35 +2010,77 @@ fn copy_listed(path: &str, why: xiox_project::Why, level: xiox_project::Level, b
         identity: None,
         blocked,
         why,
-        target: xiox_project::Target::Dir { kind: xiox_model::ArtifactKind::ProjectFolder },
+        target: xiox_project::Target::Dir {
+            kind: xiox_model::ArtifactKind::ProjectFolder,
+        },
         provenance: None,
     }
 }
 
 fn same(own: Option<bool>) -> xiox_project::Why {
-    xiox_project::Why::SameRepository { shared_root_commit: true, same_origin: true, has_own_work: own }
+    xiox_project::Why::SameRepository {
+        shared_root_commit: true,
+        same_origin: true,
+        has_own_work: own,
+    }
 }
 
 /// An analysis done, with the search for copies finding four folders under one project, and one that only has its name.
 fn with_copies() -> DevState {
-    let mut st = with_scan(DevScan { scanned_at_ms: xiox_app::now_ms(), ..Default::default() });
+    let mut st = with_scan(DevScan {
+        scanned_at_ms: xiox_app::now_ms(),
+        ..Default::default()
+    });
     let root = PathBuf::from(r"D:\Projects\supads");
     let items = vec![
-        copy_listed(r"D:\x\supads-copy", same(Some(false)), xiox_project::Level::Caution, vec![], 40),
-        copy_listed(r"D:\x\supads-fork", same(Some(true)), xiox_project::Level::Caution, vec![xiox_project::Block::UnsavedWork], 30),
-        copy_listed(r"D:\x\supads-odd", same(None), xiox_project::Level::Caution, vec![xiox_project::Block::UnsavedWorkUnknown], 20),
+        copy_listed(
+            r"D:\x\supads-copy",
+            same(Some(false)),
+            xiox_project::Level::Caution,
+            vec![],
+            40,
+        ),
+        copy_listed(
+            r"D:\x\supads-fork",
+            same(Some(true)),
+            xiox_project::Level::Caution,
+            vec![xiox_project::Block::UnsavedWork],
+            30,
+        ),
+        copy_listed(
+            r"D:\x\supads-odd",
+            same(None),
+            xiox_project::Level::Caution,
+            vec![xiox_project::Block::UnsavedWorkUnknown],
+            20,
+        ),
         copy_listed(
             r"D:\Projects\supads-work",
-            xiox_project::Why::SameContent { sampled: 128, found: 125 },
+            xiox_project::Why::SameContent {
+                sampled: 128,
+                found: 125,
+            },
             xiox_project::Level::Danger,
             vec![],
             10,
         ),
-        copy_listed(r"D:\Projects\supads-ads", xiox_project::Why::NameOnly, xiox_project::Level::Danger, vec![], 1000),
+        copy_listed(
+            r"D:\Projects\supads-ads",
+            xiox_project::Why::NameOnly,
+            xiox_project::Level::Danger,
+            vec![],
+            1000,
+        ),
     ];
     let scan = xiox_project::ProjectScan {
         schema: xiox_project::SCHEMA,
-        project: xiox_project::Project { name: "supads".into(), root, is_repo: true, origin: Some("github.com/a/supads".into()), worktrees: Vec::new() },
+        project: xiox_project::Project {
+            name: "supads".into(),
+            root,
+            is_repo: true,
+            origin: Some("github.com/a/supads".into()),
+            worktrees: Vec::new(),
+        },
         items,
         branches: Vec::new(),
         notes: Vec::new(),
@@ -1432,7 +2089,11 @@ fn with_copies() -> DevState {
         scanned_at_ms: 0,
         elapsed_ms: 0,
     };
-    st.relations = Some(std::sync::Arc::new(Relations { scans: vec![scan], complete: true, ..Default::default() }));
+    st.relations = Some(std::sync::Arc::new(Relations {
+        scans: vec![scan],
+        complete: true,
+        ..Default::default()
+    }));
     st.select_category(DevCategory::Copies).unwrap();
     st
 }
@@ -1441,36 +2102,81 @@ fn with_copies() -> DevState {
 fn copies_are_listed_under_their_project_without_boxes() {
     let v = with_copies().view(false);
     assert_eq!(v.title, "Copies");
-    assert_eq!(v.columns.iter().map(|c| c.title.as_str()).collect::<Vec<_>>(), ["Copy", "State", "Level", "Size"]);
+    assert_eq!(
+        v.columns
+            .iter()
+            .map(|c| c.title.as_str())
+            .collect::<Vec<_>>(),
+        ["Copy", "State", "Level", "Size"]
+    );
     let head = &v.rows[0];
-    assert_eq!((head.kind, head.name.as_str(), head.sub.as_deref()), (RowKind::Header, "supads", Some("github.com/a/supads")));
+    assert_eq!(
+        (head.kind, head.name.as_str(), head.sub.as_deref()),
+        (RowKind::Header, "supads", Some("github.com/a/supads"))
+    );
     assert_eq!(head.check, Check::None);
-    let rows: Vec<(&str, &str, bool)> = v.rows[1..].iter().map(|r| (r.name.as_str(), r.cells[0].as_str(), r.enabled)).collect();
+    let rows: Vec<(&str, &str, bool)> = v.rows[1..]
+        .iter()
+        .map(|r| (r.name.as_str(), r.cells[0].as_str(), r.enabled))
+        .collect();
     assert_eq!(
         rows,
-        [("supads-copy", "no own work", true), ("supads-fork", "has own work", false), ("supads-odd", "not checked", false), ("supads-work", "97% the same files", true)]
+        [
+            ("supads-copy", "no own work", true),
+            ("supads-fork", "has own work", false),
+            ("supads-odd", "not checked", false),
+            ("supads-work", "97% the same files", true)
+        ]
     );
-    assert!(v.rows.iter().all(|r| r.check == Check::None), "nothing can be ticked");
+    assert!(
+        v.rows.iter().all(|r| r.check == Check::None),
+        "nothing can be ticked"
+    );
     assert_eq!(v.rows[1].sub.as_deref(), Some(r"D:\x\supads-copy"));
-    assert_eq!(v.rows[2].why.as_deref(), Some("has commits or changes the project does not have"));
+    assert_eq!(
+        v.rows[2].why.as_deref(),
+        Some("has commits or changes the project does not have")
+    );
     assert_eq!(v.rows[4].level, Some(LevelView::Danger));
     assert!(!v.bulk);
-    assert!(!v.actions.iter().any(|a| a.id == "clean"), "no clean button");
+    assert!(
+        !v.actions.iter().any(|a| a.id == "clean"),
+        "no clean button"
+    );
     assert_eq!(v.footer, None);
 }
 
 #[test]
 fn the_share_asked_for_changes_the_list_at_once() {
     let mut st = with_copies();
-    let names = |st: &DevState| st.view(false).rows[1..].iter().map(|r| r.name.clone()).collect::<Vec<_>>();
+    let names = |st: &DevState| {
+        st.view(false).rows[1..]
+            .iter()
+            .map(|r| r.name.clone())
+            .collect::<Vec<_>>()
+    };
     assert!(st.view(false).options.iter().any(|o| matches!(o, OptionView::Number { id, value: 80, min: 30, max: 100, enabled: true, .. } if id == "copyShare")));
     let detail = st.view(false).rows[4].detail.clone();
-    assert!(detail.contains(&("compared".to_string(), "125 of 128 files are in the project's history".to_string())), "{detail:?}");
+    assert!(
+        detail.contains(&(
+            "compared".to_string(),
+            "125 of 128 files are in the project's history".to_string()
+        )),
+        "{detail:?}"
+    );
     st.settings.copy_share = 98;
-    assert_eq!(names(&st), ["supads-copy", "supads-fork", "supads-odd"], "97.6 % is under 98 %");
+    assert_eq!(
+        names(&st),
+        ["supads-copy", "supads-fork", "supads-odd"],
+        "97.6 % is under 98 %"
+    );
     assert_eq!(st.view(false).nav[2].bytes, Some(90));
     st.settings.copy_share = 0;
-    assert_eq!(names(&st), ["supads-copy", "supads-fork", "supads-odd", "supads-work"], "a name alone is never a copy");
+    assert_eq!(
+        names(&st),
+        ["supads-copy", "supads-fork", "supads-odd", "supads-work"],
+        "a name alone is never a copy"
+    );
 }
 
 #[test]
@@ -1478,7 +2184,10 @@ fn copies_cannot_be_ticked_or_cleaned_yet() {
     let mut st = with_copies();
     let row = st.view(false).rows[1].id.clone();
     assert_eq!(err(st.toggle(&row)), COPIES_LOOK_ONLY);
-    assert_eq!(err(st.toggle(r"h:copies:D:\Projects\supads")), COPIES_LOOK_ONLY);
+    assert_eq!(
+        err(st.toggle(r"h:copies:D:\Projects\supads")),
+        COPIES_LOOK_ONLY
+    );
     assert_eq!(err(st.select_all(true)), COPIES_LOOK_ONLY);
     st.open_confirm_with(xiox_app::now_ms(), |_| vec![]);
     assert!(st.confirm.is_none());
@@ -1497,18 +2206,47 @@ fn the_copies_nav_item_sums_its_items() {
 fn the_status_says_how_long_the_search_for_copies_took() {
     let mut st = with_copies();
     std::sync::Arc::make_mut(st.relations.as_mut().unwrap()).elapsed_ms = 12_400;
-    assert!(st.view(false).status.text.ends_with(" · copies searched in 12 s"), "{}", st.view(false).status.text);
+    assert!(
+        st.view(false)
+            .status
+            .text
+            .ends_with(" · copies searched in 12 s"),
+        "{}",
+        st.view(false).status.text
+    );
     st.select_category(DevCategory::Projects).unwrap();
-    assert!(st.view(false).status.text.ends_with(" · copies searched in 12 s"), "{}", st.view(false).status.text);
+    assert!(
+        st.view(false)
+            .status
+            .text
+            .ends_with(" · copies searched in 12 s"),
+        "{}",
+        st.view(false).status.text
+    );
 }
 
 #[test]
 fn an_empty_copies_of_a_cut_search_does_not_say_none_were_found() {
     let mut st = with_copies();
-    st.relations = Some(std::sync::Arc::new(Relations { complete: false, projects: 135, looked: 0, ..Default::default() }));
+    st.relations = Some(std::sync::Arc::new(Relations {
+        complete: false,
+        projects: 135,
+        looked: 0,
+        ..Default::default()
+    }));
     let v = st.view(false);
     assert_eq!(v.empty.as_ref().unwrap().text, COPIES_CUT_SHORT);
-    assert!(v.status.text.ends_with("(0 of 135 projects)"), "{}", v.status.text);
-    st.relations = Some(std::sync::Arc::new(Relations { complete: true, ..Default::default() }));
-    assert_eq!(st.view(false).empty.as_ref().unwrap().text, empty_text(Section::Copies, false));
+    assert!(
+        v.status.text.ends_with("(0 of 135 projects)"),
+        "{}",
+        v.status.text
+    );
+    st.relations = Some(std::sync::Arc::new(Relations {
+        complete: true,
+        ..Default::default()
+    }));
+    assert_eq!(
+        st.view(false).empty.as_ref().unwrap().text,
+        empty_text(Section::Copies, false)
+    );
 }

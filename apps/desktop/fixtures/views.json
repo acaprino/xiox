@@ -15462,6 +15462,7 @@
             ]
           ],
           "ack": false,
+          "remember": false,
           "error": null,
           "buttons": [
             {
@@ -25269,6 +25270,7 @@
           "cautionTitle": null,
           "cautions": [],
           "ack": null,
+          "remember": null,
           "error": null,
           "buttons": [
             {
@@ -32726,6 +32728,7 @@
             ]
           ],
           "ack": false,
+          "remember": false,
           "error": null,
           "buttons": [
             {
@@ -33325,6 +33328,7 @@
             ]
           ],
           "ack": true,
+          "remember": null,
           "error": null,
           "buttons": [
             {

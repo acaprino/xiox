@@ -7,7 +7,7 @@ import type { ActionView, DialogView, OptionView, SectionView } from '../src/typ
 const action = (id: string, enabled: boolean, label = id): ActionView => ({ id, label, key: null, enabled, primary: false });
 const dialog = (extra: Partial<DialogView> = {}): DialogView => ({
   id: 'confirm', title: 'Start cleaning?', text: [], summary: [], permanent: false, rows: [], warningsTitle: null, warnings: [], cautionTitle: null, cautions: [],
-  ack: null, error: null, buttons: [{ id: 'continue', label: 'Continue', enabled: true, primary: true }, { id: 'cancel', label: 'Cancel', enabled: true, primary: false }], ...extra,
+  ack: null, remember: null, error: null, buttons: [{ id: 'continue', label: 'Continue', enabled: true, primary: true }, { id: 'cancel', label: 'Cancel', enabled: true, primary: false }], ...extra,
 });
 const view = (extra: Partial<SectionView> = {}): SectionView => ({
   section: 'cleanup', actions: [], dialog: null, job: null, status: { badge: 'Analysis done', text: '13.48 GB to delete (46,999 files)' }, ...extra,

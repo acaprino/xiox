@@ -22,11 +22,11 @@ pub(crate) mod python_bytecode;
 
 #[cfg(test)]
 mod intent_tests;
+pub mod prefs;
 #[cfg(test)]
 mod script_tests;
 #[cfg(test)]
 mod tests;
-pub mod prefs;
 mod view;
 
 // Why an intent is refused (English: the page shows them as they are). The first ones are
@@ -39,7 +39,8 @@ pub const REPORT_OPEN: &str = "Close the report first.";
 pub const NO_KEEP_LIST: &str = "There is no cookie keep list in this build.";
 /// A category box or «select all» that has nothing to tick: whatever is in reach is blocked or at the
 /// Caution level, and those are chosen one by one.
-pub const NOTHING_TO_TICK: &str = "Nothing here can be ticked in one go: blocked and caution items are chosen one by one.";
+pub const NOTHING_TO_TICK: &str =
+    "Nothing here can be ticked in one go: blocked and caution items are chosen one by one.";
 /// The box of a category the search hides.
 pub const CATEGORY_HIDDEN: &str = "That category is hidden by the search.";
 
@@ -76,7 +77,12 @@ pub enum CleanMsg {
     /// Opzione dinamica: chiave `"<cleaner>/<opzione>"`, etichetta, raccolta e (in pulizia) esito.
     Rule(String, String, rules::RuleFound, Option<rules::RuleCleaned>),
     /// Voce nativa: chiave `"native:<id>"`, etichetta, analisi e (in pulizia) esito.
-    Native(String, String, native::NativeFound, Option<native::NativeCleaned>),
+    Native(
+        String,
+        String,
+        native::NativeFound,
+        Option<native::NativeCleaned>,
+    ),
     Done,
 }
 
@@ -139,6 +145,10 @@ pub struct CleanupState {
     confirm_cautions: Vec<(String, String)>,
     /// Whether the user has ticked "I have read the warnings" in the open confirmation dialog.
     confirm_ack: bool,
+    /// Whether the user has ticked "Don't ask again for these items" in the open confirmation dialog.
+    confirm_remember: bool,
+    /// Stable keys of the items shown in the open confirmation dialog (recorded on confirm when `confirm_remember` is on).
+    confirm_keys: Vec<String>,
 
     pub(crate) rules: Option<rules::RuleSet>,
     /// Aperto finché il thread delle regole (caricamento e aggiornamento di Winapp2) vive.
@@ -202,7 +212,11 @@ impl CleanupState {
     }
 
     /// Lo stato con altre voci native, altri processi attivi e un altro lavoro (i test).
-    pub fn with(natives: Vec<native::NativeItem>, processes: Vec<String>, workers: CleanupWorkers) -> Self {
+    pub fn with(
+        natives: Vec<native::NativeItem>,
+        processes: Vec<String>,
+        workers: CleanupWorkers,
+    ) -> Self {
         let n = cleaner::CATEGORIES.len();
         CleanupState {
             clean_sel: cleaner::CATEGORIES.iter().map(|c| c.default_on).collect(),
@@ -225,6 +239,8 @@ impl CleanupState {
             confirm_rows: vec![],
             confirm_cautions: vec![],
             confirm_ack: false,
+            confirm_remember: false,
+            confirm_keys: vec![],
             rules: None,
             rules_rx: None,
             winapp2_update: None,
@@ -246,7 +262,12 @@ impl CleanupState {
     /// change of a choice is written there.
     pub fn persisted(mut self, store: xiox_app::prefs::Store) -> Self {
         let saved = prefs::Prefs::load(&store).unwrap_or_default();
-        saved.apply(&mut self.clean_sel, &mut self.rule_sel, &mut self.only_old, &mut self.hide_empty);
+        saved.apply(
+            &mut self.clean_sel,
+            &mut self.rule_sel,
+            &mut self.only_old,
+            &mut self.hide_empty,
+        );
         self.store = Some(store);
         self
     }
@@ -254,7 +275,13 @@ impl CleanupState {
     /// Writes the choices to the store, if there is one.
     fn save(&mut self) {
         let Some(store) = &self.store else { return };
-        let choices = prefs::Prefs::capture(&self.clean_sel, &self.rule_sel, &self.natives, self.only_old, self.hide_empty);
+        let choices = prefs::Prefs::capture(
+            &self.clean_sel,
+            &self.rule_sel,
+            &self.natives,
+            self.only_old,
+            self.hide_empty,
+        );
         self.store_err = store.write(xiox_app::prefs::CLEANUP, &choices).err();
     }
 
@@ -271,7 +298,13 @@ impl CleanupState {
         rules::start(
             xiox_rules::updater::data_dir(),
             rules::own_folders,
-            move || if from_process { xiox_rules::Env::from_process() } else { xiox_rules::Env::for_rules() },
+            move || {
+                if from_process {
+                    xiox_rules::Env::from_process()
+                } else {
+                    xiox_rules::Env::for_rules()
+                }
+            },
             rules::load,
             update,
             move |m| outbox.send(m),
@@ -312,9 +345,15 @@ impl CleanupState {
         self.processes = rules::processes();
         let (cats, dynamic, natives): (Vec<usize>, _, _) = if also_clean {
             (
-                (0..self.clean_sel.len()).filter(|&i| self.clean_sel[i]).collect(),
+                (0..self.clean_sel.len())
+                    .filter(|&i| self.clean_sel[i])
+                    .collect(),
                 self.chosen_rules(),
-                self.natives.iter().filter(|i| self.rule_sel.contains(&rules::native_key(i))).copied().collect(),
+                self.natives
+                    .iter()
+                    .filter(|i| self.rule_sel.contains(&rules::native_key(i)))
+                    .copied()
+                    .collect(),
             )
         } else {
             (
@@ -329,7 +368,11 @@ impl CleanupState {
             others: natives
                 .iter()
                 .map(|i| (rules::native_key(i), i.label.to_string()))
-                .chain(dynamic.iter().map(|(c, o)| (rules::key(c, o), rules::row_label(c, o))))
+                .chain(
+                    dynamic
+                        .iter()
+                        .map(|(c, o)| (rules::key(c, o), rules::row_label(c, o))),
+                )
                 .collect(),
         };
         self.clean_end = None;
@@ -356,7 +399,11 @@ impl CleanupState {
             };
         self.native_found.clear();
         self.native_cleaned.clear();
-        self.clean_view = if also_clean { CleanView::Cleaned } else { CleanView::Analyzed };
+        self.clean_view = if also_clean {
+            CleanView::Cleaned
+        } else {
+            CleanView::Analyzed
+        };
         self.clean_report = None;
         self.clean_saved = None;
         self.clean_started = Instant::now();
@@ -367,7 +414,18 @@ impl CleanupState {
         // L'avanzamento riparte da zero: la barra non mostra quello del lavoro di prima.
         self.clean_progress = 0.0;
         self.clean_text.clear();
-        let job = CleanJob { cats, natives, natives_last, dynamic, env, previews, only_old, also_clean, files_cancel, cancel };
+        let job = CleanJob {
+            cats,
+            natives,
+            natives_last,
+            dynamic,
+            env,
+            previews,
+            only_old,
+            also_clean,
+            files_cancel,
+            cancel,
+        };
         let work = self.workers.job;
         std::thread::spawn(move || work(job, Outbox::new(tx, notifier, SectionId::Cleanup)));
     }
@@ -376,7 +434,10 @@ impl CleanupState {
     /// pulizia, il resoconto di tutte le voci, anche di quelle che non hanno mai risposto.
     pub fn finish(&mut self, died: bool) {
         self.clean_job = None;
-        let cancelled = self.clean_cancel.take().is_some_and(|(f, a)| f.is_cancelled() || a.load(Ordering::SeqCst));
+        let cancelled = self
+            .clean_cancel
+            .take()
+            .is_some_and(|(f, a)| f.is_cancelled() || a.load(Ordering::SeqCst));
         let end = if died {
             CleanEnd::Died
         } else if cancelled {
@@ -407,7 +468,9 @@ impl CleanupState {
     }
 
     pub fn cancelling(&self) -> bool {
-        self.clean_cancel.as_ref().is_some_and(|(f, a)| f.is_cancelled() || a.load(Ordering::SeqCst))
+        self.clean_cancel
+            .as_ref()
+            .is_some_and(|(f, a)| f.is_cancelled() || a.load(Ordering::SeqCst))
     }
 
     /// Un lavoro di pulizia o di analisi è in corso.
@@ -419,7 +482,9 @@ impl CleanupState {
     pub fn any_selected(&self) -> bool {
         self.clean_sel.iter().any(|&b| b)
             || !rules::active_natives(&self.natives, &self.rule_sel, &self.processes).is_empty()
-            || self.rules.as_ref().is_some_and(|rs| !rules::active_choices(&rs.cleaners, &self.rule_sel, &self.processes).is_empty())
+            || self.rules.as_ref().is_some_and(|rs| {
+                !rules::active_choices(&rs.cleaners, &self.rule_sel, &self.processes).is_empty()
+            })
     }
 
     /// "<voce>: <avviso>" per ogni voce nativa e "<cleaner> – <opzione>: <avviso>"
@@ -432,11 +497,22 @@ impl CleanupState {
         let analyzed = self.clean_view == CleanView::Analyzed;
         let shown = |i: &native::NativeItem| {
             let key = rules::native_key(i);
-            analyzed.then(|| self.native_found.iter().find(|(k, _, _)| *k == key).map(|(_, _, f)| f.items.len() as u64)).flatten()
+            analyzed
+                .then(|| {
+                    self.native_found
+                        .iter()
+                        .find(|(k, _, _)| *k == key)
+                        .map(|(_, _, f)| f.items.len() as u64)
+                })
+                .flatten()
         };
         out.extend(rules::preview_notes(&active, &shown));
         if let Some(rs) = &self.rules {
-            out.extend(rules::choice_warnings(&rules::active_choices(&rs.cleaners, &self.rule_sel, &self.processes)));
+            out.extend(rules::choice_warnings(&rules::active_choices(
+                &rs.cleaners,
+                &self.rule_sel,
+                &self.processes,
+            )));
         }
         out
     }
@@ -453,6 +529,8 @@ impl CleanupState {
                         // for: new ones close it, and «Clean» opens it again with theirs.
                         self.confirm_clean = false;
                         self.confirm_ack = false;
+                        self.confirm_remember = false;
+                        self.confirm_keys.clear();
                     }
                     Ok(rules::RulesMsg::Updated(outcome)) => self.winapp2_update = Some(outcome),
                     Err(TryRecvError::Empty) => break,
@@ -573,28 +651,53 @@ impl CleanupState {
                     u.natives.extend(nat);
                     u.cleaners.extend(idx);
                 }
-                None => unified.push(UnifiedGroup { name: g, builtin: Vec::new(), natives: nat, cleaners: idx }),
+                None => unified.push(UnifiedGroup {
+                    name: g,
+                    builtin: Vec::new(),
+                    natives: nat,
+                    cleaners: idx,
+                }),
             }
         }
-        let rank = |g: &str| rules::GROUP_ORDER.iter().position(|o| *o == g).unwrap_or(rules::GROUP_ORDER.len());
+        let rank = |g: &str| {
+            rules::GROUP_ORDER
+                .iter()
+                .position(|o| *o == g)
+                .unwrap_or(rules::GROUP_ORDER.len())
+        };
         unified.sort_by_key(|g| (rank(&g.name), g.name.to_lowercase()));
         let mut groups: Vec<Group> = unified
             .into_iter()
             .map(|g| Group {
                 id: format!("{GROUP_PREFIX}{}", g.name),
                 name: g.name,
-                members: Members::Unified { builtin: g.builtin, natives: g.natives, cleaners: g.cleaners },
+                members: Members::Unified {
+                    builtin: g.builtin,
+                    natives: g.natives,
+                    cleaners: g.cleaners,
+                },
             })
             .collect();
-        if self.rules.as_ref().is_some_and(|rs| !rs.sections.is_empty()) {
-            groups.push(Group { id: WINAPP2.into(), name: rules::WINAPP2_GROUP.into(), members: Members::Winapp2 });
+        if self
+            .rules
+            .as_ref()
+            .is_some_and(|rs| !rs.sections.is_empty())
+        {
+            groups.push(Group {
+                id: WINAPP2.into(),
+                name: rules::WINAPP2_GROUP.into(),
+                members: Members::Winapp2,
+            });
         }
         groups
     }
 
     /// The groups of the rules panel: (group, natives, cleaners) as `rules::panel_groups` has them.
     pub fn rule_groups(&self) -> Vec<(String, Vec<usize>, Vec<usize>)> {
-        rules::panel_groups(self.rules.as_ref().map_or(&[][..], |rs| &rs.groups[..]), &self.natives)
+        rules::panel_groups(
+            self.rules.as_ref().map_or(&[][..], |rs| &rs.groups[..]),
+            &self.natives,
+        )
     }
 
     /// A row id of the contract: `cat:<index>` a built-in category, `native:<id>` a native item,
@@ -619,12 +722,20 @@ impl CleanupState {
         }
         let unknown = || format!("“{row}” is not a row that can be chosen.");
         if let Some(n) = row.strip_prefix("cat:") {
-            let i = n.parse::<usize>().ok().filter(|i| i.to_string() == n && *i < self.clean_sel.len()).ok_or_else(unknown)?;
+            let i = n
+                .parse::<usize>()
+                .ok()
+                .filter(|i| i.to_string() == n && *i < self.clean_sel.len())
+                .ok_or_else(unknown)?;
             self.clean_sel[i] = !self.clean_sel[i];
             return Ok(());
         }
         let blocked = if row.starts_with(rules::NATIVE_PREFIX) {
-            let item = self.natives.iter().find(|i| rules::native_key(i) == row).ok_or_else(unknown)?;
+            let item = self
+                .natives
+                .iter()
+                .find(|i| rules::native_key(i) == row)
+                .ok_or_else(unknown)?;
             rules::native_blocked(item, &self.processes)
         } else {
             let rs = self.rules.as_ref().ok_or_else(unknown)?;
@@ -650,8 +761,15 @@ impl CleanupState {
     /// is blocked or at the Caution level.
     fn toggle_group(&mut self, id: &str) -> Result<(), String> {
         let shown = self.shown_groups(false);
-        let group = shown.iter().find(|g| g.id == id).ok_or_else(|| CATEGORY_HIDDEN.to_string())?;
-        let ticks: Vec<&view::Entry> = group.entries.iter().filter(|e| view::eligible(&e.row)).collect();
+        let group = shown
+            .iter()
+            .find(|g| g.id == id)
+            .ok_or_else(|| CATEGORY_HIDDEN.to_string())?;
+        let ticks: Vec<&view::Entry> = group
+            .entries
+            .iter()
+            .filter(|e| view::eligible(&e.row))
+            .collect();
         if ticks.is_empty() {
             return Err(NOTHING_TO_TICK.into());
         }
@@ -666,7 +784,8 @@ impl CleanupState {
     /// The box of a section of Winapp2: the same rule as a category's box, over the section's rows the list shows.
     fn toggle_section(&mut self, id: &str) -> Result<(), String> {
         let rows = self.list_rows(self.shown_groups(false), false);
-        let (ids, on) = crate::view::header_toggle(&rows, id).ok_or_else(|| CATEGORY_HIDDEN.to_string())?;
+        let (ids, on) =
+            crate::view::header_toggle(&rows, id).ok_or_else(|| CATEGORY_HIDDEN.to_string())?;
         if ids.is_empty() {
             return Err(NOTHING_TO_TICK.into());
         }
@@ -688,7 +807,9 @@ impl CleanupState {
                 if on {
                     view::eligible(&e.row)
                 } else {
-                    e.row.kind == crate::view::RowKind::Item && e.row.enabled && e.row.check != crate::view::Check::None
+                    e.row.kind == crate::view::RowKind::Item
+                        && e.row.enabled
+                        && e.row.check != crate::view::Check::None
                 }
             })
             .map(|e| e.row.id)
@@ -706,7 +827,11 @@ impl CleanupState {
     /// Sets the choice of a row of the list (`cat:<index>`, a native or an option key) without the
     /// checks of `toggle`: the ids come from rows the list shows ticked-able.
     fn set_chosen(&mut self, row: &str, on: bool) {
-        if let Some(i) = row.strip_prefix("cat:").and_then(|n| n.parse::<usize>().ok()).filter(|&i| i < self.clean_sel.len()) {
+        if let Some(i) = row
+            .strip_prefix("cat:")
+            .and_then(|n| n.parse::<usize>().ok())
+            .filter(|&i| i < self.clean_sel.len())
+        {
             self.clean_sel[i] = on;
         } else if on {
             self.rule_sel.insert(row.to_string());
@@ -749,7 +874,14 @@ impl CleanupState {
         let analyzed = self.clean_view == CleanView::Analyzed;
         let shown = |i: &native::NativeItem| {
             let key = rules::native_key(i);
-            analyzed.then(|| self.native_found.iter().find(|(k, _, _)| *k == key).map(|(_, _, f)| f.items.len() as u64)).flatten()
+            analyzed
+                .then(|| {
+                    self.native_found
+                        .iter()
+                        .find(|(k, _, _)| *k == key)
+                        .map(|(_, _, f)| f.items.len() as u64)
+                })
+                .flatten()
         };
         rules::preview_notes(&active, &shown)
     }
@@ -783,7 +915,9 @@ impl CleanupState {
             if !self.clean_sel[i] {
                 continue;
             }
-            let found = self.found[i].as_ref().filter(|_| self.clean_view == CleanView::Analyzed);
+            let found = self.found[i]
+                .as_ref()
+                .filter(|_| self.clean_view == CleanView::Analyzed);
             let bytes = found.map_or(0, |f| f.bytes);
             let size = found.map_or_else(|| "—".into(), |f| sys::fmt_size(f.bytes));
             entries.push((bytes, c.name.to_string(), size));
@@ -798,7 +932,10 @@ impl CleanupState {
                 .filter(|_| self.clean_view == CleanView::Analyzed);
             let bytes = found.map_or(0, |f| f.bytes);
             let size = match found {
-                Some(f) => f.size_text.clone().unwrap_or_else(|| sys::fmt_size(f.bytes)),
+                Some(f) => f
+                    .size_text
+                    .clone()
+                    .unwrap_or_else(|| sys::fmt_size(f.bytes)),
                 None => "—".into(),
             };
             entries.push((bytes, item.label.to_string(), size));
@@ -818,7 +955,29 @@ impl CleanupState {
             }
         }
         entries.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
-        entries.into_iter().map(|(_, name, size)| (name, size)).collect()
+        entries
+            .into_iter()
+            .map(|(_, name, size)| (name, size))
+            .collect()
+    }
+
+    /// Stable keys for every currently selected, unblocked Cleanup item (`cat:<name>`, `native:<id>`, `<cleaner>/<option>`).
+    pub(crate) fn active_confirm_keys(&self) -> Vec<String> {
+        let mut keys = Vec::new();
+        for (i, c) in cleaner::CATEGORIES.iter().enumerate() {
+            if self.clean_sel[i] {
+                keys.push(format!("cat:{}", c.name));
+            }
+        }
+        for item in rules::active_natives(&self.natives, &self.rule_sel, &self.processes) {
+            keys.push(rules::native_key(item));
+        }
+        if let Some(rs) = &self.rules {
+            for (c, o) in rules::active_choices(&rs.cleaners, &self.rule_sel, &self.processes) {
+                keys.push(rules::key(c, o));
+            }
+        }
+        keys
     }
 
     /// «Clean N items»: opens the confirmation, with itemized rows, Caution warnings and preview
@@ -834,9 +993,33 @@ impl CleanupState {
         self.confirm_warnings = self.preview_warnings();
         self.confirm_rows = self.active_confirm_rows();
         self.confirm_cautions = self.active_cautions();
+        self.confirm_keys = self.active_confirm_keys();
         self.confirm_ack = false;
+        self.confirm_remember = false;
         self.confirm_clean = true;
         Ok(())
+    }
+
+    /// Opens the confirmation dialog, or starts cleaning directly when every selected item was
+    /// already confirmed with "Don't ask again" in the past.
+    pub(crate) fn open_or_skip_confirm(
+        &mut self,
+        notifier: SharedNotifier,
+        confirmed: &crate::confirmations::Confirmations,
+    ) -> Result<(), String> {
+        self.unlocked()?;
+        if self.clean_view != CleanView::Analyzed {
+            return Err(NO_ANALYSIS.into());
+        }
+        if !self.any_selected() {
+            return Err(NOTHING.into());
+        }
+        let keys = self.active_confirm_keys();
+        if confirmed.all_cleanup_confirmed(&keys) {
+            self.start(true, notifier);
+            return Ok(());
+        }
+        self.request_clean()
     }
 
     /// The «I have read the warnings» box of the open confirmation dialog.
@@ -852,9 +1035,22 @@ impl CleanupState {
         Ok(())
     }
 
-    /// «Continue» in the confirmation: closes it and cleans. Only from the open dialog; refuses
-    /// until Caution warnings are acknowledged when any Caution item is selected.
-    pub fn confirm(&mut self, notifier: SharedNotifier) -> Result<(), String> {
+    /// The «Don't ask again for these items» box of the open confirmation dialog.
+    pub fn set_remember(&mut self, on: bool) -> Result<(), String> {
+        self.idle()?;
+        if !self.confirm_clean {
+            return Err(NO_DIALOG.into());
+        }
+        self.confirm_remember = on;
+        Ok(())
+    }
+
+    /// «Continue» in the confirmation: closes it, cleans, and returns the confirmed item keys
+    /// when «Don't ask again for these items» was ticked.
+    pub(crate) fn confirm_and_remember(
+        &mut self,
+        notifier: SharedNotifier,
+    ) -> Result<Option<Vec<String>>, String> {
         self.idle()?;
         if !self.confirm_clean {
             return Err(NO_DIALOG.into());
@@ -862,19 +1058,30 @@ impl CleanupState {
         if !self.confirm_cautions.is_empty() && !self.confirm_ack {
             return Err(NOT_READY.into());
         }
+        let remember = self.confirm_remember;
+        let keys = std::mem::take(&mut self.confirm_keys);
         self.confirm_clean = false;
         self.confirm_ack = false;
+        self.confirm_remember = false;
         if !self.any_selected() {
             return Err(NOTHING.into());
         }
         self.start(true, notifier);
-        Ok(())
+        Ok(remember.then_some(keys))
+    }
+
+    /// «Continue» in the confirmation: closes it and cleans. Only from the open dialog; refuses
+    /// until Caution warnings are acknowledged when any Caution item is selected.
+    pub fn confirm(&mut self, notifier: SharedNotifier) -> Result<(), String> {
+        self.confirm_and_remember(notifier).map(|_| ())
     }
 
     /// «Cancel» in the confirmation (and Esc): nothing runs.
     pub fn close_confirm(&mut self) {
         self.confirm_clean = false;
         self.confirm_ack = false;
+        self.confirm_remember = false;
+        self.confirm_keys.clear();
     }
 
     /// «Cancel» during an analysis or a cleaning: the workers stop before the next item. A
@@ -907,6 +1114,8 @@ impl CleanupState {
         self.clean_end = None;
         self.confirm_clean = false;
         self.confirm_ack = false;
+        self.confirm_remember = false;
+        self.confirm_keys.clear();
         self.confirm_rows.clear();
         self.confirm_cautions.clear();
     }
@@ -962,7 +1171,18 @@ pub fn winapp2_matches(rs: &rules::RuleSet, needle: &str) -> Vec<(String, Vec<us
 /// voci native, le opzioni dinamiche e per ultime le voci che girano dopo tutto il resto. `outbox`
 /// avvisa la UI a ogni messaggio e, se il thread muore, alla fine.
 fn real_job(job: CleanJob, outbox: Outbox<CleanMsg>) {
-    let CleanJob { cats, natives, natives_last, dynamic, env, previews, only_old, also_clean, files_cancel, cancel } = job;
+    let CleanJob {
+        cats,
+        natives,
+        natives_last,
+        dynamic,
+        env,
+        previews,
+        only_old,
+        also_clean,
+        files_cancel,
+        cancel,
+    } = job;
     let verb = if also_clean { "Cleaning" } else { "Analyzing" };
     let total = (cats.len() + natives.len() + dynamic.len() + natives_last.len()).max(1) as f32;
     for (k, &i) in cats.iter().enumerate() {
@@ -970,19 +1190,28 @@ fn real_job(job: CleanJob, outbox: Outbox<CleanMsg>) {
         if files_cancel.is_cancelled() || cancel.load(Ordering::SeqCst) {
             // Annullata prima di iniziare: nel resoconto tra i saltati.
             if also_clean {
-                let c = cleaner::Cleaned { cancelled: true, ..Default::default() };
+                let c = cleaner::Cleaned {
+                    cancelled: true,
+                    ..Default::default()
+                };
                 outbox.send(CleanMsg::Cleaned(i, cleaner::Found::default(), c));
             }
             continue;
         }
-        outbox.send(CleanMsg::Progress(format!("{verb} – {name}"), k as f32 / total));
+        outbox.send(CleanMsg::Progress(
+            format!("{verb} – {name}"),
+            k as f32 / total,
+        ));
         let f = cleaner::analyze(i, only_old);
         if also_clean {
             // L'avanzamento dentro la categoria affina la barra.
             let tick = |t: xiox_cleaner::Tick| {
                 if t.total_items > 0 {
                     let part = t.done_items as f32 / t.total_items as f32;
-                    outbox.send(CleanMsg::Progress(format!("{verb} – {name}"), (k as f32 + part) / total));
+                    outbox.send(CleanMsg::Progress(
+                        format!("{verb} – {name}"),
+                        (k as f32 + part) / total,
+                    ));
                 }
             };
             let c = cleaner::clean(i, &f, &tick, &files_cancel);
@@ -997,14 +1226,31 @@ fn real_job(job: CleanJob, outbox: Outbox<CleanMsg>) {
     let env = env.unwrap_or_else(xiox_rules::Env::for_rules);
     let guard = xiox_rules::Guard::new(&env);
     let processes = rules::processes;
-    let nctx = native::NativeCtx { env: &env, cancel: &cancel, guard: &guard };
+    let nctx = native::NativeCtx {
+        env: &env,
+        cancel: &cancel,
+        guard: &guard,
+    };
     let nprogress = |k: usize, text: String| {
         outbox.send(CleanMsg::Progress(text, (cats.len() + k) as f32 / total));
     };
     let previews = |item: &native::NativeItem| previews.get(&rules::native_key(item)).cloned();
-    native::run_natives(&natives, also_clean, &nctx, &previews, &processes, &nprogress, &mut |item, f, done| {
-        outbox.send(CleanMsg::Native(rules::native_key(item), item.label.to_string(), f, done));
-    });
+    native::run_natives(
+        &natives,
+        also_clean,
+        &nctx,
+        &previews,
+        &processes,
+        &nprogress,
+        &mut |item, f, done| {
+            outbox.send(CleanMsg::Native(
+                rules::native_key(item),
+                item.label.to_string(),
+                f,
+                done,
+            ));
+        },
+    );
     let run = rules::RunCtx {
         env: &env,
         guard: &guard,
@@ -1014,17 +1260,42 @@ fn real_job(job: CleanJob, outbox: Outbox<CleanMsg>) {
         cancel: &cancel,
     };
     let progress = |k: usize, text: String| {
-        outbox.send(CleanMsg::Progress(text, (cats.len() + natives.len() + k) as f32 / total));
+        outbox.send(CleanMsg::Progress(
+            text,
+            (cats.len() + natives.len() + k) as f32 / total,
+        ));
     };
-    rules::run_options(&dynamic, also_clean, &run, &progress, &mut |key, label, f, done| {
-        outbox.send(CleanMsg::Rule(key, label, f, done));
-    });
+    rules::run_options(
+        &dynamic,
+        also_clean,
+        &run,
+        &progress,
+        &mut |key, label, f, done| {
+            outbox.send(CleanMsg::Rule(key, label, f, done));
+        },
+    );
     let lprogress = |k: usize, text: String| {
-        outbox.send(CleanMsg::Progress(text, (cats.len() + natives.len() + dynamic.len() + k) as f32 / total));
+        outbox.send(CleanMsg::Progress(
+            text,
+            (cats.len() + natives.len() + dynamic.len() + k) as f32 / total,
+        ));
     };
-    native::run_natives(&natives_last, also_clean, &nctx, &previews, &processes, &lprogress, &mut |item, f, done| {
-        outbox.send(CleanMsg::Native(rules::native_key(item), item.label.to_string(), f, done));
-    });
+    native::run_natives(
+        &natives_last,
+        also_clean,
+        &nctx,
+        &previews,
+        &processes,
+        &lprogress,
+        &mut |item, f, done| {
+            outbox.send(CleanMsg::Native(
+                rules::native_key(item),
+                item.label.to_string(),
+                f,
+                done,
+            ));
+        },
+    );
     outbox.send(CleanMsg::Done);
 }
 
@@ -1032,9 +1303,10 @@ fn real_job(job: CleanJob, outbox: Outbox<CleanMsg>) {
 pub fn analysis_title(busy: bool, end: Option<CleanEnd>) -> (&'static str, Option<&'static str>) {
     match (busy, end) {
         (true, _) => ("Analysis in progress…", None),
-        (false, Some(CleanEnd::Cancelled)) => {
-            ("Analysis cancelled", Some("Analysis cancelled: the missing items were not analyzed."))
-        }
+        (false, Some(CleanEnd::Cancelled)) => (
+            "Analysis cancelled",
+            Some("Analysis cancelled: the missing items were not analyzed."),
+        ),
         (false, Some(CleanEnd::Died)) => (
             "Analysis interrupted",
             Some("An internal error stopped the analysis: the missing items were not analyzed."),
@@ -1046,7 +1318,11 @@ pub fn analysis_title(busy: bool, end: Option<CleanEnd>) -> (&'static str, Optio
 /// La nota di una voce nativa o dinamica che dice che non è stata pulita del tutto
 /// (saltata, interrotta, non supportata), se c'è.
 pub fn stop_note(notes: &[String]) -> Option<&String> {
-    notes.iter().find(|n| n.starts_with("Skipped") || n.contains("interrupted") || n.starts_with("Option not supported"))
+    notes.iter().find(|n| {
+        n.starts_with("Skipped")
+            || n.contains("interrupted")
+            || n.starts_with("Option not supported")
+    })
 }
 
 /// Il resoconto di Pulizia file: categorie (nome di `CATEGORIES`), voci native e opzioni
@@ -1066,14 +1342,26 @@ pub fn clean_report(
     elapsed_ms: u64,
     end: CleanEnd,
 ) -> xiox_model::CleanReport {
-    let mut r = xiox_model::CleanReport { elapsed_ms, cancelled: end != CleanEnd::Done, ..Default::default() };
+    let mut r = xiox_model::CleanReport {
+        elapsed_ms,
+        cancelled: end != CleanEnd::Done,
+        ..Default::default()
+    };
     if end == CleanEnd::Died {
-        r.failed.push((PathBuf::from("Cleanup"), CLEAN_DIED.to_string()));
+        r.failed
+            .push((PathBuf::from("Cleanup"), CLEAN_DIED.to_string()));
     }
-    let never = if end == CleanEnd::Died { "Not run: cleanup stopped by an internal error" } else { "Cancelled" };
+    let never = if end == CleanEnd::Died {
+        "Not run: cleanup stopped by an internal error"
+    } else {
+        "Cancelled"
+    };
     let counted = |n: u64, notes: &[String]| match notes.first() {
         Some(first) => format!("{} left: {first}", sys::plural(n, "item", "items")),
-        None => format!("{} left (in use or refused)", sys::plural(n, "item", "items")),
+        None => format!(
+            "{} left (in use or refused)",
+            sys::plural(n, "item", "items")
+        ),
     };
     for (i, c) in cleaned.iter().enumerate() {
         let Some(c) = c else { continue };
@@ -1101,7 +1389,10 @@ pub fn clean_report(
     }
     for &i in &chosen.cats {
         if cleaned.get(i).is_none_or(|c| c.is_none()) {
-            r.skipped.push((PathBuf::from(cleaner::CATEGORIES[i].name), never.to_string()));
+            r.skipped.push((
+                PathBuf::from(cleaner::CATEGORIES[i].name),
+                never.to_string(),
+            ));
         }
     }
     r.recycled_bytes += natives.iter().map(|(_, _, c)| c.recycled).sum::<u64>();
@@ -1109,7 +1400,11 @@ pub fn clean_report(
     let others = natives
         .iter()
         .map(|(_, label, c)| (label, c.freed, c.files, c.failed, &c.notes))
-        .chain(rules.iter().map(|(_, label, c)| (label, c.freed, c.files, c.failed, &c.notes)));
+        .chain(
+            rules
+                .iter()
+                .map(|(_, label, c)| (label, c.freed, c.files, c.failed, &c.notes)),
+        );
     for (label, freed, files, failed, notes) in others {
         r.freed_bytes += freed;
         r.files += files;
@@ -1117,15 +1412,21 @@ pub fn clean_report(
             r.by_category.push((label.clone(), freed));
         }
         if failed > 0 {
-            r.failed.push((PathBuf::from(label), counted(failed, notes)));
+            r.failed
+                .push((PathBuf::from(label), counted(failed, notes)));
         }
         if let Some(why) = stop_note(notes) {
-            let why = if freed > 0 { format!("{why}: {} freed", sys::fmt_size(freed)) } else { why.clone() };
+            let why = if freed > 0 {
+                format!("{why}: {} freed", sys::fmt_size(freed))
+            } else {
+                why.clone()
+            };
             r.skipped.push((PathBuf::from(label), why));
         }
     }
     for (key, label) in &chosen.others {
-        let reported = natives.iter().any(|(k, _, _)| k == key) || rules.iter().any(|(k, _, _)| k == key);
+        let reported =
+            natives.iter().any(|(k, _, _)| k == key) || rules.iter().any(|(k, _, _)| k == key);
         if !reported {
             r.skipped.push((PathBuf::from(label), never.to_string()));
         }

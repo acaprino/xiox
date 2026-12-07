@@ -9,7 +9,7 @@ import { Panel } from '@acaprino/sigrid/layout';
 import { Button, Column, Icon, RadioGroup, RadioGroupItem, Section, Switch, Text, TextList } from '@acaprino/sigrid/primitives';
 import { DescriptionList } from '@acaprino/sigrid/components';
 import { formatWhen } from '../format.ts';
-import type { AboutView, AutoClean, SentinelSettings, SentinelView } from '../types.ts';
+import type { AboutView, AutoClean, ConfirmationsView, SentinelSettings, SentinelView } from '../types.ts';
 
 const EVERY = [{ days: 1, label: 'Every day' }, { days: 7, label: 'Every week' }, { days: 30, label: 'Every month' }];
 
@@ -65,12 +65,47 @@ function Sentinel({ sentinel, onChange, onAutoClean }: { sentinel: SentinelView;
   );
 }
 
-export function Settings({ about, sentinel, onSentinel, onAutoClean }: { about: AboutView; sentinel: SentinelView | null; onSentinel: (settings: SentinelSettings) => void; onAutoClean: (chosen: AutoClean) => void }) {
+function Confirmations({ confirmations, onReset }: { confirmations: ConfirmationsView; onReset: () => void }) {
+  const count = confirmations.remembered;
+  const description =
+    count === 0
+      ? 'Confirmation is shown before every cleanup in Cleanup and Developers.'
+      : `Confirmation is skipped for ${count.toLocaleString('en-US')} remembered ${count === 1 ? 'item' : 'items'}. Any newly selected item still asks for confirmation.`;
+  return (
+    <Section id="settings-confirmations" title="Confirmations" icon={<Icon name="check" />}>
+      <SettingRow
+        label="Skip confirmation"
+        description={description}
+        control={
+          <Button variant="outline" size="sm" disabled={count === 0} onClick={onReset}>
+            Restore confirmations
+          </Button>
+        }
+      />
+    </Section>
+  );
+}
+
+export function Settings({
+  about,
+  sentinel,
+  confirmations,
+  onSentinel,
+  onAutoClean,
+  onResetConfirmations,
+}: {
+  about: AboutView;
+  sentinel: SentinelView | null;
+  confirmations: ConfirmationsView | null;
+  onSentinel: (settings: SentinelSettings) => void;
+  onAutoClean: (chosen: AutoClean) => void;
+  onResetConfirmations: () => void;
+}) {
   const [glass, setGlass] = useGlass();
   const own = useWindow().own;
   const palette = useCommandPalette();
   return (
-    <Panel title="Settings" subtitle={sentinel?.available ? 'Appearance, Sentinel and About' : 'Appearance and About'}>
+    <Panel title="Settings" subtitle={sentinel?.available ? 'Appearance, Confirmations, Sentinel and About' : 'Appearance, Confirmations and About'}>
       <Column gap="xl" pad="lg" width="prose">
         <Section id="settings-appearance" title="Appearance" icon={<Icon name="appearance" />}>
           <SettingRow
@@ -87,6 +122,7 @@ export function Settings({ about, sentinel, onSentinel, onAutoClean }: { about: 
             />
           ) : null}
         </Section>
+        {confirmations !== null ? <Confirmations confirmations={confirmations} onReset={onResetConfirmations} /> : null}
         {sentinel?.available ? <Sentinel sentinel={sentinel} onChange={onSentinel} onAutoClean={onAutoClean} /> : null}
         <Section id="settings-about" title="About Xiox" icon={<Icon name="info" />}>
           <DescriptionList aria-label="About Xiox" items={[{ name: 'Version', value: about.version }, { name: 'Rules', value: about.winapp2 }]} />
