@@ -200,6 +200,8 @@ try {
     await page.getByRole('searchbox', { name: 'Search all categories' }).fill('');
     await page.waitForTimeout(300);
 
+    // Keep the dialog body scrollable as it is in a short desktop window.
+    await page.setViewportSize({ width: 1000, height: 540 });
     // Clean opens the confirmation: the focus starts on Cancel, Enter held back at first, the danger button says verb and object.
     await go(page, 'cleanup', 'analyzed');
     await clear(page);
@@ -213,15 +215,27 @@ try {
     const cleanupAck = dialog.getByRole('checkbox', { name: 'I have read the warnings' });
     expect(await cleanupAck.count() === 1, 'Cleanup confirmation with caution items lacks «I have read the warnings»');
     expect(await confirmBtn.isDisabled(), 'Cleanup confirmation button is enabled before the warnings are read');
-    await tick(cleanupAck);
+    // Click what the user sees. Dispatching a click to the hidden input skips the browser's focus and scrolling.
+    await dialog.getByText('I have read the warnings', { exact: true }).click();
     await settle(page);
     expect(await sent(page, 'cleanup', 'setAck', (a) => a.intent.on === true), 'ticking Cleanup warnings sent no setAck');
-    expect(await dialog.getByRole('button', { name: 'Clean 8 items' }).isEnabled(), 'ticking Cleanup warnings did not enable Clean 8 items');
+    expect(await cleanupAck.isChecked() && await confirmBtn.isEnabled(), 'clicking Cleanup warnings did not check the box and enable Clean 8 items');
+    expect(await dialog.evaluate((el) => el.scrollTop === 0), 'clicking Cleanup warnings scrolled the outer dialog');
+
+    await cleanupAck.press('Space');
+    await settle(page);
+    expect(!(await cleanupAck.isChecked()) && await confirmBtn.isDisabled(), 'clearing Cleanup warnings with Space did not disable Clean 8 items');
+    await cleanupAck.press('Space');
+    await settle(page);
+    expect(await cleanupAck.isChecked() && await confirmBtn.isEnabled(), 'checking Cleanup warnings with Space did not enable Clean 8 items');
+
     const cleanupRemember = dialog.getByRole('checkbox', { name: "Don't ask again for these items" });
     expect(await cleanupRemember.count() === 1, 'Cleanup confirmation lacks «Don\'t ask again for these items»');
-    await tick(cleanupRemember);
+    await dialog.getByText("Don't ask again for these items", { exact: true }).click();
     await settle(page);
     expect(await sent(page, 'cleanup', 'setRemember', (a) => a.intent.on === true), 'ticking Don\'t ask again sent no setRemember');
+    expect(await cleanupRemember.isChecked(), 'clicking Don\'t ask again did not check the box');
+    expect(await dialog.evaluate((el) => el.scrollTop === 0), 'focusing the confirmation checkboxes scrolled the outer dialog');
     await page.screenshot({ path: `${out}cleanup-confirm.png` });
     await fit(page, 'cleanup confirm');
     await page.keyboard.press('Escape');
