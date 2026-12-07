@@ -1,5 +1,7 @@
 // The report that replaces the list when a clean has finished (or was cancelled): what was freed, what was skipped or failed, and each
 // item. It is drawn from the ReportView alone; the page adds the headings and the number formatting.
+import { Fragment } from 'react';
+import { useMedia } from '@acaprino/sigrid';
 import { Disclosure, DescriptionList, Note } from '@acaprino/sigrid/components';
 import { Button, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Text, TextList, Column, Section } from '@acaprino/sigrid/primitives';
 import { Panel } from '@acaprino/sigrid/layout';
@@ -10,27 +12,47 @@ import { Notice, noteTone } from './notices.tsx';
 
 const count = (n: number): string => n.toLocaleString('en-US');
 
-/** `Skipped (n)` / `Failed (n)`: the item and why; the full path, when there is one, is a cell of its own. */
-function Lines({ title, lines }: { title: string; lines: ReportLine[] }) {
+/** Keep the item and reason visible at narrow widths, with the full path available in place. */
+function Lines({ title, lines, compact }: { title: string; lines: ReportLine[]; compact: boolean }) {
   if (lines.length === 0) return null;
   return (
     <Section title={`${title} (${lines.length})`} level={3}>
-      <Table aria-label={title}>
-        <TableBody>
-          {lines.map((line, at) => (
-            <TableRow key={at}>
-              <TableCell><Text truncate>{line.item}</Text></TableCell>
-              <TableCell><Text truncate>{line.why}</Text></TableCell>
-              <TableCell><Text mono truncate variant="muted">{line.path}</Text></TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
+      {compact ? (
+        <Column gap="sm">
+          {lines.map((line, at) => {
+            const label = (
+              <Text pre>
+                <Text variant="strong">{line.item}</Text>
+                {'\n'}
+                <Text variant="muted">{line.why}</Text>
+              </Text>
+            );
+            return line.path ? (
+              <Disclosure key={at} label={label}>
+                <DescriptionList items={[{ name: 'Path', value: line.path, code: true }]} />
+              </Disclosure>
+            ) : <Fragment key={at}>{label}</Fragment>;
+          })}
+        </Column>
+      ) : (
+        <Table aria-label={title}>
+          <TableBody>
+            {lines.map((line, at) => (
+              <TableRow key={at}>
+                <TableCell><Text truncate>{line.item}</Text></TableCell>
+                <TableCell><Text truncate>{line.why}</Text></TableCell>
+                <TableCell><Text mono truncate variant="muted">{line.path}</Text></TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      )}
     </Section>
   );
 }
 
 export function Report({ c, section, report }: { c: Controller; section: SectionId; report: ReportView }) {
+  const compact = !useMedia('(width >= 860px)');
   return (
     <Panel
       title={report.title}
@@ -69,8 +91,8 @@ export function Report({ c, section, report }: { c: Controller; section: Section
             </Table>
           </Section>
         )}
-        <Lines title="Skipped" lines={report.skipped} />
-        <Lines title="Failed" lines={report.failed} />
+        <Lines title="Skipped" lines={report.skipped} compact={compact} />
+        <Lines title="Failed" lines={report.failed} compact={compact} />
         {report.items.length === 0 ? null : (
           <Section title={`Items (${report.items.length})`} level={3}>
             <Table aria-label="Items">

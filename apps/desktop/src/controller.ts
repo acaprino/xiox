@@ -61,7 +61,10 @@ export class Controller {
 
   /** The first views: the app's facts, then Cleanup. A failure leaves the content in its error state, with a Retry that asks again. */
   async load(): Promise<void> {
-    this.failure = null;
+    if (this.failure !== null) {
+      this.failure = null;
+      this.changed();
+    }
     try {
       this.app = await api.appInfo();
       if (!this.listening) {

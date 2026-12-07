@@ -12,7 +12,7 @@ import { barActions, disabledReason } from '../policy.ts';
 import { shownRows } from '../state.ts';
 import { useXioxCommands } from './commands.tsx';
 import { Confirm } from './confirm.tsx';
-import { ControllerContext, useController } from './hooks.ts';
+import { ControllerContext, useAfter, useController } from './hooks.ts';
 import { SectionInspector } from './inspector.tsx';
 import { SectionScreen } from './section.tsx';
 import { Settings } from './settings.tsx';
@@ -60,9 +60,11 @@ function Window() {
 
   const view = c.view;
   const settings = c.ui.settings;
+  const openingIndicator = useAfter(view === undefined && c.failure === null);
   const searchable = !settings && view !== undefined && view.search !== null && view.report === null;
   const shown = useShown(c);
   const row = view === undefined ? null : c.detailRow(view, shown);
+  const actions = view === undefined ? [] : barActions(view);
 
   let screen;
   if (settings && c.about !== null) {
@@ -82,7 +84,7 @@ function Window() {
     screen = (
       <Empty fill title="Xiox could not start" description={<Note tone="error" title={c.failure} actions={<Button variant="outline" onClick={() => { void c.load(); }}>Retry</Button>} />} />
     );
-  } else screen = <Empty fill title="Opening Xiox" description="Reading what is on this computer." action={<Progress inline aria-label="Opening Xiox" value={null} />} />;
+  } else screen = <Empty fill title="Opening Xiox" description="Reading what is on this computer." action={openingIndicator ? <Progress inline aria-label="Opening Xiox" value={null} /> : undefined} />;
 
   return (
     <AppWindow
@@ -93,14 +95,14 @@ function Window() {
       status={<Status app={c.app} view={view} settings={settings} />}
       sidebar={(state) => <SectionSidebar c={c} state={state} />}
       inspector={!settings && view !== undefined && view.report === null ? <SectionInspector c={c} view={view} row={row} /> : undefined}
-      actions={settings || view === undefined ? undefined : (
+      actions={settings || view === undefined || actions.length === 0 ? undefined : (
         <>
-          {barActions(view).map((action) => {
+          {actions.map((action) => {
             const reason = disabledReason(view, action);
             return (
               <Button
                 key={action.id}
-                variant={action.primary ? 'default' : 'outline'}
+                variant={action.primary && view.report === null ? 'default' : 'outline'}
                 disabled={!action.enabled}
                 title={reason ?? undefined}
                 aria-describedby={reason === null ? undefined : `why-${action.id}`}
@@ -108,7 +110,7 @@ function Window() {
               >{action.label}</Button>
             );
           })}
-          {barActions(view).map((action) => disabledReason(view, action) === null ? null : <Text srOnly key={action.id} id={`why-${action.id}`}>{disabledReason(view, action)}</Text>)}
+          {actions.map((action) => disabledReason(view, action) === null ? null : <Text srOnly key={action.id} id={`why-${action.id}`}>{disabledReason(view, action)}</Text>)}
         </>
       )}
       footer={<Text variant="muted" truncate>{settings ? '' : (view?.footer ?? '')}</Text>}

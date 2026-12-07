@@ -13,7 +13,7 @@ export function useController(): Controller {
 }
 
 /** How long a wait is hidden before it is shown: an answer that comes at once never flashes a loading state. */
-export const LOADING_DELAY_MS = 250;
+export const LOADING_DELAY_MS = 300;
 
 /** True once `active` has held for `ms`; false as soon as it does not. */
 export function useAfter(active: boolean, ms: number = LOADING_DELAY_MS): boolean {

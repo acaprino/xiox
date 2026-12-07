@@ -10,11 +10,11 @@ const dialog = (extra: Partial<DialogView> = {}): DialogView => ({
   ack: null, remember: null, error: null, buttons: [{ id: 'continue', label: 'Continue', enabled: true, primary: true }, { id: 'cancel', label: 'Cancel', enabled: true, primary: false }], ...extra,
 });
 const view = (extra: Partial<SectionView> = {}): SectionView => ({
-  section: 'cleanup', actions: [], dialog: null, job: null, status: { badge: 'Analysis done', text: '13.48 GB to delete (46,999 files)' }, ...extra,
+  section: 'cleanup', actions: [], dialog: null, job: null, report: null, status: { badge: 'Analysis done', text: '13.48 GB to delete (46,999 files)' }, ...extra,
 }) as SectionView;
+const states = JSON.parse(readFileSync(new URL('../fixtures/views.json', import.meta.url), 'utf8')).views as Record<string, Record<string, SectionView>>;
 
 test('the views say what a confirmation is: its numbers and whether it deletes for good (from data, not from its words)', () => {
-  const states = JSON.parse(readFileSync(new URL('../fixtures/views.json', import.meta.url), 'utf8')).views as Record<string, Record<string, SectionView>>;
   const confirm = (section: string, state: string): DialogView => (states[section]?.[state]?.dialog ?? assert.fail(`${section}:${state} has no dialog`));
   const cleanup = confirm('cleanup', 'confirm');
   assert.equal(cleanup.permanent, true);
@@ -43,6 +43,16 @@ test('Storage moves Add to Developers from the window action bar to the panel to
   assert.deepEqual(barActions(storage).map((a) => a.id), ['analyze', 'open']);
   assert.equal(storageAddDevAction(storage)?.id, 'addDev');
   assert.equal(storageAddDevAction(view({ section: 'cleanup', actions })), null);
+});
+
+test('completed and cancelled reports offer Analyze in the window bar', () => {
+  for (const section of ['cleanup', 'developers']) {
+    for (const state of ['report', 'cancelled']) {
+      const report = states[section]?.[state];
+      assert.ok(report);
+      assert.deepEqual(barActions(report).map((a) => a.id), ['analyze']);
+    }
+  }
 });
 
 test('an empty list offers the enabled action that starts the work', () => {

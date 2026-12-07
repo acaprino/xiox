@@ -86,26 +86,34 @@ function Kinds({ c, view }: { c: Controller; view: SectionView }) {
 const head = (title: string, count: number) => <SidebarRow>{title} <Count value={count} label="entries" /></SidebarRow>;
 
 /** The pages of Settings: a click goes to the section of the page and marks it current. */
-function Pages({ state, sentinel }: { state: SidebarState; sentinel: boolean }) {
-  const [active, setActive] = useState<'settings-appearance' | 'settings-sentinel' | 'settings-about'>('settings-appearance');
-  const go = (id: 'settings-appearance' | 'settings-sentinel' | 'settings-about'): void => {
-    setActive(id);
-    state.onOpenChange(false);
-    document.getElementById(id)?.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
-  };
+const SETTINGS_PAGES = [
+  { id: 'settings-appearance', icon: 'appearance', label: 'Appearance' },
+  { id: 'settings-confirmations', icon: 'check', label: 'Confirmations' },
+  { id: 'settings-sentinel', icon: 'pin', label: 'Sentinel' },
+  { id: 'settings-about', icon: 'info', label: 'About' },
+] as const;
+
+function SettingsSidebar({ state, confirmations, sentinel }: { state: SidebarState; confirmations: boolean; sentinel: boolean }) {
+  const [active, setActive] = useState<typeof SETTINGS_PAGES[number]['id']>('settings-appearance');
+  const pages = SETTINGS_PAGES.filter(({ id }) => (confirmations || id !== 'settings-confirmations') && (sentinel || id !== 'settings-sentinel'));
   return (
-    <SidebarGroup>
-      <NavItem icon={<Icon name="appearance" />} current={active === 'settings-appearance'} onClick={() => go('settings-appearance')}>Appearance</NavItem>
-      {sentinel ? <NavItem icon={<Icon name="pin" />} current={active === 'settings-sentinel'} onClick={() => go('settings-sentinel')}>Sentinel</NavItem> : null}
-      <NavItem icon={<Icon name="info" />} current={active === 'settings-about'} onClick={() => go('settings-about')}>About</NavItem>
-    </SidebarGroup>
+    <Sidebar aria-label="Settings" header={head('Settings', pages.length)} {...state}>
+      <SidebarGroup>
+        {pages.map(({ id, icon, label }) => (
+          <NavItem key={id} icon={<Icon name={icon} />} current={active === id} onClick={() => {
+            setActive(id);
+            state.onOpenChange(false);
+            document.getElementById(id)?.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+          }}>{label}</NavItem>
+        ))}
+      </SidebarGroup>
+    </Sidebar>
   );
 }
 
 export function SectionSidebar({ c, state }: { c: Controller; state: SidebarState }) {
   const view = c.view;
-  const sentinel = c.sentinel?.available === true;
-  if (c.ui.settings) return <Sidebar aria-label="Settings" header={head('Settings', sentinel ? 3 : 2)} {...state}><Pages state={state} sentinel={sentinel} /></Sidebar>;
+  if (c.ui.settings) return <SettingsSidebar state={state} confirmations={c.confirmations !== null} sentinel={c.sentinel?.available === true} />;
   if (view === undefined) return <Sidebar aria-label="Sections" {...state} />;
   // Registry's options are the kinds of issue the scan looks for: they are its categories, rows with their check boxes.
   const kinds = view.nav.length === 0 && view.section === 'registry';

@@ -8,7 +8,7 @@ import { SettingRow } from '@acaprino/sigrid/components';
 import { Panel } from '@acaprino/sigrid/layout';
 import { Button, Column, Icon, RadioGroup, RadioGroupItem, Section, Switch, Text, TextList } from '@acaprino/sigrid/primitives';
 import { DescriptionList } from '@acaprino/sigrid/components';
-import { formatWhen } from '../format.ts';
+import { formatAlertWhen } from '../format.ts';
 import type { AboutView, AutoClean, ConfirmationsView, SentinelSettings, SentinelView } from '../types.ts';
 
 const EVERY = [{ days: 1, label: 'Every day' }, { days: 7, label: 'Every week' }, { days: 30, label: 'Every month' }];
@@ -35,6 +35,7 @@ function Automatic({ sentinel, onChange }: { sentinel: SentinelView; onChange: (
 /** The icon by the clock: whether closing the window leaves it, whether it appears at sign-in and watches for growth. */
 function Sentinel({ sentinel, onChange, onAutoClean }: { sentinel: SentinelView; onChange: (settings: SentinelSettings) => void; onAutoClean: (chosen: AutoClean) => void }) {
   const { inTray, startWithWindows, watch, alerts } = sentinel;
+  const now = Date.now();
   // Every change starts from the current switches: a switch left out would go back to its default.
   const change = (changed: Partial<SentinelSettings>) => onChange({ inTray, startWithWindows, watch, ...changed });
   return (
@@ -58,7 +59,7 @@ function Sentinel({ sentinel, onChange, onAutoClean }: { sentinel: SentinelView;
       {alerts.length === 0 ? null : (
         <Column gap="sm">
           <Text variant="strong">Recent alerts</Text>
-          <TextList items={alerts.map((alert, at) => <Text key={`${alert.atMs}:${at}`} pre>{`${formatWhen(alert.atMs)} · ${alert.text}`}</Text>)} />
+          <TextList items={alerts.map((alert, at) => <Text key={`${alert.atMs}:${at}`} pre>{`${formatAlertWhen(alert.atMs, now)} · ${alert.text}`}</Text>)} />
         </Column>
       )}
     </Section>

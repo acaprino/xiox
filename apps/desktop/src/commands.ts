@@ -43,8 +43,12 @@ export function actionForKey(view: SectionView, key: ActionKey): ActionView | nu
  * own key, not a command). A command is named by its id: the foot shows it only while it has a key and can be done.
  */
 export function footerEntries(view: SectionView): Array<string | Hint> {
-  const entries: Array<string | Hint> = [{ keys: '↑ ↓', label: 'Move' }, { keys: 'Space', label: 'Tick' }, { keys: '← →', label: 'Fold' }, COMMAND.sort];
+  const report = view.report !== null;
+  const entries: Array<string | Hint> = report
+    ? [{ keys: 'Esc', label: 'Close' }]
+    : [{ keys: '↑ ↓', label: 'Move' }, { keys: 'Space', label: 'Tick' }, { keys: '← →', label: 'Fold' }, COMMAND.sort];
   for (const action of view.actions) {
+    if (report && !action.enabled) continue;
     // Enter is named while it can press something: a disabled Clean answers nothing.
     if (action.key === 'Enter') {
       if (action.enabled) entries.push({ keys: 'Enter', label: action.label });
