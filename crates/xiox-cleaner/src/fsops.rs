@@ -243,10 +243,20 @@ pub enum DirCheck {
 // ─────────────────────────────── measuring ───────────────────────────────
 
 /// Allocation that can be attributed to an individual ordinary file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FileAllocation {
     Unique(u64),
     Shared,
     Unavailable,
+}
+
+impl FileAllocation {
+    pub fn unique_bytes(self) -> Option<u64> {
+        match self {
+            Self::Unique(bytes) => Some(bytes),
+            Self::Shared | Self::Unavailable => None,
+        }
+    }
 }
 
 /// Read physical file allocation without opening the data stream for reading.

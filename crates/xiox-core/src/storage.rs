@@ -66,7 +66,14 @@ pub enum PagingMode {
 pub struct RootFile {
     pub name: String,
     pub path: PathBuf,
-    pub bytes: u64,
+    pub allocation: FileAllocation,
+    pub logical_bytes: u64,
+}
+
+impl RootFile {
+    fn overview_bytes(&self) -> u64 {
+        self.allocation.unique_bytes().unwrap_or(self.logical_bytes)
+    }
 }
 
 /// Space breakdown of one fixed drive.
@@ -1085,21 +1092,29 @@ fn share_text(bytes: u64, total: u64) -> String {
 }
 
 fn drive_rows(drive: &DriveInfo) -> Vec<RowView> {
-    let denom = drive.used_bytes.max(drive.total_bytes);
+    let denom = drive.total_bytes;
     let mut rows = Vec::new();
     for (i, rf) in drive.root_files.iter().enumerate() {
-        let share = share_text(rf.bytes, denom);
+        let bytes = rf.allocation.unique_bytes();
+        let share = bytes.map_or_else(|| "—".into(), |bytes| share_text(bytes, denom));
+        let size = match rf.allocation {
+            FileAllocation::Unique(bytes) => sys::fmt_size(bytes),
+            FileAllocation::Shared => "Shared allocation".into(),
+            FileAllocation::Unavailable => "Unmeasured".into(),
+        };
         rows.push(RowView {
             check: Check::None,
             enabled: true,
             name: rf.name.clone(),
             sub: Some(rf.path.display().to_string()),
             cells: vec!["—".into(), share.clone()],
-            bytes: Some(rf.bytes),
+            bytes,
+            size_text: bytes.is_none().then(|| size.clone()),
             detail: vec![
                 ("item".into(), rf.name.clone()),
                 ("path".into(), rf.path.display().to_string()),
-                ("size".into(), sys::fmt_size(rf.bytes)),
+                ("size on disk".into(), size),
+                ("file length".into(), sys::fmt_size(rf.logical_bytes)),
                 ("share".into(), share),
             ],
             ..blank_row(root_file_id(drive.letter, i), RowKind::Item)
@@ -1318,10 +1333,14 @@ fn scan_root_files(root: &Path, min_bytes: u64) -> Vec<RootFile> {
                 .into_owned();
             if !name.is_empty() && name != "." && name != ".." {
                 let path = root.join(&name);
-                if let FileAllocation::Unique(bytes) = file_allocation(&path, attrs) {
-                    if bytes >= min_bytes {
-                        out.push(RootFile { name, path, bytes });
-                    }
+                let file = RootFile {
+                    allocation: file_allocation(&path, attrs),
+                    logical_bytes: (u64::from(data.nFileSizeHigh) << 32) | u64::from(data.nFileSizeLow),
+                    name,
+                    path,
+                };
+                if file.overview_bytes() >= min_bytes {
+                    out.push(file);
                 }
             }
         }
@@ -1332,7 +1351,11 @@ fn scan_root_files(root: &Path, min_bytes: u64) -> Vec<RootFile> {
     }
     // SAFETY: `handle` is valid.
     unsafe { FindClose(handle) };
-    out.sort_by(|a, b| b.bytes.cmp(&a.bytes).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+    out.sort_by(|a, b| {
+        b.overview_bytes()
+            .cmp(&a.overview_bytes())
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+    });
     out.truncate(MAX_TREE_CHILDREN);
     out
 }
@@ -1899,7 +1922,8 @@ mod tests {
                 root_files: vec![RootFile {
                     name: "pagefile.sys".into(),
                     path: PathBuf::from(r"C:\pagefile.sys"),
-                    bytes: 34_359_738_368,
+                    allocation: FileAllocation::Unavailable,
+                    logical_bytes: 34_359_738_368,
                 }],
                 warnings: vec![],
             }],
@@ -2036,7 +2060,10 @@ mod tests {
         let leaf = expanded.iter().find(|r| r.id == parent).unwrap();
         assert_eq!(leaf.sub.as_deref(), Some("No local entries"));
         assert!(expanded.iter().any(|r| r.name == "Roaming"));
-        assert!(expanded.iter().any(|r| r.name == "pagefile.sys"));
+        let locked = expanded.iter().find(|r| r.name == "pagefile.sys").unwrap();
+        assert_eq!(locked.size_text.as_deref(), Some("Unmeasured"));
+        assert_eq!(locked.bytes, None);
+        assert_eq!(locked.cells[1], "—");
         state.set_expanded(&root_id, false, notifier()).unwrap();
         assert!(state.browsing.branches.is_empty());
         assert_eq!(state.view(false).rows.len(), 2);
