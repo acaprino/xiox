@@ -10,29 +10,29 @@
 use crate::notify::{Outbox, SectionId, SharedNotifier};
 use crate::sys;
 use crate::view::DevCategory;
-use xiox_app::{Cancel, DevScan, Tick, ANALYSIS_FAILED};
-use xiox_model::{
-    path_key, Agent, Artifact, CleanPlan, CleanReport, ItemOutcome, Level, PlanAction, PlanItem, ProjectLayout, ProjectReport,
-    ProjectStatus, RemoveMode, Selection, Settings,
-};
-use xiox_mukade::ArchivedSession;
-use xiox_sessions::{SystemCli, SystemTrash};
 use std::collections::{HashMap, HashSet};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::sync::Arc;
 use std::time::Instant;
+use xiox_app::{Cancel, DevScan, Tick, ANALYSIS_FAILED};
+use xiox_model::{
+    path_key, Agent, Artifact, CleanPlan, CleanReport, ItemOutcome, Level, PlanAction, PlanItem,
+    ProjectLayout, ProjectReport, ProjectStatus, RemoveMode, Selection, Settings,
+};
+use xiox_mukade::ArchivedSession;
+use xiox_sessions::{SystemCli, SystemTrash};
 
 #[cfg(test)]
 mod tests;
 
 #[cfg(test)]
 pub(crate) mod intent_tests;
+mod relations;
 /// `DevState::view`: the section as a `SectionView`.
 mod view;
-mod relations;
-pub use relations::{Relations, find_relations};
+pub use relations::{find_relations, Relations};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Section {
@@ -94,18 +94,30 @@ impl Default for DevCleaned {
 
 impl DevCleaned {
     pub fn new() -> Self {
-        DevCleaned { report: CleanReport::default(), labels: HashMap::new(), errors: Vec::new(), interrupted: false }
+        DevCleaned {
+            report: CleanReport::default(),
+            labels: HashMap::new(),
+            errors: Vec::new(),
+            interrupted: false,
+        }
     }
 
     /// Nulla è stato tolto, saltato o tentato.
     pub fn is_empty(&self) -> bool {
         let r = &self.report;
-        r.by_category.is_empty() && r.skipped.is_empty() && r.failed.is_empty() && r.files == 0 && r.dirs == 0
+        r.by_category.is_empty()
+            && r.skipped.is_empty()
+            && r.failed.is_empty()
+            && r.files == 0
+            && r.dirs == 0
     }
 
     /// Come mostrare un percorso del resoconto: l'etichetta del piano, se c'è.
     pub fn label(&self, path: &Path) -> String {
-        self.labels.get(&path_key(path)).cloned().unwrap_or_else(|| path.display().to_string())
+        self.labels
+            .get(&path_key(path))
+            .cloned()
+            .unwrap_or_else(|| path.display().to_string())
     }
 }
 
@@ -128,6 +140,8 @@ pub struct Confirm {
     pub cautions: Vec<(String, String)>,
     /// «Ho letto gli avvisi» spuntato.
     pub ack: bool,
+    /// «Don't ask again for these items» ticked.
+    pub remember: bool,
     /// I Cestini che non bastano: (unità, byte da spostare, byte liberi nel Cestino).
     pub shortfall: Vec<(char, u64, u64)>,
     pub sessions: Vec<(Agent, String)>,
@@ -200,7 +214,10 @@ pub struct DevWorkers {
 }
 
 impl DevWorkers {
-    pub const REAL: DevWorkers = DevWorkers { scan: real_scan, clean: real_clean };
+    pub const REAL: DevWorkers = DevWorkers {
+        scan: real_scan,
+        clean: real_clean,
+    };
 }
 
 /// Progetti e worktree non si puliscono da un'analisi più vecchia di `xiox_app::MAX_SCAN_AGE_MS`.
@@ -222,9 +239,13 @@ pub const NO_ROOT_SELECTED: &str = "Pick a folder in the list first.";
 pub const NO_FOLDERS: &str = "This project has no folders to choose.";
 pub const NOTHING_UNDER_HEADING: &str = "Nothing under this heading can be chosen.";
 pub const NO_WARNINGS: &str = "This confirmation has no warnings to read.";
-pub const NOTHING_TO_RUN: &str = "This confirmation has nothing to clean: close it and analyze again.";
-pub const PERMANENT_NOT_OFFERED: &str = "Permanent deletion is not offered here: the Recycle Bin has room.";
-pub const PERMANENT_ONLY: &str = "The Recycle Bin is too small: only permanent deletion is offered.";
+pub const NO_REMEMBER: &str = "This confirmation cannot be skipped.";
+pub const NOTHING_TO_RUN: &str =
+    "This confirmation has nothing to clean: close it and analyze again.";
+pub const PERMANENT_NOT_OFFERED: &str =
+    "Permanent deletion is not offered here: the Recycle Bin has room.";
+pub const PERMANENT_ONLY: &str =
+    "The Recycle Bin is too small: only permanent deletion is offered.";
 
 impl DevState {
     pub fn new(section: Section) -> Self {
@@ -261,7 +282,10 @@ impl DevState {
     /// `--only-root <dir>`: si cerca solo in `dir`, niente sessioni né altri dischi, e le
     /// impostazioni non si salvano.
     pub fn only_root(dir: PathBuf, section: Section) -> Self {
-        let mut st = Self::with_settings(only_root_settings(xiox_app::default_settings(), dir), section);
+        let mut st = Self::with_settings(
+            only_root_settings(xiox_app::default_settings(), dir),
+            section,
+        );
         st.persist = false;
         st
     }
@@ -332,7 +356,11 @@ impl DevState {
             // «Avvia pulizia» resta spento fino a una nuova analisi.
             let cleaning = self.view == View::Cleaned;
             self.drop_data();
-            let text = if cleaning { CLEANUP_DIED } else { "The job was interrupted by an internal error." };
+            let text = if cleaning {
+                CLEANUP_DIED
+            } else {
+                "The job was interrupted by an internal error."
+            };
             self.error = Some(text.into());
             self.view = View::Empty;
             done = true;
@@ -352,7 +380,13 @@ impl DevState {
                 keep_only_under(&mut scan, root);
             } else {
                 // Non c'è un'unica radice (impossibile con `only_root`): nel dubbio non si tiene nulla.
-                scan = DevScan { warnings: scan.warnings, backend: scan.backend, elapsed_ms: scan.elapsed_ms, scanned_at_ms: scan.scanned_at_ms, ..Default::default() };
+                scan = DevScan {
+                    warnings: scan.warnings,
+                    backend: scan.backend,
+                    elapsed_ms: scan.elapsed_ms,
+                    scanned_at_ms: scan.scanned_at_ms,
+                    ..Default::default()
+                };
             }
         }
         self.sel_artifacts = preselect_artifacts(&scan.projects);
@@ -373,7 +407,13 @@ impl DevState {
         self.job = Some(rx);
         let settings = self.settings.clone();
         let work = self.workers.scan;
-        std::thread::spawn(move || work(settings, admin, Outbox::new(tx, notifier, SectionId::Developers)));
+        std::thread::spawn(move || {
+            work(
+                settings,
+                admin,
+                Outbox::new(tx, notifier, SectionId::Developers),
+            )
+        });
     }
 
     /// Quando «Avvia pulizia» è attivo: nessun lavoro in corso e qualcosa scelto nella sezione visibile.
@@ -384,7 +424,13 @@ impl DevState {
     /// (selezionati, totale, byte selezionati) della sezione visibile.
     pub fn selection(&self) -> (usize, usize, u64) {
         match &self.scan {
-            Some(scan) => section_stats(scan, self.section, &self.sel_artifacts, &self.sel_worktrees, &self.sel_sessions),
+            Some(scan) => section_stats(
+                scan,
+                self.section,
+                &self.sel_artifacts,
+                &self.sel_worktrees,
+                &self.sel_sessions,
+            ),
             None => (0, 0, 0),
         }
     }
@@ -419,12 +465,18 @@ impl DevState {
     /// Progetti e worktree: un'analisi vecchia (`DevScan::is_stale` a `now_ms`) non apre nulla
     /// e lo dice nella striscia gialla; le sessioni si ricontrollano comunque prima di cancellarle.
     /// `shortfall`: i Cestini che non bastano per il piano (`xiox_app::recycle_shortfall`).
-    pub fn open_confirm_with(&mut self, now_ms: i64, shortfall: impl Fn(&CleanPlan) -> Vec<(char, u64, u64)>) {
+    pub fn open_confirm_with(
+        &mut self,
+        now_ms: i64,
+        shortfall: impl Fn(&CleanPlan) -> Vec<(char, u64, u64)>,
+    ) {
         if self.section == Section::Copies {
             self.notice = Some(COPIES_LOOK_ONLY.into());
             return;
         }
-        let Some(scan) = self.scan.clone() else { return };
+        let Some(scan) = self.scan.clone() else {
+            return;
+        };
         let mode = self.settings.remove_mode;
         let section = self.section;
         self.notice = None;
@@ -432,12 +484,23 @@ impl DevState {
             self.notice = Some(STALE_SCAN.into());
             return;
         }
-        let action = section_action(&scan, section, &self.sel_artifacts, &self.sel_worktrees, &self.sel_sessions);
+        let action = section_action(
+            &scan,
+            section,
+            &self.sel_artifacts,
+            &self.sel_worktrees,
+            &self.sel_sessions,
+        );
         let sel = action.selection(&scan);
         let sessions: Vec<&ArchivedSession> = scan
             .archived
             .iter()
-            .filter(|s| action.sessions.iter().any(|(a, id)| *a == s.agent && *id == s.id))
+            .filter(|s| {
+                action
+                    .sessions
+                    .iter()
+                    .any(|(a, id)| *a == s.agent && *id == s.id)
+            })
             .collect();
         let mut rows = Vec::new();
         let mut summary = Vec::new();
@@ -477,8 +540,21 @@ impl DevState {
             }
         }
         let sessions = sessions.iter().map(|s| (s.agent, s.id.clone())).collect();
-        let selected = section_stats(&scan, section, &self.sel_artifacts, &self.sel_worktrees, &self.sel_sessions).0;
-        let others = others_note(&scan, section, &self.sel_artifacts, &self.sel_worktrees, &self.sel_sessions);
+        let selected = section_stats(
+            &scan,
+            section,
+            &self.sel_artifacts,
+            &self.sel_worktrees,
+            &self.sel_sessions,
+        )
+        .0;
+        let others = others_note(
+            &scan,
+            section,
+            &self.sel_artifacts,
+            &self.sel_worktrees,
+            &self.sel_sessions,
+        );
         self.confirm = Some(Confirm {
             scan,
             section,
@@ -486,6 +562,7 @@ impl DevState {
             plan,
             cautions,
             ack: false,
+            remember: false,
             shortfall: short,
             sessions,
             rows,
@@ -498,9 +575,14 @@ impl DevState {
     }
 
     pub fn start_clean(&mut self, notifier: SharedNotifier, c: Confirm) {
-        let plan_labels: HashMap<String, String> =
-            c.plan.iter().flat_map(|p| &p.items).map(|i| (path_key(&i.path), plan_label(&c.scan, i))).collect();
-        let picked: HashSet<(Agent, &str)> = c.sessions.iter().map(|(a, id)| (*a, id.as_str())).collect();
+        let plan_labels: HashMap<String, String> = c
+            .plan
+            .iter()
+            .flat_map(|p| &p.items)
+            .map(|i| (path_key(&i.path), plan_label(&c.scan, i)))
+            .collect();
+        let picked: HashSet<(Agent, &str)> =
+            c.sessions.iter().map(|(a, id)| (*a, id.as_str())).collect();
         let session_labels: HashMap<(Agent, String), String> = c
             .scan
             .archived
@@ -508,7 +590,13 @@ impl DevState {
             .filter(|s| picked.contains(&(s.agent, s.id.as_str())))
             .map(|s| ((s.agent, s.id.clone()), session_label(s)))
             .collect();
-        let Confirm { scan, plan, sessions, mode, .. } = c;
+        let Confirm {
+            scan,
+            plan,
+            sessions,
+            mode,
+            ..
+        } = c;
         let plan = plan.filter(|p| !p.items.is_empty());
         self.cleaned = None;
         self.error = None;
@@ -525,7 +613,15 @@ impl DevState {
         });
         let cancel = Cancel::default();
         self.cancel = plan.is_some().then(|| cancel.clone());
-        let job = DevCleanJob { scan, plan, sessions, mode, plan_labels, session_labels, cancel };
+        let job = DevCleanJob {
+            scan,
+            plan,
+            sessions,
+            mode,
+            plan_labels,
+            session_labels,
+            cancel,
+        };
         let (tx, rx) = channel();
         self.job = Some(rx);
         let work = self.workers.clean;
@@ -606,7 +702,11 @@ impl DevState {
         }
         let scan = self.analysis()?;
         if let Some(id) = row.strip_prefix("p:") {
-            let r = scan.projects.iter().find(|r| r.id == id).ok_or_else(|| unknown_row(row))?;
+            let r = scan
+                .projects
+                .iter()
+                .find(|r| r.id == id)
+                .ok_or_else(|| unknown_row(row))?;
             if !status_allows(r) {
                 return Err(locked_why(r));
             }
@@ -630,34 +730,53 @@ impl DevState {
             let on = !self.sel_artifacts.contains(&a.id);
             set_artifact(&mut self.sel_artifacts, a, on);
         } else if let Some(id) = row.strip_prefix("w:") {
-            let i = scan.worktrees.iter().position(|r| r.id == id).ok_or_else(|| unknown_row(row))?;
+            let i = scan
+                .worktrees
+                .iter()
+                .position(|r| r.id == id)
+                .ok_or_else(|| unknown_row(row))?;
             let r = &scan.worktrees[i];
             if !selectable(r) {
-                return Err(nothing_to_remove(r).map(str::to_string).unwrap_or_else(|| locked_why(r)));
+                return Err(nothing_to_remove(r)
+                    .map(str::to_string)
+                    .unwrap_or_else(|| locked_why(r)));
             }
             let on = self.sel_worktrees.get(i).copied().unwrap_or(false);
-            *self.sel_worktrees.get_mut(i).ok_or_else(|| unknown_row(row))? = !on;
+            *self
+                .sel_worktrees
+                .get_mut(i)
+                .ok_or_else(|| unknown_row(row))? = !on;
         } else if row.starts_with("s:") {
             let i = session_index(&scan.archived, row).ok_or_else(|| unknown_row(row))?;
             if let Some(why) = &scan.archived[i].blocked {
                 return Err(why.clone());
             }
             let on = self.sel_sessions.get(i).copied().unwrap_or(false);
-            *self.sel_sessions.get_mut(i).ok_or_else(|| unknown_row(row))? = !on;
+            *self
+                .sel_sessions
+                .get_mut(i)
+                .ok_or_else(|| unknown_row(row))? = !on;
         } else if row.starts_with("h:") {
-            let (ids, on) = crate::view::header_toggle(&self.rows(), row).ok_or_else(|| unknown_row(row))?;
+            let (ids, on) =
+                crate::view::header_toggle(&self.rows(), row).ok_or_else(|| unknown_row(row))?;
             if ids.is_empty() {
                 return Err(NOTHING_UNDER_HEADING.into());
             }
             // The rows under a heading are the free projects of a folder, worktrees or sessions the list lets you tick.
             for id in &ids {
-                if let Some(r) = id.strip_prefix("p:").and_then(|p| scan.projects.iter().find(|r| r.id == p)) {
+                if let Some(r) = id
+                    .strip_prefix("p:")
+                    .and_then(|p| scan.projects.iter().find(|r| r.id == p))
+                {
                     for a in &r.artifacts {
                         if !on || a.level != Level::Caution {
                             set_artifact(&mut self.sel_artifacts, a, on);
                         }
                     }
-                } else if let Some(i) = id.strip_prefix("w:").and_then(|w| scan.worktrees.iter().position(|r| r.id == w)) {
+                } else if let Some(i) = id
+                    .strip_prefix("w:")
+                    .and_then(|w| scan.worktrees.iter().position(|r| r.id == w))
+                {
                     self.sel_worktrees[i] = on;
                 } else if let Some(i) = session_index(&scan.archived, id) {
                     self.sel_sessions[i] = on;
@@ -736,7 +855,12 @@ impl DevState {
     /// is ignored.
     pub fn add_root(&mut self, dir: PathBuf) -> Result<(), String> {
         self.editable()?;
-        if !self.settings.roots.iter().any(|r| path_key(r) == path_key(&dir)) {
+        if !self
+            .settings
+            .roots
+            .iter()
+            .any(|r| path_key(r) == path_key(&dir))
+        {
             self.settings.roots.push(dir);
             self.save();
         }
@@ -774,6 +898,25 @@ impl DevState {
         Ok(())
     }
 
+    /// Opens the confirmation dialog, or starts cleaning directly when there is no error or
+    /// Recycle Bin shortfall and every selected item was already confirmed with "Don't ask again".
+    pub(crate) fn open_or_skip_confirm(
+        &mut self,
+        notifier: SharedNotifier,
+        confirmed: &crate::confirmations::Confirmations,
+    ) -> Result<(), String> {
+        self.request_clean()?;
+        let skip = self.confirm.as_ref().is_some_and(|c| {
+            confirm_can_remember(c) && confirmed.all_developers_confirmed(&confirm_keys(c))
+        });
+        if skip {
+            if let Some(c) = self.confirm.take() {
+                self.start_clean(notifier, c);
+            }
+        }
+        Ok(())
+    }
+
     /// The «I have read the warnings» box of the open confirmation.
     pub fn set_ack(&mut self, on: bool) -> Result<(), String> {
         self.idle()?;
@@ -785,12 +928,27 @@ impl DevState {
         Ok(())
     }
 
+    /// The «Don't ask again for these items» box of the open confirmation.
+    pub fn set_remember(&mut self, on: bool) -> Result<(), String> {
+        self.idle()?;
+        let c = self.confirm.as_mut().ok_or_else(|| NO_DIALOG.to_string())?;
+        if !confirm_can_remember(c) {
+            return Err(NO_REMEMBER.into());
+        }
+        c.remember = on;
+        Ok(())
+    }
+
     /// The confirmation, if it can run now: open, ready (the warnings read, a plan that built),
     /// and `permanent` is the button it shows («Permanently» only when the Recycle Bin is too
     /// small, and then it is the only one). A confirmation that is not ready stays open.
     /// `Ok(None)`: the analysis is too old at `now_ms`; the dialog is closed and [`STALE_SCAN`]
     /// is on screen. `Some` goes to `start_clean`.
-    pub fn take_ready_confirm(&mut self, permanent: bool, now_ms: i64) -> Result<Option<Confirm>, String> {
+    pub fn take_ready_confirm(
+        &mut self,
+        permanent: bool,
+        now_ms: i64,
+    ) -> Result<Option<Confirm>, String> {
         self.idle()?;
         let c = self.confirm.as_mut().ok_or_else(|| NO_DIALOG.to_string())?;
         if c.error.is_some() || c.rows.is_empty() {
@@ -801,7 +959,12 @@ impl DevState {
         }
         let offered = !c.shortfall.is_empty();
         if permanent != offered {
-            return Err(if offered { PERMANENT_ONLY } else { PERMANENT_NOT_OFFERED }.into());
+            return Err(if offered {
+                PERMANENT_ONLY
+            } else {
+                PERMANENT_NOT_OFFERED
+            }
+            .into());
         }
         if permanent {
             if let Err(e) = make_permanent(c) {
@@ -813,12 +976,24 @@ impl DevState {
         Ok(self.accept_confirm(c, now_ms))
     }
 
+    /// «Clean» / «Permanently» in the confirmation: runs it, at the current time, and returns the
+    /// confirmed item keys when «Don't ask again for these items» was ticked and the cleanup started.
+    pub(crate) fn confirm_and_remember(
+        &mut self,
+        notifier: SharedNotifier,
+        permanent: bool,
+    ) -> Result<Option<Vec<String>>, String> {
+        let Some(c) = self.take_ready_confirm(permanent, xiox_app::now_ms())? else {
+            return Ok(None);
+        };
+        let keys = (c.remember && confirm_can_remember(&c)).then(|| confirm_keys(&c));
+        self.start_clean(notifier, c);
+        Ok(keys)
+    }
+
     /// «Clean» / «Permanently» in the confirmation: runs it, at the current time.
     pub fn confirm(&mut self, notifier: SharedNotifier, permanent: bool) -> Result<(), String> {
-        if let Some(c) = self.take_ready_confirm(permanent, xiox_app::now_ms())? {
-            self.start_clean(notifier, c);
-        }
-        Ok(())
+        self.confirm_and_remember(notifier, permanent).map(|_| ())
     }
 
     /// «Cancel» in the confirmation (and Esc): nothing runs.
@@ -842,13 +1017,46 @@ impl DevState {
         if self.busy() {
             return None;
         }
-        self.cleaned.as_ref().filter(|c| !c.is_empty()).map(|c| c.report.to_text())
+        self.cleaned
+            .as_ref()
+            .filter(|c| !c.is_empty())
+            .map(|c| c.report.to_text())
     }
 
     /// The outcome of «Save as text…» (the dialog is Rust's): what the report shows.
     pub fn set_saved(&mut self, text: String, ok: bool) {
         self.saved = Some((text, ok));
     }
+}
+
+/// Whether this confirmation can offer "Don't ask again for these items" (never on a plan error or Recycle Bin shortfall).
+pub(crate) fn confirm_can_remember(c: &Confirm) -> bool {
+    c.shortfall.is_empty() && c.error.is_none() && !c.rows.is_empty()
+}
+
+/// Stable keys for every item in a Developers confirmation, scoped by deletion mode so switching
+/// from Recycle Bin to Permanent asks for confirmation again.
+pub(crate) fn confirm_keys(c: &Confirm) -> Vec<String> {
+    let mode = match c.mode {
+        RemoveMode::Recycle => "recycle",
+        RemoveMode::Permanent => "permanent",
+    };
+    let mut keys = Vec::new();
+    if let Some(plan) = &c.plan {
+        for item in &plan.items {
+            let key = match item.action {
+                PlanAction::GitWorktreeRemove { .. } => {
+                    format!("worktree:permanent:{}", path_key(&item.path))
+                }
+                PlanAction::RemoveDir => format!("artifact:{mode}:{}", path_key(&item.path)),
+            };
+            keys.push(key);
+        }
+    }
+    for (agent, id) in &c.sessions {
+        keys.push(format!("session:{mode}:{}:{id}", session_agent_id(*agent)));
+    }
+    keys
 }
 
 fn unknown_row(row: &str) -> String {
@@ -858,7 +1066,9 @@ fn unknown_row(row: &str) -> String {
 /// The archived session of a row id `s:<agent>:<id>`.
 fn session_index(archived: &[ArchivedSession], row: &str) -> Option<usize> {
     let (agent, id) = row.strip_prefix("s:")?.split_once(':')?;
-    archived.iter().position(|s| session_agent_id(s.agent) == agent && s.id == id)
+    archived
+        .iter()
+        .position(|s| session_agent_id(s.agent) == agent && s.id == id)
 }
 
 /// The agent as it appears in a row id: `claude` | `codex` | `opencode` | `pi`.
@@ -885,7 +1095,15 @@ pub fn real_scan(settings: Settings, admin: bool, outbox: Outbox<DevMsg>) {
 /// `xiox_app::execute_plan`, poi le sessioni riverificate e cancellate. Un panico non perde gli
 /// esiti già raccolti (`guarded`).
 pub fn real_clean(job: DevCleanJob, outbox: Outbox<DevMsg>) {
-    let DevCleanJob { scan, plan, sessions, mode, plan_labels, session_labels, cancel } = job;
+    let DevCleanJob {
+        scan,
+        plan,
+        sessions,
+        mode,
+        plan_labels,
+        session_labels,
+        cancel,
+    } = job;
     let step = |t: &str, p: f32| outbox.send(DevMsg::Step(t.to_string(), p));
     let tick = |t: Tick| outbox.send(DevMsg::Tick(t));
     let mut out = DevCleaned::new();
@@ -911,15 +1129,31 @@ pub fn real_clean(job: DevCleanJob, outbox: Outbox<DevMsg>) {
             match xiox_app::revalidate_archived(&scan, &sessions, &xiox_app::fresh_archived) {
                 Ok(checked) => {
                     for o in checked.skipped {
-                        add_session_outcome(&mut out.report, &label(o.agent, &o.id), &o.outcome, mode);
+                        add_session_outcome(
+                            &mut out.report,
+                            &label(o.agent, &o.id),
+                            &o.outcome,
+                            mode,
+                        );
                     }
                     if !checked.keep.is_empty() {
                         step("Deleting the archived sessions…", 0.6);
                         let cli = SystemCli::locate();
-                        match xiox_app::delete_archived(&scan, &checked.keep, mode, &cli, &SystemTrash) {
+                        match xiox_app::delete_archived(
+                            &scan,
+                            &checked.keep,
+                            mode,
+                            &cli,
+                            &SystemTrash,
+                        ) {
                             Ok(done) => {
                                 for o in done {
-                                    add_session_outcome(&mut out.report, &label(o.agent, &o.id), &o.outcome, mode);
+                                    add_session_outcome(
+                                        &mut out.report,
+                                        &label(o.agent, &o.id),
+                                        &o.outcome,
+                                        mode,
+                                    );
                                 }
                             }
                             Err(e) => out.errors.push(e),
@@ -928,7 +1162,10 @@ pub fn real_clean(job: DevCleanJob, outbox: Outbox<DevMsg>) {
                 }
                 Err(e) => out.errors.push(e),
             }
-            out.report.elapsed_ms = out.report.elapsed_ms.saturating_add(started.elapsed().as_millis() as u64);
+            out.report.elapsed_ms = out
+                .report
+                .elapsed_ms
+                .saturating_add(started.elapsed().as_millis() as u64);
         }
     });
     drop(scan);
@@ -968,7 +1205,11 @@ pub fn shortfall_text(short: &[(char, u64, u64)]) -> String {
     let mut parts: Vec<String> = short
         .iter()
         .map(|(d, need, room)| {
-            format!("The Recycle Bin of {d}: has {} free, the cleanup moves {}.", sys::fmt_size(*room), sys::fmt_size(*need))
+            format!(
+                "The Recycle Bin of {d}: has {} free, the cleanup moves {}.",
+                sys::fmt_size(*room),
+                sys::fmt_size(*need)
+            )
         })
         .collect();
     parts.push("Delete permanently this time?".into());
@@ -979,7 +1220,8 @@ pub fn shortfall_text(short: &[(char, u64, u64)]) -> String {
 pub const COPIES_CUT_SHORT: &str = "The search stopped before looking everywhere (see Warnings), so copies may be missing: press “Analyze” again.";
 
 /// Why nothing in Copies can be ticked or cleaned yet.
-pub const COPIES_LOOK_ONLY: &str = "Copies can be looked at for now; cleaning them comes in a later version.";
+pub const COPIES_LOOK_ONLY: &str =
+    "Copies can be looked at for now; cleaning them comes in a later version.";
 
 pub fn confirm_title(section: Section) -> &'static str {
     match section {
@@ -1008,22 +1250,27 @@ pub fn confirm_button(c: &Confirm) -> String {
     clean_button(c.section, c.selected)
 }
 
-
 /// Lo stato e i blocchi che `xiox_engine::build_plan` lascia passare: non in uso, non bloccato.
 /// Perché le caselle di un progetto che [`status_allows`] ferma sono spente.
 pub fn locked_why(r: &ProjectReport) -> String {
     match r.status {
         ProjectStatus::InUse => {
-            "The project is in use by an agent: its folders are cleaned when the session is closed.".into()
+            "The project is in use by an agent: its folders are cleaned when the session is closed."
+                .into()
         }
-        ProjectStatus::Unreachable => format!("The project is not reachable and is not cleaned: {}", r.reason),
+        ProjectStatus::Unreachable => format!(
+            "The project is not reachable and is not cleaned: {}",
+            r.reason
+        ),
         _ => format!("The project is locked and is not cleaned: {}", r.reason),
     }
 }
 
 pub fn status_allows(r: &ProjectReport) -> bool {
-    matches!(r.status, ProjectStatus::Inactive | ProjectStatus::Recent | ProjectStatus::NoSessions)
-        && r.blocked_by.is_empty()
+    matches!(
+        r.status,
+        ProjectStatus::Inactive | ProjectStatus::Recent | ProjectStatus::NoSessions
+    ) && r.blocked_by.is_empty()
 }
 
 /// Quello che `xiox_engine::build_plan` accetta E da cui ricava almeno un elemento
@@ -1047,7 +1294,10 @@ pub fn nothing_to_remove(r: &ProjectReport) -> Option<&'static str> {
 }
 
 pub fn preselect_reports(reports: &[ProjectReport]) -> Vec<bool> {
-    reports.iter().map(|r| r.preselected && selectable(r)).collect()
+    reports
+        .iter()
+        .map(|r| r.preselected && selectable(r))
+        .collect()
 }
 
 pub fn select_reports(reports: &[ProjectReport], sel: &mut [bool], all: bool) {
@@ -1062,23 +1312,45 @@ pub fn select_sessions(sessions: &[ArchivedSession], sel: &mut [bool], all: bool
     }
 }
 
-pub fn chosen_reports<'a>(reports: &'a [ProjectReport], sel: &'a [bool]) -> impl Iterator<Item = &'a ProjectReport> {
-    reports.iter().zip(sel).filter(|(r, s)| **s && selectable(r)).map(|(r, _)| r)
+pub fn chosen_reports<'a>(
+    reports: &'a [ProjectReport],
+    sel: &'a [bool],
+) -> impl Iterator<Item = &'a ProjectReport> {
+    reports
+        .iter()
+        .zip(sel)
+        .filter(|(r, s)| **s && selectable(r))
+        .map(|(r, _)| r)
 }
 
-pub fn chosen_sessions<'a>(sessions: &'a [ArchivedSession], sel: &'a [bool]) -> impl Iterator<Item = &'a ArchivedSession> {
-    sessions.iter().zip(sel).filter(|(s, on)| **on && s.blocked.is_none()).map(|(s, _)| s)
+pub fn chosen_sessions<'a>(
+    sessions: &'a [ArchivedSession],
+    sel: &'a [bool],
+) -> impl Iterator<Item = &'a ArchivedSession> {
+    sessions
+        .iter()
+        .zip(sel)
+        .filter(|(s, on)| **on && s.blocked.is_none())
+        .map(|(s, _)| s)
 }
 
 /// (selezionati, totale, byte selezionati) di una tabella di progetti o worktree.
 pub fn report_stats(reports: &[ProjectReport], sel: &[bool]) -> (usize, usize, u64) {
     let chosen: Vec<&ProjectReport> = chosen_reports(reports, sel).collect();
-    (chosen.len(), reports.len(), chosen.iter().map(|r| r.reclaimable_bytes).sum())
+    (
+        chosen.len(),
+        reports.len(),
+        chosen.iter().map(|r| r.reclaimable_bytes).sum(),
+    )
 }
 
 pub fn session_stats(sessions: &[ArchivedSession], sel: &[bool]) -> (usize, usize, u64) {
     let chosen: Vec<&ArchivedSession> = chosen_sessions(sessions, sel).collect();
-    (chosen.len(), sessions.len(), chosen.iter().map(|s| s.bytes).sum())
+    (
+        chosen.len(),
+        sessions.len(),
+        chosen.iter().map(|s| s.bytes).sum(),
+    )
 }
 
 /// Esegue la pulizia; un panico non perde gli esiti già raccolti in `out` e la segna interrotta.
@@ -1089,7 +1361,13 @@ pub fn guarded(out: &mut DevCleaned, work: impl FnOnce(&mut DevCleaned)) {
 }
 
 /// (selezionati, totale, byte selezionati) di una sola sezione; nei progetti si contano le cartelle.
-pub fn section_stats(scan: &DevScan, section: Section, sa: &HashSet<String>, sw: &[bool], ss: &[bool]) -> (usize, usize, u64) {
+pub fn section_stats(
+    scan: &DevScan,
+    section: Section,
+    sa: &HashSet<String>,
+    sw: &[bool],
+    ss: &[bool],
+) -> (usize, usize, u64) {
     match section {
         Section::Projects => artifact_stats(&scan.projects, sa),
         Section::Worktrees => report_stats(&scan.worktrees, sw),
@@ -1123,18 +1401,30 @@ impl Action {
     }
 }
 
-pub fn section_action(scan: &DevScan, section: Section, sa: &HashSet<String>, sw: &[bool], ss: &[bool]) -> Action {
+pub fn section_action(
+    scan: &DevScan,
+    section: Section,
+    sa: &HashSet<String>,
+    sw: &[bool],
+    ss: &[bool],
+) -> Action {
     match section {
         Section::Projects => Action {
-            artifacts: chosen_artifacts(&scan.projects, sa).map(|(_, a)| a.id.clone()).collect(),
+            artifacts: chosen_artifacts(&scan.projects, sa)
+                .map(|(_, a)| a.id.clone())
+                .collect(),
             ..Default::default()
         },
         Section::Worktrees => Action {
-            worktrees: chosen_reports(&scan.worktrees, sw).map(|r| r.id.clone()).collect(),
+            worktrees: chosen_reports(&scan.worktrees, sw)
+                .map(|r| r.id.clone())
+                .collect(),
             ..Default::default()
         },
         Section::Sessions => Action {
-            sessions: chosen_sessions(&scan.archived, ss).map(|s| (s.agent, s.id.clone())).collect(),
+            sessions: chosen_sessions(&scan.archived, ss)
+                .map(|s| (s.agent, s.id.clone()))
+                .collect(),
             ..Default::default()
         },
         Section::Copies => Action::default(),
@@ -1178,7 +1468,13 @@ pub fn clean_button(section: Section, n: usize) -> String {
 }
 
 /// La riga del dialogo che dice cosa resta fuori: le righe scelte nelle altre sezioni.
-pub fn others_note(scan: &DevScan, section: Section, sa: &HashSet<String>, sw: &[bool], ss: &[bool]) -> Option<String> {
+pub fn others_note(
+    scan: &DevScan,
+    section: Section,
+    sa: &HashSet<String>,
+    sw: &[bool],
+    ss: &[bool],
+) -> Option<String> {
     let parts: Vec<String> = [Section::Projects, Section::Worktrees, Section::Sessions]
         .into_iter()
         .filter(|s| *s != section)
@@ -1206,11 +1502,23 @@ pub enum Tri {
 }
 
 pub fn tri_state(r: &ProjectReport, sel: &HashSet<String>) -> Tri {
-    let eligible_total = r.artifacts.iter().filter(|a| a.level != Level::Caution).count();
-    let eligible_on = r.artifacts.iter().filter(|a| a.level != Level::Caution && sel.contains(&a.id)).count();
+    let eligible_total = r
+        .artifacts
+        .iter()
+        .filter(|a| a.level != Level::Caution)
+        .count();
+    let eligible_on = r
+        .artifacts
+        .iter()
+        .filter(|a| a.level != Level::Caution && sel.contains(&a.id))
+        .count();
     let any_on = r.artifacts.iter().any(|a| sel.contains(&a.id));
     if eligible_total == 0 {
-        if any_on { Tri::Some } else { Tri::None }
+        if any_on {
+            Tri::Some
+        } else {
+            Tri::None
+        }
     } else if eligible_on == eligible_total {
         Tri::All
     } else if any_on {
@@ -1255,7 +1563,12 @@ pub fn preselect_artifacts(reports: &[ProjectReport]) -> HashSet<String> {
     reports
         .iter()
         .filter(|r| status_allows(r))
-        .flat_map(|r| r.artifacts.iter().filter(|a| a.preselected).map(|a| a.id.clone()))
+        .flat_map(|r| {
+            r.artifacts
+                .iter()
+                .filter(|a| a.preselected)
+                .map(|a| a.id.clone())
+        })
         .collect()
 }
 
@@ -1264,12 +1577,12 @@ pub fn preselect_artifacts(reports: &[ProjectReport]) -> HashSet<String> {
 pub fn select_all_artifacts(reports: &[ProjectReport], sel: &mut HashSet<String>, all: bool) {
     sel.clear();
     if all {
-        sel.extend(
-            reports
+        sel.extend(reports.iter().filter(|r| status_allows(r)).flat_map(|r| {
+            r.artifacts
                 .iter()
-                .filter(|r| status_allows(r))
-                .flat_map(|r| r.artifacts.iter().filter(|a| a.level != Level::Caution).map(|a| a.id.clone())),
-        );
+                .filter(|a| a.level != Level::Caution)
+                .map(|a| a.id.clone())
+        }));
     }
 }
 
@@ -1281,14 +1594,20 @@ pub fn chosen_artifacts<'a>(
     reports
         .iter()
         .filter(|r| status_allows(r))
-        .flat_map(move |r| r.artifacts.iter().filter(|a| sel.contains(&a.id)).map(move |a| (r, a)))
+        .flat_map(move |r| {
+            r.artifacts
+                .iter()
+                .filter(|a| sel.contains(&a.id))
+                .map(move |a| (r, a))
+        })
 }
 
 /// (cartelle scelte, cartelle in tutto, byte scelti).
 pub fn artifact_stats(reports: &[ProjectReport], sel: &HashSet<String>) -> (usize, usize, u64) {
     let total = reports.iter().map(|r| r.artifacts.len()).sum();
-    let (n, bytes) = chosen_artifacts(reports, sel)
-        .fold((0, 0u64), |(n, b), (_, a)| (n + 1, b.saturating_add(a.size.effective_bytes())));
+    let (n, bytes) = chosen_artifacts(reports, sel).fold((0, 0u64), |(n, b), (_, a)| {
+        (n + 1, b.saturating_add(a.size.effective_bytes()))
+    });
     (n, total, bytes)
 }
 
@@ -1302,15 +1621,24 @@ pub fn level_word(level: Level) -> &'static str {
 
 /// Le cartelle Attenzione di un piano, con il loro avviso: la conferma le elenca.
 pub fn plan_cautions(scan: &DevScan, plan: &CleanPlan) -> Vec<(String, String)> {
-    let artifacts: HashMap<String, &Artifact> =
-        scan.projects.iter().chain(&scan.worktrees).flat_map(|r| &r.artifacts).map(|a| (path_key(&a.path), a)).collect();
+    let artifacts: HashMap<String, &Artifact> = scan
+        .projects
+        .iter()
+        .chain(&scan.worktrees)
+        .flat_map(|r| &r.artifacts)
+        .map(|a| (path_key(&a.path), a))
+        .collect();
     plan.items
         .iter()
         .filter(|i| matches!(i.action, PlanAction::RemoveDir))
         .filter_map(|i| {
             let a = artifacts.get(&path_key(&i.path))?;
             (a.level == Level::Caution).then(|| {
-                let note = if a.note.is_empty() { "Check what it contains before deleting it." } else { a.note.as_str() };
+                let note = if a.note.is_empty() {
+                    "Check what it contains before deleting it."
+                } else {
+                    a.note.as_str()
+                };
                 (plan_label(scan, i), note.to_string())
             })
         })
@@ -1339,23 +1667,37 @@ pub const SESSIONS_CATEGORY: &str = "Archived sessions";
 
 /// L'esito di una sessione nel resoconto: il file conta tra i file eliminati, i byte tra
 /// liberati o nel Cestino secondo il modo.
-pub fn add_session_outcome(into: &mut CleanReport, label: &str, outcome: &ItemOutcome, mode: RemoveMode) {
+pub fn add_session_outcome(
+    into: &mut CleanReport,
+    label: &str,
+    outcome: &ItemOutcome,
+    mode: RemoveMode,
+) {
     match outcome {
         ItemOutcome::Removed { bytes_freed } => {
             if *bytes_freed > 0 {
                 into.files = into.files.saturating_add(1);
             }
             match mode {
-                RemoveMode::Recycle => into.recycled_bytes = into.recycled_bytes.saturating_add(*bytes_freed),
-                RemoveMode::Permanent => into.freed_bytes = into.freed_bytes.saturating_add(*bytes_freed),
+                RemoveMode::Recycle => {
+                    into.recycled_bytes = into.recycled_bytes.saturating_add(*bytes_freed)
+                }
+                RemoveMode::Permanent => {
+                    into.freed_bytes = into.freed_bytes.saturating_add(*bytes_freed)
+                }
             }
             add_category(into, SESSIONS_CATEGORY, *bytes_freed);
         }
-        ItemOutcome::Skipped { reason } => into.skipped.push((PathBuf::from(label), reason.clone())),
-        ItemOutcome::Failed { error, locked_by } if locked_by.is_empty() => into.failed.push((PathBuf::from(label), error.clone())),
-        ItemOutcome::Failed { error, locked_by } => {
-            into.failed.push((PathBuf::from(label), format!("{error} (in use by: {})", locked_by.join(", "))))
+        ItemOutcome::Skipped { reason } => {
+            into.skipped.push((PathBuf::from(label), reason.clone()))
         }
+        ItemOutcome::Failed { error, locked_by } if locked_by.is_empty() => {
+            into.failed.push((PathBuf::from(label), error.clone()))
+        }
+        ItemOutcome::Failed { error, locked_by } => into.failed.push((
+            PathBuf::from(label),
+            format!("{error} (in use by: {})", locked_by.join(", ")),
+        )),
     }
 }
 
@@ -1365,7 +1707,8 @@ pub fn add_category(into: &mut CleanReport, label: &str, bytes: u64) {
         Some((_, b)) => *b = b.saturating_add(bytes),
         None => into.by_category.push((label.to_string(), bytes)),
     }
-    into.by_category.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    into.by_category
+        .sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
 }
 
 pub fn cleaned_title(c: Option<&DevCleaned>, busy: bool) -> &'static str {
@@ -1417,7 +1760,8 @@ pub fn only_root_settings(mut s: Settings, dir: PathBuf) -> Settings {
 /// (`albero-x` non sta sotto `albero`) e con la chiave di percorso del progetto.
 pub fn keep_only_under(scan: &mut DevScan, root: &Path) {
     let root = PathBuf::from(xiox_model::path_key(root));
-    let inside = |r: &ProjectReport| PathBuf::from(xiox_model::path_key(&r.root)).starts_with(&root);
+    let inside =
+        |r: &ProjectReport| PathBuf::from(xiox_model::path_key(&r.root)).starts_with(&root);
     scan.archived.clear();
     scan.projects.retain(inside);
     scan.worktrees.retain(inside);
@@ -1431,7 +1775,9 @@ pub fn analysis_failed(scan: &DevScan) -> bool {
 /// Cosa dire in una sezione vuota: dopo un'analisi fallita le liste vuote non significano «niente».
 pub fn empty_text(section: Section, failed: bool) -> &'static str {
     match section {
-        Section::Projects | Section::Worktrees if failed => "Analysis of the projects failed: press “Analyze” to try again.",
+        Section::Projects | Section::Worktrees if failed => {
+            "Analysis of the projects failed: press “Analyze” to try again."
+        }
         Section::Projects => "No project found.",
         Section::Worktrees => "No worktree created by an agent.",
         Section::Sessions => "No archived session.",
@@ -1451,7 +1797,13 @@ pub fn agent_label(a: Agent) -> &'static str {
 }
 
 pub fn session_title(s: &ArchivedSession) -> String {
-    let t = s.title.as_deref().unwrap_or("").split_whitespace().collect::<Vec<_>>().join(" ");
+    let t = s
+        .title
+        .as_deref()
+        .unwrap_or("")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
     if t.is_empty() {
         "(untitled)".into()
     } else {
@@ -1473,7 +1825,11 @@ pub fn session_size(s: &ArchivedSession) -> String {
 
 /// «progetto · Build Rust (target)» per una cartella, «progetto · worktree intero» per un worktree.
 pub fn plan_label(scan: &DevScan, item: &PlanItem) -> String {
-    let report = scan.projects.iter().chain(&scan.worktrees).find(|r| r.id == item.project_id);
+    let report = scan
+        .projects
+        .iter()
+        .chain(&scan.worktrees)
+        .find(|r| r.id == item.project_id);
     let name = report.map_or_else(|| folder_name(&item.path), |r| r.name.clone());
     match item.action {
         PlanAction::GitWorktreeRemove { .. } => format!("{name} · whole worktree"),
@@ -1488,13 +1844,20 @@ pub fn plan_label(scan: &DevScan, item: &PlanItem) -> String {
 }
 
 pub fn folder_name(p: &Path) -> String {
-    p.file_name().map_or_else(|| p.display().to_string(), |n| n.to_string_lossy().into_owned())
+    p.file_name().map_or_else(
+        || p.display().to_string(),
+        |n| n.to_string_lossy().into_owned(),
+    )
 }
 
 /// Data locale `gg/mm/aaaa` da millisecondi epoch.
 pub fn fmt_date(ms: i64) -> String {
     chrono::DateTime::from_timestamp_millis(ms)
-        .map(|d| d.with_timezone(&chrono::Local).format("%Y-%m-%d").to_string())
+        .map(|d| {
+            d.with_timezone(&chrono::Local)
+                .format("%Y-%m-%d")
+                .to_string()
+        })
         .unwrap_or_else(|| "—".into())
 }
 

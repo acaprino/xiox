@@ -98,6 +98,13 @@ pub struct AboutView {
     pub attribution: String,
 }
 
+/// How many items currently skip the confirmation dialog, as Settings shows it.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ConfirmationsView {
+    pub remembered: usize,
+}
+
 /// The tray program's switches and its last notices, as Settings shows them.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -148,23 +155,60 @@ pub struct ChoiceItem {
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase", deny_unknown_fields)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
 pub enum OptionView {
-    Toggle { id: String, label: String, on: bool, enabled: bool, #[serde(deserialize_with = "required")] hint: Option<String> },
-    Number { id: String, label: String, value: u32, min: u32, max: u32, enabled: bool },
-    Choice { id: String, label: String, value: String, choices: Vec<ChoiceItem>, enabled: bool },
+    Toggle {
+        id: String,
+        label: String,
+        on: bool,
+        enabled: bool,
+        #[serde(deserialize_with = "required")]
+        hint: Option<String>,
+    },
+    Number {
+        id: String,
+        label: String,
+        value: u32,
+        min: u32,
+        max: u32,
+        enabled: bool,
+    },
+    Choice {
+        id: String,
+        label: String,
+        value: String,
+        choices: Vec<ChoiceItem>,
+        enabled: bool,
+    },
     List {
         id: String,
         label: String,
         items: Vec<String>,
-        #[serde(deserialize_with = "required")] selected: Option<usize>,
+        #[serde(deserialize_with = "required")]
+        selected: Option<usize>,
         enabled: bool,
         add_label: String,
         remove_label: String,
         empty: String,
     },
-    Button { id: String, label: String, enabled: bool, #[serde(deserialize_with = "required")] hint: Option<String> },
-    Text { text: String, tone: Tone, #[serde(deserialize_with = "required")] hint: Option<String> },
+    Button {
+        id: String,
+        label: String,
+        enabled: bool,
+        #[serde(deserialize_with = "required")]
+        hint: Option<String>,
+    },
+    Text {
+        text: String,
+        tone: Tone,
+        #[serde(deserialize_with = "required")]
+        hint: Option<String>,
+    },
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -246,6 +290,8 @@ pub struct DialogView {
     pub cautions: Vec<(String, String)>,
     #[serde(deserialize_with = "required")]
     pub ack: Option<bool>,
+    #[serde(deserialize_with = "required")]
+    pub remember: Option<bool>,
     #[serde(deserialize_with = "required")]
     pub error: Option<String>,
     pub buttons: Vec<ButtonView>,
@@ -346,7 +392,12 @@ pub struct SectionView {
 // ---------- intents (page -> Rust) ----------
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase", deny_unknown_fields)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
 pub enum CleanupIntent {
     Toggle { row: String },
     SelectAll { on: bool },
@@ -356,6 +407,7 @@ pub enum CleanupIntent {
     Analyze,
     OpenConfirm,
     SetAck { on: bool },
+    SetRemember { on: bool },
     Confirm,
     CloseDialog,
     Cancel,
@@ -364,7 +416,12 @@ pub enum CleanupIntent {
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase", deny_unknown_fields)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
 pub enum StorageIntent {
     Select { target: String },
     Analyze,
@@ -374,7 +431,12 @@ pub enum StorageIntent {
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase", deny_unknown_fields)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
 pub enum RegistryIntent {
     ToggleCategory { index: usize },
     Toggle { row: String },
@@ -422,7 +484,12 @@ impl From<xiox_model::RemoveMode> for RemoveModeView {
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase", deny_unknown_fields)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
 pub enum DevIntent {
     Select { category: DevCategory },
     Toggle { row: String },
@@ -437,6 +504,7 @@ pub enum DevIntent {
     Analyze,
     OpenConfirm,
     SetAck { on: bool },
+    SetRemember { on: bool },
     Confirm,
     Permanent,
     CloseDialog,
@@ -467,7 +535,10 @@ pub(crate) fn blank_row(id: String, kind: RowKind) -> RowView {
 /// A row that the box of its category or sub-heading, and «select all», may tick: an item that can be chosen, with a
 /// box, and not at the Caution level (a free-space wipe is never one click away).
 pub(crate) fn eligible(r: &RowView) -> bool {
-    r.kind == RowKind::Item && r.enabled && r.check != Check::None && !matches!(r.level, Some(LevelView::Caution | LevelView::Danger))
+    r.kind == RowKind::Item
+        && r.enabled
+        && r.check != Check::None
+        && !matches!(r.level, Some(LevelView::Caution | LevelView::Danger))
 }
 
 /// The box of a set of rows: on when every row it may tick is ticked, off when none is, mixed in between, none when
@@ -522,7 +593,9 @@ pub(crate) fn box_headers(rows: &mut [RowView], busy: bool) {
 /// A click on a sub-heading's box: the ids of its rows that it may tick, and whether they go on (some or none is
 /// ticked) or off (all are). `None` when `id` is not a sub-heading of `rows`; an empty list is the caller's to refuse.
 pub(crate) fn header_toggle(rows: &[RowView], id: &str) -> Option<(Vec<String>, bool)> {
-    let at = rows.iter().position(|r| r.kind == RowKind::Header && r.id == id)?;
+    let at = rows
+        .iter()
+        .position(|r| r.kind == RowKind::Header && r.id == id)?;
     let ticks: Vec<&RowView> = under(rows, at).iter().filter(|r| eligible(r)).collect();
     let on = !ticks.iter().all(|r| r.check == Check::On);
     Some((ticks.into_iter().map(|r| r.id.clone()).collect(), on))
@@ -559,15 +632,24 @@ pub(crate) mod testing {
     }
 
     pub fn action<'a>(v: &'a SectionView, id: &str) -> &'a ActionView {
-        v.actions.iter().find(|a| a.id == id).unwrap_or_else(|| panic!("no action {id}"))
+        v.actions
+            .iter()
+            .find(|a| a.id == id)
+            .unwrap_or_else(|| panic!("no action {id}"))
     }
 
     pub fn button<'a>(d: &'a DialogView, id: &str) -> &'a ButtonView {
-        d.buttons.iter().find(|b| b.id == id).unwrap_or_else(|| panic!("no button {id}"))
+        d.buttons
+            .iter()
+            .find(|b| b.id == id)
+            .unwrap_or_else(|| panic!("no button {id}"))
     }
 
     pub fn row<'a>(v: &'a SectionView, id: &str) -> &'a RowView {
-        v.rows.iter().find(|r| r.id == id).unwrap_or_else(|| panic!("no row {id}"))
+        v.rows
+            .iter()
+            .find(|r| r.id == id)
+            .unwrap_or_else(|| panic!("no row {id}"))
     }
 }
 
@@ -601,17 +683,46 @@ mod tests {
         SectionView {
             section: SectionId::Developers,
             rev: 7,
-            job: Some(JobView { label: "Cleaning…".into(), fraction: 0.5, detail: None }),
-            status: StatusView { badge: "Analysis done".into(), text: "1 to free".into() },
-            nav: vec![NavItem { id: "projects".into(), name: "Projects".into(), note: None, bytes: Some(10), active: true }],
+            job: Some(JobView {
+                label: "Cleaning…".into(),
+                fraction: 0.5,
+                detail: None,
+            }),
+            status: StatusView {
+                badge: "Analysis done".into(),
+                text: "1 to free".into(),
+            },
+            nav: vec![NavItem {
+                id: "projects".into(),
+                name: "Projects".into(),
+                note: None,
+                bytes: Some(10),
+                active: true,
+            }],
             options: vec![
-                OptionView::Toggle { id: "t".into(), label: "T".into(), on: true, enabled: true, hint: None },
-                OptionView::Number { id: "n".into(), label: "N".into(), value: 30, min: 1, max: 365, enabled: true },
+                OptionView::Toggle {
+                    id: "t".into(),
+                    label: "T".into(),
+                    on: true,
+                    enabled: true,
+                    hint: None,
+                },
+                OptionView::Number {
+                    id: "n".into(),
+                    label: "N".into(),
+                    value: 30,
+                    min: 1,
+                    max: 365,
+                    enabled: true,
+                },
                 OptionView::Choice {
                     id: "c".into(),
                     label: "C".into(),
                     value: "recycle".into(),
-                    choices: vec![ChoiceItem { id: "recycle".into(), label: "Recycle".into() }],
+                    choices: vec![ChoiceItem {
+                        id: "recycle".into(),
+                        label: "Recycle".into(),
+                    }],
                     enabled: false,
                 },
                 OptionView::List {
@@ -624,19 +735,53 @@ mod tests {
                     remove_label: "Remove".into(),
                     empty: "None".into(),
                 },
-                OptionView::Button { id: "b".into(), label: "B".into(), enabled: true, hint: Some("h".into()) },
-                OptionView::Text { text: "t".into(), tone: Tone::Error, hint: None },
+                OptionView::Button {
+                    id: "b".into(),
+                    label: "B".into(),
+                    enabled: true,
+                    hint: Some("h".into()),
+                },
+                OptionView::Text {
+                    text: "t".into(),
+                    tone: Tone::Error,
+                    hint: None,
+                },
             ],
             title: "Projects".into(),
             subtitle: "sub".into(),
-            columns: vec![ColumnView { title: "Size".into(), kind: ColumnKind::Size }],
-            rows: vec![RowView { kind: RowKind::Group, ..row("g:a") }, row("p:a")],
+            columns: vec![ColumnView {
+                title: "Size".into(),
+                kind: ColumnKind::Size,
+            }],
+            rows: vec![
+                RowView {
+                    kind: RowKind::Group,
+                    ..row("g:a")
+                },
+                row("p:a"),
+            ],
             bulk: true,
-            empty: Some(EmptyView { title: "t".into(), text: "x".into() }),
-            notices: vec![NoticeView { tone: Tone::Info, text: "n".into(), more: vec!["m".into()] }],
+            empty: Some(EmptyView {
+                title: "t".into(),
+                text: "x".into(),
+            }),
+            notices: vec![NoticeView {
+                tone: Tone::Info,
+                text: "n".into(),
+                more: vec!["m".into()],
+            }],
             warnings: vec!["w".into()],
-            actions: vec![ActionView { id: "analyze".into(), label: "Analyze".into(), key: Some("a".into()), enabled: true, primary: false }],
-            search: Some(SearchView { placeholder: "Search".into(), value: String::new() }),
+            actions: vec![ActionView {
+                id: "analyze".into(),
+                label: "Analyze".into(),
+                key: Some("a".into()),
+                enabled: true,
+                primary: false,
+            }],
+            search: Some(SearchView {
+                placeholder: "Search".into(),
+                value: String::new(),
+            }),
             dialog: Some(DialogView {
                 id: "confirm".into(),
                 title: "Clean?".into(),
@@ -649,8 +794,14 @@ mod tests {
                 caution_title: Some("1 folder at the Caution level:".into()),
                 cautions: vec![("a".into(), "careful".into())],
                 ack: Some(false),
+                remember: Some(false),
                 error: None,
-                buttons: vec![ButtonView { id: "clean".into(), label: "Clean".into(), enabled: false, primary: true }],
+                buttons: vec![ButtonView {
+                    id: "clean".into(),
+                    label: "Clean".into(),
+                    enabled: false,
+                    primary: true,
+                }],
             }),
             report: Some(ReportView {
                 title: "Cleanup finished".into(),
@@ -662,11 +813,25 @@ mod tests {
                 cancelled: false,
                 notes: vec![],
                 by_category: vec![("Projects".into(), 10)],
-                skipped: vec![ReportLine { item: "i".into(), why: "w".into(), path: "p".into() }],
+                skipped: vec![ReportLine {
+                    item: "i".into(),
+                    why: "w".into(),
+                    path: "p".into(),
+                }],
                 failed: vec![],
-                items: vec![ReportItem { name: "n".into(), freed_bytes: 1, removed: 2, left: 3, note: None, lines: vec![] }],
+                items: vec![ReportItem {
+                    name: "n".into(),
+                    freed_bytes: 1,
+                    removed: 2,
+                    left: 3,
+                    note: None,
+                    lines: vec![],
+                }],
                 can_save: true,
-                saved: Some(SavedView { text: "saved".into(), ok: true }),
+                saved: Some(SavedView {
+                    text: "saved".into(),
+                    ok: true,
+                }),
             }),
             footer: Some("f".into()),
         }
@@ -674,12 +839,20 @@ mod tests {
 
     #[test]
     fn eligible_never_takes_a_danger_row() {
-        let item = |level| RowView { check: Check::Off, enabled: true, level, ..blank_row("x".into(), RowKind::Item) };
+        let item = |level| RowView {
+            check: Check::Off,
+            enabled: true,
+            level,
+            ..blank_row("x".into(), RowKind::Item)
+        };
         assert!(eligible(&item(Some(LevelView::Recommended))));
         assert!(eligible(&item(None)));
         assert!(!eligible(&item(Some(LevelView::Caution))));
         assert!(!eligible(&item(Some(LevelView::Danger))));
-        assert_eq!(serde_json::to_value(LevelView::Danger).unwrap(), json!("danger"));
+        assert_eq!(
+            serde_json::to_value(LevelView::Danger).unwrap(),
+            json!("danger")
+        );
     }
 
     #[test]
@@ -715,15 +888,19 @@ mod tests {
     /// through the Rust mirror of it, field for field (no missing key, no unknown one).
     #[test]
     fn the_shared_fixture_reads_through_the_contract() {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/desktop/fixtures/views.json");
-        let doc: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../apps/desktop/fixtures/views.json");
+        let doc: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
         let _: AppInfo = serde_json::from_value(doc["app"].clone()).unwrap();
         let _: AboutView = serde_json::from_value(doc["about"].clone()).unwrap();
         let mut n = 0;
         for (section, states) in doc["views"].as_object().unwrap() {
             for (state, view) in states.as_object().unwrap() {
-                let v: SectionView = serde_json::from_value(view.clone()).unwrap_or_else(|e| panic!("{section}:{state}: {e}"));
-                let again: SectionView = serde_json::from_value(serde_json::to_value(&v).unwrap()).unwrap();
+                let v: SectionView = serde_json::from_value(view.clone())
+                    .unwrap_or_else(|e| panic!("{section}:{state}: {e}"));
+                let again: SectionView =
+                    serde_json::from_value(serde_json::to_value(&v).unwrap()).unwrap();
                 assert_eq!(again, v, "{section}:{state} does not round-trip");
                 n += 1;
             }
@@ -732,7 +909,11 @@ mod tests {
     }
 
     fn item(id: &str, check: Check) -> RowView {
-        RowView { check, level: None, ..row(id) }
+        RowView {
+            check,
+            level: None,
+            ..row(id)
+        }
     }
 
     fn sub(id: &str) -> RowView {
@@ -741,74 +922,235 @@ mod tests {
 
     #[test]
     fn a_sub_heading_boxes_its_own_rows_up_to_the_next_heading() {
-        let caution = RowView { level: Some(LevelView::Caution), ..item("c", Check::Off) };
-        let blocked = RowView { enabled: false, ..item("b", Check::Off) };
+        let caution = RowView {
+            level: Some(LevelView::Caution),
+            ..item("c", Check::Off)
+        };
+        let blocked = RowView {
+            enabled: false,
+            ..item("b", Check::Off)
+        };
         let mut rows = vec![
-            sub("h:all"), item("a1", Check::On), item("a2", Check::On), caution,
-            sub("h:some"), item("s1", Check::On), item("s2", Check::Off),
-            sub("h:none"), item("n1", Check::Off), blocked,
-            sub("h:nothing"), RowView { check: Check::None, ..item("o1", Check::None) },
-            RowView { kind: RowKind::Group, ..item("g", Check::Off) }, item("after", Check::Off),
+            sub("h:all"),
+            item("a1", Check::On),
+            item("a2", Check::On),
+            caution,
+            sub("h:some"),
+            item("s1", Check::On),
+            item("s2", Check::Off),
+            sub("h:none"),
+            item("n1", Check::Off),
+            blocked,
+            sub("h:nothing"),
+            RowView {
+                check: Check::None,
+                ..item("o1", Check::None)
+            },
+            RowView {
+                kind: RowKind::Group,
+                ..item("g", Check::Off)
+            },
+            item("after", Check::Off),
         ];
         box_headers(&mut rows, false);
-        let boxes: Vec<(&str, Check, bool)> = rows.iter().filter(|r| r.kind == RowKind::Header).map(|r| (r.id.as_str(), r.check, r.enabled)).collect();
-        assert_eq!(boxes, [("h:all", Check::On, true), ("h:some", Check::Mixed, true), ("h:none", Check::Off, true), ("h:nothing", Check::None, false)]);
+        let boxes: Vec<(&str, Check, bool)> = rows
+            .iter()
+            .filter(|r| r.kind == RowKind::Header)
+            .map(|r| (r.id.as_str(), r.check, r.enabled))
+            .collect();
+        assert_eq!(
+            boxes,
+            [
+                ("h:all", Check::On, true),
+                ("h:some", Check::Mixed, true),
+                ("h:none", Check::Off, true),
+                ("h:nothing", Check::None, false)
+            ]
+        );
         box_headers(&mut rows, true);
-        assert!(rows.iter().filter(|r| r.kind == RowKind::Header).all(|r| !r.enabled), "no box while a job runs");
+        assert!(
+            rows.iter()
+                .filter(|r| r.kind == RowKind::Header)
+                .all(|r| !r.enabled),
+            "no box while a job runs"
+        );
     }
 
     #[test]
     fn a_sub_heading_box_ticks_what_it_may_and_clears_when_all_is_ticked() {
-        let caution = RowView { level: Some(LevelView::Caution), ..item("c", Check::Off) };
-        let rows = vec![sub("h:a"), item("a1", Check::On), item("a2", Check::Off), caution, sub("h:b"), item("b1", Check::On)];
-        assert_eq!(header_toggle(&rows, "h:a"), Some((vec!["a1".to_string(), "a2".to_string()], true)), "some ticked: all go on, the caution row stays");
-        assert_eq!(header_toggle(&rows, "h:b"), Some((vec!["b1".to_string()], false)), "all ticked: they go off");
-        assert_eq!(header_toggle(&rows, "a1"), None, "an item is not a sub-heading");
+        let caution = RowView {
+            level: Some(LevelView::Caution),
+            ..item("c", Check::Off)
+        };
+        let rows = vec![
+            sub("h:a"),
+            item("a1", Check::On),
+            item("a2", Check::Off),
+            caution,
+            sub("h:b"),
+            item("b1", Check::On),
+        ];
+        assert_eq!(
+            header_toggle(&rows, "h:a"),
+            Some((vec!["a1".to_string(), "a2".to_string()], true)),
+            "some ticked: all go on, the caution row stays"
+        );
+        assert_eq!(
+            header_toggle(&rows, "h:b"),
+            Some((vec!["b1".to_string()], false)),
+            "all ticked: they go off"
+        );
+        assert_eq!(
+            header_toggle(&rows, "a1"),
+            None,
+            "an item is not a sub-heading"
+        );
         assert_eq!(header_toggle(&rows, "h:gone"), None);
     }
 
     #[test]
     fn a_folder_boxes_the_folders_inside_it_and_stops_at_its_sibling() {
-        let inner = |id: &str, parent: &str| RowView { parent: Some(parent.into()), ..sub(id) };
-        let under = |id: &str, parent: &str, check| RowView { parent: Some(parent.into()), ..item(id, check) };
+        let inner = |id: &str, parent: &str| RowView {
+            parent: Some(parent.into()),
+            ..sub(id)
+        };
+        let under = |id: &str, parent: &str, check| RowView {
+            parent: Some(parent.into()),
+            ..item(id, check)
+        };
         let mut rows = vec![
-            sub("h:d"), inner("h:d/a", "h:d"), under("a1", "h:d/a", Check::On), inner("h:d/b", "h:d"), under("b1", "h:d/b", Check::Off),
-            under("d1", "h:d", Check::On), sub("h:e"), under("e1", "h:e", Check::On),
+            sub("h:d"),
+            inner("h:d/a", "h:d"),
+            under("a1", "h:d/a", Check::On),
+            inner("h:d/b", "h:d"),
+            under("b1", "h:d/b", Check::Off),
+            under("d1", "h:d", Check::On),
+            sub("h:e"),
+            under("e1", "h:e", Check::On),
         ];
         box_headers(&mut rows, false);
-        let boxes: Vec<(&str, Check)> = rows.iter().filter(|r| r.kind == RowKind::Header).map(|r| (r.id.as_str(), r.check)).collect();
-        assert_eq!(boxes, [("h:d", Check::Mixed), ("h:d/a", Check::On), ("h:d/b", Check::Off), ("h:e", Check::On)]);
-        assert_eq!(header_toggle(&rows, "h:d"), Some((vec!["a1".to_string(), "b1".to_string(), "d1".to_string()], true)), "every folder inside it, not its sibling");
+        let boxes: Vec<(&str, Check)> = rows
+            .iter()
+            .filter(|r| r.kind == RowKind::Header)
+            .map(|r| (r.id.as_str(), r.check))
+            .collect();
+        assert_eq!(
+            boxes,
+            [
+                ("h:d", Check::Mixed),
+                ("h:d/a", Check::On),
+                ("h:d/b", Check::Off),
+                ("h:e", Check::On)
+            ]
+        );
+        assert_eq!(
+            header_toggle(&rows, "h:d"),
+            Some((
+                vec!["a1".to_string(), "b1".to_string(), "d1".to_string()],
+                true
+            )),
+            "every folder inside it, not its sibling"
+        );
     }
 
     #[test]
     fn intents_use_the_page_spelling() {
-        let intent: DevIntent = serde_json::from_value(json!({ "kind": "setRemoveMode", "mode": "permanent" })).unwrap();
-        assert_eq!(intent, DevIntent::SetRemoveMode { mode: RemoveModeView::Permanent });
-        let intent: DevIntent = serde_json::from_value(json!({ "kind": "select", "category": "worktrees" })).unwrap();
-        assert_eq!(intent, DevIntent::Select { category: DevCategory::Worktrees });
-        let intent: DevIntent = serde_json::from_value(json!({ "kind": "selectRoot", "index": null })).unwrap();
+        let intent: DevIntent =
+            serde_json::from_value(json!({ "kind": "setRemoveMode", "mode": "permanent" }))
+                .unwrap();
+        assert_eq!(
+            intent,
+            DevIntent::SetRemoveMode {
+                mode: RemoveModeView::Permanent
+            }
+        );
+        let intent: DevIntent =
+            serde_json::from_value(json!({ "kind": "select", "category": "worktrees" })).unwrap();
+        assert_eq!(
+            intent,
+            DevIntent::Select {
+                category: DevCategory::Worktrees
+            }
+        );
+        let intent: DevIntent =
+            serde_json::from_value(json!({ "kind": "selectRoot", "index": null })).unwrap();
         assert_eq!(intent, DevIntent::SelectRoot { index: None });
-        let intent: DevIntent = serde_json::from_value(json!({ "kind": "setInactiveDays", "days": 90 })).unwrap();
+        let intent: DevIntent =
+            serde_json::from_value(json!({ "kind": "setInactiveDays", "days": 90 })).unwrap();
         assert_eq!(intent, DevIntent::SetInactiveDays { days: 90 });
-        let intent: DevIntent = serde_json::from_value(json!({ "kind": "setCopyShare", "percent": 60 })).unwrap();
+        let intent: DevIntent =
+            serde_json::from_value(json!({ "kind": "setCopyShare", "percent": 60 })).unwrap();
         assert_eq!(intent, DevIntent::SetCopyShare { percent: 60 });
-        assert_eq!(serde_json::to_value(DevIntent::OpenConfirm).unwrap(), json!({ "kind": "openConfirm" }));
-        assert_eq!(serde_json::to_value(RegistryIntent::Fix { backup: true }).unwrap(), json!({ "kind": "fix", "backup": true }));
-        assert_eq!(serde_json::to_value(CleanupIntent::SetOnlyOld { on: true }).unwrap(), json!({ "kind": "setOnlyOld", "on": true }));
-        assert_eq!(serde_json::to_value(CleanupIntent::SetHideEmpty { on: false }).unwrap(), json!({ "kind": "setHideEmpty", "on": false }));
-        assert_eq!(serde_json::to_value(CleanupIntent::SetAck { on: true }).unwrap(), json!({ "kind": "setAck", "on": true }));
-        assert_eq!(serde_json::to_value(CleanupIntent::RefreshProcesses).unwrap(), json!({ "kind": "refreshProcesses" }));
-        assert_eq!(serde_json::to_value(StorageIntent::Select { target: "drive:C".into() }).unwrap(), json!({ "kind": "select", "target": "drive:C" }));
-        assert_eq!(serde_json::to_value(StorageIntent::OpenFolder { row: "hl:downloads".into() }).unwrap(), json!({ "kind": "openFolder", "row": "hl:downloads" }));
-        assert_eq!(serde_json::to_value(StorageIntent::AddToDevelopers { row: "dir:C:0".into() }).unwrap(), json!({ "kind": "addToDevelopers", "row": "dir:C:0" }));
-        assert_eq!(serde_json::to_value(ColumnKind::Count).unwrap(), json!("count"));
+        assert_eq!(
+            serde_json::to_value(DevIntent::OpenConfirm).unwrap(),
+            json!({ "kind": "openConfirm" })
+        );
+        assert_eq!(
+            serde_json::to_value(RegistryIntent::Fix { backup: true }).unwrap(),
+            json!({ "kind": "fix", "backup": true })
+        );
+        assert_eq!(
+            serde_json::to_value(CleanupIntent::SetOnlyOld { on: true }).unwrap(),
+            json!({ "kind": "setOnlyOld", "on": true })
+        );
+        assert_eq!(
+            serde_json::to_value(CleanupIntent::SetHideEmpty { on: false }).unwrap(),
+            json!({ "kind": "setHideEmpty", "on": false })
+        );
+        assert_eq!(
+            serde_json::to_value(CleanupIntent::SetAck { on: true }).unwrap(),
+            json!({ "kind": "setAck", "on": true })
+        );
+        assert_eq!(
+            serde_json::to_value(CleanupIntent::RefreshProcesses).unwrap(),
+            json!({ "kind": "refreshProcesses" })
+        );
+        assert_eq!(
+            serde_json::to_value(StorageIntent::Select {
+                target: "drive:C".into()
+            })
+            .unwrap(),
+            json!({ "kind": "select", "target": "drive:C" })
+        );
+        assert_eq!(
+            serde_json::to_value(StorageIntent::OpenFolder {
+                row: "hl:downloads".into()
+            })
+            .unwrap(),
+            json!({ "kind": "openFolder", "row": "hl:downloads" })
+        );
+        assert_eq!(
+            serde_json::to_value(StorageIntent::AddToDevelopers {
+                row: "dir:C:0".into()
+            })
+            .unwrap(),
+            json!({ "kind": "addToDevelopers", "row": "dir:C:0" })
+        );
+        assert_eq!(
+            serde_json::to_value(ColumnKind::Count).unwrap(),
+            json!("count")
+        );
         // Cleanup selects all the way Registry and Developers do; it has no `select` any more.
-        assert_eq!(serde_json::to_value(CleanupIntent::SelectAll { on: true }).unwrap(), json!({ "kind": "selectAll", "on": true }));
-        assert!(serde_json::from_value::<CleanupIntent>(json!({ "kind": "select", "category": "builtin:System" })).is_err());
+        assert_eq!(
+            serde_json::to_value(CleanupIntent::SelectAll { on: true }).unwrap(),
+            json!({ "kind": "selectAll", "on": true })
+        );
+        assert!(serde_json::from_value::<CleanupIntent>(
+            json!({ "kind": "select", "category": "builtin:System" })
+        )
+        .is_err());
         assert!(serde_json::from_value::<DevIntent>(json!({ "kind": "format-c" })).is_err());
-        let intent: DevIntent = serde_json::from_value(json!({ "kind": "setLayout", "layout": "flat" })).unwrap();
-        assert_eq!(intent, DevIntent::SetLayout { layout: xiox_model::ProjectLayout::Flat });
-        assert!(serde_json::from_value::<DevIntent>(json!({ "kind": "setLayout", "layout": "grid" })).is_err());
+        let intent: DevIntent =
+            serde_json::from_value(json!({ "kind": "setLayout", "layout": "flat" })).unwrap();
+        assert_eq!(
+            intent,
+            DevIntent::SetLayout {
+                layout: xiox_model::ProjectLayout::Flat
+            }
+        );
+        assert!(serde_json::from_value::<DevIntent>(
+            json!({ "kind": "setLayout", "layout": "grid" })
+        )
+        .is_err());
     }
 }

@@ -31,7 +31,7 @@ test('the window is the shell\'s: built by imago-shell from the window main, wit
   assert.match(rust, /\.plugin\(plugin\(\)\)/, 'the plugin of imago-shell');
   assert.match(rust, /open_main\(app\.handle\(\), options\)\?/, 'the window is opened with its options');
   assert.match(rust, /material: MATERIAL/, 'its ground');
-  assert.match(rust, /const MATERIAL: Material = Material::Opaque \{ dark: DARK_GROUND, light: LIGHT_GROUND \}/, 'is the look\'s, opaque until the person chooses glass');
+  assert.match(rust, /const MATERIAL: Material = Material::Opaque \{\s*dark: DARK_GROUND,\s*light: LIGHT_GROUND,?\s*\}/, 'is the look\'s, opaque until the person chooses glass');
   assert.doesNotMatch(rust, /glass: true/, 'glass is off until the person chooses it');
   assert.match(rust, /\.run\(on_run_event\)/, 'without the crate\'s run handler a window built again ends the app');
   assert.match(rust, /launch\(&instance_dir\(fake\), false\)/, 'one running copy, the crate\'s');

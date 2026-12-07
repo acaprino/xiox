@@ -21,9 +21,21 @@ fn script_job(job: CleanJob, out: Outbox<CleanMsg>) {
         std::thread::sleep(Duration::from_millis(10));
     }
     for &i in &job.cats {
-        let found = cleaner::Found { count: 3, bytes: 300, ..Default::default() };
+        let found = cleaner::Found {
+            count: 3,
+            bytes: 300,
+            ..Default::default()
+        };
         if job.also_clean {
-            out.send(CleanMsg::Cleaned(i, found, cleaner::Cleaned { freed: 30, removed: 3, ..Default::default() }));
+            out.send(CleanMsg::Cleaned(
+                i,
+                found,
+                cleaner::Cleaned {
+                    freed: 30,
+                    removed: 3,
+                    ..Default::default()
+                },
+            ));
         } else {
             out.send(CleanMsg::Analyzed(i, found));
         }
@@ -43,10 +55,34 @@ fn script_rules() -> rules::RuleSet {
     firefox.default_on = true;
     rules::RuleSet {
         cleaners: vec![
-            cleaner("chrome", "Google Chrome", Origin::CleanerMl("c"), "Browser", vec![chrome]),
-            cleaner("firefox", "Firefox", Origin::CleanerMl("f"), "Browser", vec![firefox]),
-            cleaner("opera", "Opera", Origin::CleanerMl("o"), "Browser", vec![cookies]),
-            cleaner("w_app", "Some App", Origin::Winapp2, "Utilities", vec![opt("cache", "Some App", "")]),
+            cleaner(
+                "chrome",
+                "Google Chrome",
+                Origin::CleanerMl("c"),
+                "Browser",
+                vec![chrome],
+            ),
+            cleaner(
+                "firefox",
+                "Firefox",
+                Origin::CleanerMl("f"),
+                "Browser",
+                vec![firefox],
+            ),
+            cleaner(
+                "opera",
+                "Opera",
+                Origin::CleanerMl("o"),
+                "Browser",
+                vec![cookies],
+            ),
+            cleaner(
+                "w_app",
+                "Some App",
+                Origin::Winapp2,
+                "Utilities",
+                vec![opt("cache", "Some App", "")],
+            ),
         ],
         winapp2_version: Some("0.1".into()),
         status: "Winapp2 0.1 loaded".into(),
@@ -58,10 +94,16 @@ fn script_rules() -> rules::RuleSet {
 }
 
 /// The ids the fixture's (mock) list gives to the native items, and the real ones they stand for.
-const NATIVE_ALIASES: [(&str, &str); 2] = [("native:cookies", "native:cookies_keep_list"), ("native:winold", "native:windows_old")];
+const NATIVE_ALIASES: [(&str, &str); 2] = [
+    ("native:cookies", "native:cookies_keep_list"),
+    ("native:winold", "native:windows_old"),
+];
 
 fn real_id(id: &str) -> &str {
-    NATIVE_ALIASES.iter().find(|(script, _)| *script == id).map_or(id, |(_, real)| real)
+    NATIVE_ALIASES
+        .iter()
+        .find(|(script, _)| *script == id)
+        .map_or(id, |(_, real)| real)
 }
 
 /// The state the script calls `name` (`go`): its own selection, the first four categories, the
@@ -71,7 +113,10 @@ fn script_state(name: &str) -> CleanupState {
     st.rules = Some(script_rules());
     // The natives the script names: the clipboard, Windows.old (Caution) and the cookies (Caution), which
     // the replay's worker never runs.
-    st.natives = native::all().into_iter().filter(|i| ["clipboard", crate::winold::ID, crate::browserdb::COOKIES_ID].contains(&i.id)).collect();
+    st.natives = native::all()
+        .into_iter()
+        .filter(|i| ["clipboard", crate::winold::ID, crate::browserdb::COOKIES_ID].contains(&i.id))
+        .collect();
     st.rule_sel = rules::native_defaults(&st.natives);
     st.rule_sel.insert("native:cookies_keep_list".into());
     st.rule_sel.insert("firefox/cache".into());
@@ -99,14 +144,22 @@ fn script_state(name: &str) -> CleanupState {
 /// is `interrupted`.
 fn shape(st: &CleanupState) -> &'static str {
     if st.busy() {
-        return if st.clean_view == CleanView::Cleaned { "cleaning" } else { "analyzing" };
+        return if st.clean_view == CleanView::Cleaned {
+            "cleaning"
+        } else {
+            "analyzing"
+        };
     }
     if st.confirm_clean {
         return "confirm";
     }
     match st.clean_view {
         CleanView::Empty => "idle",
-        CleanView::Analyzed if matches!(st.clean_end, Some(CleanEnd::Cancelled | CleanEnd::Died)) => "interrupted",
+        CleanView::Analyzed
+            if matches!(st.clean_end, Some(CleanEnd::Cancelled | CleanEnd::Died)) =>
+        {
+            "interrupted"
+        }
         CleanView::Analyzed => "analyzed",
         CleanView::Cleaned if st.clean_report.as_ref().is_some_and(|r| r.cancelled) => "cancelled",
         CleanView::Cleaned => "report",
@@ -128,6 +181,7 @@ fn apply(st: &mut CleanupState, intent: CleanupIntent) -> Result<(), String> {
         CleanupIntent::Analyze => st.analyze(notifier()),
         CleanupIntent::OpenConfirm => st.request_clean(),
         CleanupIntent::SetAck { on } => st.set_ack(on),
+        CleanupIntent::SetRemember { on } => st.set_remember(on),
         CleanupIntent::Confirm => st.confirm(notifier()),
         CleanupIntent::CloseDialog if st.confirm_clean => {
             st.close_confirm();
@@ -151,17 +205,42 @@ fn apply(st: &mut CleanupState, intent: CleanupIntent) -> Result<(), String> {
 /// Builder-vs-fixture drift: the static strings of the view the state builds against the fixture
 /// state `name` (see `crate::drift`). The nav groups that come from the rules on the machine and the
 /// heading (the subtitle counts the rows) are not compared.
-fn drift_check(doc: &serde_json::Value, st: &CleanupState, name: &str, out: &mut Vec<String>, seen: &mut std::collections::BTreeSet<String>) {
-    let opts = crate::drift::Opts { nav: |id| id == "group:Windows" || id == "group:Browser" || id == "winapp2", heading: false, ..crate::drift::Opts::all() };
-    out.extend(crate::drift::diff(&format!("cleanup:{name}"), &st.view(false), &crate::drift::fixture_view(doc, "cleanup", name), opts));
-    out.extend(crate::drift::view_problems(&format!("real cleanup:{name}"), &serde_json::to_value(st.view(false)).unwrap()));
+fn drift_check(
+    doc: &serde_json::Value,
+    st: &CleanupState,
+    name: &str,
+    out: &mut Vec<String>,
+    seen: &mut std::collections::BTreeSet<String>,
+) {
+    let opts = crate::drift::Opts {
+        nav: |id| id == "group:Windows" || id == "group:Browser" || id == "winapp2",
+        heading: false,
+        ..crate::drift::Opts::all()
+    };
+    out.extend(crate::drift::diff(
+        &format!("cleanup:{name}"),
+        &st.view(false),
+        &crate::drift::fixture_view(doc, "cleanup", name),
+        opts,
+    ));
+    out.extend(crate::drift::view_problems(
+        &format!("real cleanup:{name}"),
+        &serde_json::to_value(st.view(false)).unwrap(),
+    ));
     seen.insert(name.to_string());
 }
 
 /// The check of a row of the list (an item or a category's box) as the script names it.
 fn check_of(st: &CleanupState, id: &str) -> &'static str {
     let real = real_id(id);
-    match st.view(false).rows.iter().find(|r| r.id == real).unwrap_or_else(|| panic!("no row {id}")).check {
+    match st
+        .view(false)
+        .rows
+        .iter()
+        .find(|r| r.id == real)
+        .unwrap_or_else(|| panic!("no row {id}"))
+        .check
+    {
         Check::On => "on",
         Check::Off => "off",
         Check::Mixed => "mixed",
@@ -180,11 +259,16 @@ fn check_of(st: &CleanupState, id: &str) -> &'static str {
 /// new analysis over a finished report is accepted, and a cancelled analysis ends `interrupted`.
 #[test]
 fn replays_the_cleanup_steps_of_the_shared_script() {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/desktop/fixtures/intent-script.json");
-    let script: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../apps/desktop/fixtures/intent-script.json");
+    let script: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
     let mut st = script_state("idle");
     let doc = crate::drift::document();
-    let (mut drift, mut drift_states) = (Vec::<String>::new(), std::collections::BTreeSet::<String>::new());
+    let (mut drift, mut drift_states) = (
+        Vec::<String>::new(),
+        std::collections::BTreeSet::<String>::new(),
+    );
     let mut compared = 0;
     let (mut landed, mut finished, mut cancelled_clean, mut cancelled_analysis) = (0, 0, 0, 0);
     let (mut copy_checks, mut interrupted) = (0, 0);
@@ -202,7 +286,12 @@ fn replays_the_cleanup_steps_of_the_shared_script() {
                 }
             }
             "tick" => {
-                for pushed in step["pushed"].as_array().unwrap().iter().filter(|p| p["section"] == "cleanup") {
+                for pushed in step["pushed"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .filter(|p| p["section"] == "cleanup")
+                {
                     let to = pushed["state"].as_str().unwrap();
                     match (shape(&st), to) {
                         ("analyzing", "analyzed") | ("cleaning", "report") => {
@@ -210,7 +299,11 @@ fn replays_the_cleanup_steps_of_the_shared_script() {
                             finish(&mut st);
                             FINISH.store(false, SeqCst);
                             assert_eq!(shape(&st), to, "{note}");
-                            if to == "analyzed" { landed += 1 } else { finished += 1 }
+                            if to == "analyzed" {
+                                landed += 1
+                            } else {
+                                finished += 1
+                            }
                         }
                         _ => {}
                     }
@@ -225,7 +318,11 @@ fn replays_the_cleanup_steps_of_the_shared_script() {
                     ("cleaning" | "analyzing", CleanupIntent::Cancel, true) => {
                         // The flags are up: the worker answers (a cancelled report, or the analysis so far).
                         finish(&mut st);
-                        if was == "cleaning" { cancelled_clean += 1 } else { cancelled_analysis += 1 }
+                        if was == "cleaning" {
+                            cancelled_clean += 1
+                        } else {
+                            cancelled_analysis += 1
+                        }
                     }
                     _ => {}
                 }
@@ -234,8 +331,17 @@ fn replays_the_cleanup_steps_of_the_shared_script() {
                 drift_check(&doc, &st, expect, &mut drift, &mut drift_states);
                 if expect == "interrupted" {
                     // What was analysed stays, with the error notice and Clean still on.
-                    assert_eq!(v.notices.iter().map(|n| n.tone).collect::<Vec<_>>(), vec![Tone::Error], "{note}: the interrupted notice");
-                    assert!(v.actions.iter().any(|a| a.id.starts_with("clean") && a.enabled), "{note}: Clean stays enabled");
+                    assert_eq!(
+                        v.notices.iter().map(|n| n.tone).collect::<Vec<_>>(),
+                        vec![Tone::Error],
+                        "{note}: the interrupted notice"
+                    );
+                    assert!(
+                        v.actions
+                            .iter()
+                            .any(|a| a.id.starts_with("clean") && a.enabled),
+                        "{note}: Clean stays enabled"
+                    );
                     interrupted += 1;
                 }
                 if let Some(checks) = step["expect"]["checks"].as_object() {
@@ -247,7 +353,10 @@ fn replays_the_cleanup_steps_of_the_shared_script() {
                         }
                     }
                 }
-                for (key, got) in [("dialog", v.dialog.is_some()), ("report", v.report.is_some())] {
+                for (key, got) in [
+                    ("dialog", v.dialog.is_some()),
+                    ("report", v.report.is_some()),
+                ] {
                     if let Some(want) = step["expect"][key].as_bool() {
                         assert_eq!(got, want, "{note}: {key}");
                     }
@@ -257,24 +366,58 @@ fn replays_the_cleanup_steps_of_the_shared_script() {
                 }
                 if let Some(on) = step["expect"]["primaryEnabled"].as_bool() {
                     let d = v.dialog.as_ref().unwrap();
-                    assert_eq!(d.buttons.iter().find(|b| b.primary).unwrap().enabled, on, "{note}: primary button");
+                    assert_eq!(
+                        d.buttons.iter().find(|b| b.primary).unwrap().enabled,
+                        on,
+                        "{note}: primary button"
+                    );
                 }
                 if step["expect"]["fraction"] == 0 {
-                    assert_eq!(v.job.as_ref().map(|j| j.fraction), Some(0.0), "{note}: a job starts at 0");
+                    assert_eq!(
+                        v.job.as_ref().map(|j| j.fraction),
+                        Some(0.0),
+                        "{note}: a job starts at 0"
+                    );
                 }
                 compared += 1;
             }
             _ => {}
         }
     }
-    assert!(crate::drift::unknown(&drift).is_empty(), "the views the builders make differ from the fixture:\n{}", crate::drift::unknown(&drift).join("\n"));
-    for want in ["idle", "analyzing", "analyzed", "confirm", "cleaning", "report", "cancelled", "interrupted"] {
-        assert!(drift_states.contains(want), "cleanup:{want} was compared with the fixture (compared: {drift_states:?})");
+    assert!(
+        crate::drift::unknown(&drift).is_empty(),
+        "the views the builders make differ from the fixture:\n{}",
+        crate::drift::unknown(&drift).join("\n")
+    );
+    for want in [
+        "idle",
+        "analyzing",
+        "analyzed",
+        "confirm",
+        "cleaning",
+        "report",
+        "cancelled",
+        "interrupted",
+    ] {
+        assert!(
+            drift_states.contains(want),
+            "cleanup:{want} was compared with the fixture (compared: {drift_states:?})"
+        );
     }
-    assert!(compared >= 25, "most of the script's intents were compared: {compared}");
-    assert_eq!((landed, finished, cancelled_clean, cancelled_analysis), (1, 1, 1, 1), "analyses landed, cleanups finished, cleanups cancelled, analyses cancelled");
+    assert!(
+        compared >= 25,
+        "most of the script's intents were compared: {compared}"
+    );
+    assert_eq!(
+        (landed, finished, cancelled_clean, cancelled_analysis),
+        (1, 1, 1, 1),
+        "analyses landed, cleanups finished, cleanups cancelled, analyses cancelled"
+    );
     assert_eq!(copy_checks, 2, "re-synchronisations");
-    assert_eq!(interrupted, 4, "the cancelled analysis and the three steps that stay on it");
+    assert_eq!(
+        interrupted, 4,
+        "the cancelled analysis and the three steps that stay on it"
+    );
 }
 
 /// The fixture the TypeScript mock serves for Cleanup has to read through the Rust mirror of
@@ -286,18 +429,35 @@ fn every_cleanup_fixture_state_reads_through_the_contract() {
             serde_json::Value::Object(m) => {
                 out.push(at.clone());
                 for (k, child) in m {
-                    objects(child, format!("{at}/{}", k.replace('~', "~0").replace('/', "~1")), out);
+                    objects(
+                        child,
+                        format!("{at}/{}", k.replace('~', "~0").replace('/', "~1")),
+                        out,
+                    );
                 }
             }
-            serde_json::Value::Array(a) => a.iter().enumerate().for_each(|(i, child)| objects(child, format!("{at}/{i}"), out)),
+            serde_json::Value::Array(a) => a
+                .iter()
+                .enumerate()
+                .for_each(|(i, child)| objects(child, format!("{at}/{i}"), out)),
             _ => {}
         }
     }
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/desktop/fixtures/views.json");
-    let doc: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../apps/desktop/fixtures/views.json");
+    let doc: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
     let states = doc["views"]["cleanup"].as_object().unwrap();
     let names: Vec<&str> = states.keys().map(String::as_str).collect();
-    for want in ["idle", "analyzing", "analyzed", "confirm", "cleaning", "report", "cancelled"] {
+    for want in [
+        "idle",
+        "analyzing",
+        "analyzed",
+        "confirm",
+        "cleaning",
+        "report",
+        "cancelled",
+    ] {
         assert!(names.contains(&want), "cleanup:{want} is in the fixture");
     }
     let mut probes = 0;
@@ -311,13 +471,29 @@ fn every_cleanup_fixture_state_reads_through_the_contract() {
             let object = view.pointer(&ptr).unwrap().as_object().unwrap();
             for key in object.keys() {
                 let mut broken = view.clone();
-                broken.pointer_mut(&ptr).unwrap().as_object_mut().unwrap().remove(key);
-                assert!(read(&broken).is_err(), "cleanup:{state}: `{ptr}` without `{key}` must not read");
+                broken
+                    .pointer_mut(&ptr)
+                    .unwrap()
+                    .as_object_mut()
+                    .unwrap()
+                    .remove(key);
+                assert!(
+                    read(&broken).is_err(),
+                    "cleanup:{state}: `{ptr}` without `{key}` must not read"
+                );
                 probes += 1;
             }
             let mut extra = view.clone();
-            extra.pointer_mut(&ptr).unwrap().as_object_mut().unwrap().insert("bogus".into(), serde_json::json!(1));
-            assert!(read(&extra).is_err(), "cleanup:{state}: `{ptr}` with an unknown key must not read");
+            extra
+                .pointer_mut(&ptr)
+                .unwrap()
+                .as_object_mut()
+                .unwrap()
+                .insert("bogus".into(), serde_json::json!(1));
+            assert!(
+                read(&extra).is_err(),
+                "cleanup:{state}: `{ptr}` with an unknown key must not read"
+            );
             probes += 1;
         }
     }

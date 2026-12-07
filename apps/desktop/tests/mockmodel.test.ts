@@ -54,6 +54,10 @@ test('the fixture holds every state the table names', () => {
   assert.ok(fixture.views.developers.cleaning?.actions.some((a) => a.id === 'cancel' && a.enabled), 'developers:cleaning has no cancel');
   assert.equal(fixture.views.developers.confirm?.dialog?.ack, false);
   assert.equal(fixture.views.cleanup.confirm?.dialog?.ack, false);
+  assert.equal(fixture.views.cleanup.confirm?.dialog?.remember, false);
+  assert.equal(fixture.views.developers.confirm?.dialog?.remember, false);
+  assert.equal(fixture.views.registry.backup?.dialog?.remember, null);
+  assert.equal(fixture.views.developers.shortfall?.dialog?.remember, null);
 });
 
 test('the sections start where the table says and every returned view has a newer rev', () => {
@@ -433,4 +437,24 @@ test('automatic cleaning settings hold the schedule alone', () => {
   assert.deepEqual(first, { enabled: false, everyDays: 7 });
   const changed = model.setAutoClean({ enabled: true, everyDays: 1 }).auto;
   assert.deepEqual(changed, { enabled: true, everyDays: 1 });
+});
+
+test('remembering a confirmation counts remembered items and resets cleanly', () => {
+  const model = fresh();
+  assert.deepEqual(model.confirmations(), { remembered: 0 });
+  model.go('cleanup', 'analyzed');
+  const opened = model.intent('cleanup', { kind: 'openConfirm' });
+  assert.equal(opened.dialog?.remember, false);
+  const ticked = model.intent('cleanup', { kind: 'setRemember', on: true });
+  assert.equal(ticked.dialog?.remember, true);
+  model.intent('cleanup', { kind: 'setAck', on: true });
+  model.intent('cleanup', { kind: 'confirm' });
+  assert.equal(model.stateOf('cleanup'), 'cleaning');
+  assert.ok(model.confirmations().remembered > 0);
+  assert.deepEqual(model.resetConfirmations(), { remembered: 0 });
+  assert.deepEqual(model.confirmations(), { remembered: 0 });
+  model.go('cleanup', 'analyzed');
+  assert.equal(model.intent('cleanup', { kind: 'openConfirm' }).dialog?.remember, false);
+  model.go('developers', 'shortfall');
+  assert.equal(model.intent('developers', { kind: 'setRemember', on: true }).dialog?.remember, null);
 });

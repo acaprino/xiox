@@ -10,10 +10,11 @@
 //! `Core` is not thread-safe by itself: the Tauri crate keeps it behind a `Mutex`, and the view
 //! pump (`pump.rs`) locks it to build the views the workers' wake-ups ask for.
 
+use crate::cleanup::{CleanView, CleanupState};
+use crate::confirmations::Confirmations;
 use crate::dev::{self, DevState, NO_DIALOG};
 use crate::notify::{SectionId, SharedNotifier};
 use crate::regstate::RegistryState;
-use crate::cleanup::{CleanView, CleanupState};
 use crate::storage::StorageState;
 use crate::view::*;
 use crate::{rules, sys};
@@ -38,6 +39,7 @@ pub struct Core {
     pub registry: RegistryState,
     pub dev: DevState,
     pub storage: StorageState,
+    pub confirmations: Confirmations,
     admin: bool,
     /// (account of the process, account of the Windows session) when they differ.
     mismatch: Option<(String, String)>,
@@ -57,12 +59,17 @@ impl Core {
         let mismatch = sys::profile_mismatch();
         // A restricted window or one on another account cannot change the
         // signed-in user's automatic Cleanup selection.
-        let cleanup = if o.only_root.is_some() || mismatch.is_some() {
-            CleanupState::new()
+        let (cleanup, confirmations) = if o.only_root.is_some() || mismatch.is_some() {
+            (CleanupState::new(), Confirmations::in_memory())
         } else {
-            CleanupState::new().persisted(xiox_app::prefs::Store::beside_exe())
+            let store = xiox_app::prefs::Store::beside_exe();
+            (
+                CleanupState::new().persisted(store.clone()),
+                Confirmations::persisted(store),
+            )
         };
-        let mut core = Core::with_states(o, notifier.clone(), cleanup, RegistryState::new(), dev);
+        let mut core = Core::with_states(o, notifier.clone(), cleanup, RegistryState::new(), dev)
+            .with_confirmations(confirmations);
         core.mismatch = mismatch;
         if load {
             core.cleanup.start_rules(notifier, false, update);
@@ -83,6 +90,7 @@ impl Core {
             registry,
             dev,
             storage: StorageState::new(),
+            confirmations: Confirmations::in_memory(),
             admin: o.admin,
             mismatch: None,
             version: o.version,
@@ -95,6 +103,23 @@ impl Core {
     pub fn with_storage(mut self, storage: StorageState) -> Self {
         self.storage = storage;
         self
+    }
+
+    /// Replaces the remembered confirmations store (persistence tests).
+    pub fn with_confirmations(mut self, confirmations: Confirmations) -> Self {
+        self.confirmations = confirmations;
+        self
+    }
+
+    /// Remembered confirmation count for Settings.
+    pub fn confirmations(&self) -> ConfirmationsView {
+        self.confirmations.view()
+    }
+
+    /// Clears every remembered confirmation so future cleanups ask again.
+    pub fn reset_confirmations(&mut self) -> Result<ConfirmationsView, String> {
+        self.confirmations.reset()?;
+        Ok(self.confirmations.view())
     }
 
     /// What the window needs before it draws anything. `fake`: the page runs on fixtures.
@@ -119,7 +144,11 @@ impl Core {
                 None => "Winapp2: not downloaded yet".to_string(),
             },
         };
-        AboutView { version: self.version.clone(), winapp2, attribution: rules::ABOUT_RULES.to_string() }
+        AboutView {
+            version: self.version.clone(),
+            winapp2,
+            attribution: rules::ABOUT_RULES.to_string(),
+        }
     }
 
     /// The page opens a section. Developers keeps its analysis across section switches; opening
@@ -160,6 +189,7 @@ impl Core {
         self.poll(SectionId::Cleanup);
         let n = self.notifier.clone();
         let st = &mut self.cleanup;
+        let confirmed = &mut self.confirmations;
         match i {
             CleanupIntent::Toggle { row } => st.toggle(&row),
             CleanupIntent::SelectAll { on } => st.select_all(on),
@@ -170,11 +200,17 @@ impl Core {
                 Ok(())
             }
             CleanupIntent::Analyze => st.analyze(n),
-            CleanupIntent::OpenConfirm => st.request_clean(),
+            CleanupIntent::OpenConfirm => st.open_or_skip_confirm(n, confirmed),
             CleanupIntent::SetAck { on } => st.set_ack(on),
+            CleanupIntent::SetRemember { on } => st.set_remember(on),
             // `confirm` can return Ok(()) when nothing started (the analysis went stale and the
             // warning is on the view): the caller always gets the view and reads it.
-            CleanupIntent::Confirm => st.confirm(n),
+            CleanupIntent::Confirm => {
+                if let Some(keys) = st.confirm_and_remember(n)? {
+                    confirmed.remember_cleanup(keys);
+                }
+                Ok(())
+            }
             // Over the confirmation «Cancel» closes it; over a report «Close» frees the report
             // (the analysis is gone with it); anything else has no dialog to close.
             CleanupIntent::CloseDialog if st.confirm_clean => {
@@ -223,6 +259,7 @@ impl Core {
         let n = self.notifier.clone();
         let admin = self.admin;
         let st = &mut self.dev;
+        let confirmed = &mut self.confirmations;
         match i {
             DevIntent::Select { category } => st.select_category(category),
             DevIntent::Toggle { row } => st.toggle(&row),
@@ -235,9 +272,15 @@ impl Core {
             DevIntent::SelectRoot { index } => st.select_root(index),
             DevIntent::RemoveRoot => st.remove_root(),
             DevIntent::Analyze => st.analyze(n, admin),
-            DevIntent::OpenConfirm => st.request_clean(),
+            DevIntent::OpenConfirm => st.open_or_skip_confirm(n, confirmed),
             DevIntent::SetAck { on } => st.set_ack(on),
-            DevIntent::Confirm => st.confirm(n, false),
+            DevIntent::SetRemember { on } => st.set_remember(on),
+            DevIntent::Confirm => {
+                if let Some(keys) = st.confirm_and_remember(n, false)? {
+                    confirmed.remember_developers(keys);
+                }
+                Ok(())
+            }
             DevIntent::Permanent => st.confirm(n, true),
             DevIntent::CloseDialog if st.confirm.is_some() => {
                 st.close_confirm();
@@ -270,7 +313,10 @@ impl Core {
                 self.dev.add_root(dir.clone())?;
                 self.storage.set_notice(
                     Tone::Ok,
-                    format!("Added {} to Developers. Open Developers and press Analyze.", dir.display()),
+                    format!(
+                        "Added {} to Developers. Open Developers and press Analyze.",
+                        dir.display()
+                    ),
                 );
             }
         }
@@ -309,7 +355,13 @@ impl Core {
     /// [`Core::set_saved`] only if the report on screen is still `serialized`, the one that was
     /// written: the page may have closed it or started another job while the dialog was open.
     /// Compared and applied under the caller's one lock; otherwise the current view, no notice.
-    pub fn set_saved_if(&mut self, s: SectionId, serialized: &str, text: String, ok: bool) -> SectionView {
+    pub fn set_saved_if(
+        &mut self,
+        s: SectionId,
+        serialized: &str,
+        text: String,
+        ok: bool,
+    ) -> SectionView {
         if self.report_text(s).as_deref() == Some(serialized) {
             self.set_saved(s, text, ok)
         } else {
@@ -322,14 +374,20 @@ impl Core {
 mod tests {
     use super::*;
     use crate::cleanup::{CleanEnd, CleanJob, CleanMsg, CleanupWorkers};
-    use crate::dev::{DevCleanJob, DevMsg, DevWorkers};
+    use crate::dev::{DevCleanJob, DevCleaned, DevMsg, DevWorkers};
     use crate::notify::{NoNotifier, Outbox};
     use crate::view::testing::wait;
     use crate::view::RemoveModeView;
     use std::sync::Arc;
 
     fn options() -> CoreOptions {
-        CoreOptions { version: "9.9.9".into(), admin: false, only_root: None, load_rules: false, update_rules: false }
+        CoreOptions {
+            version: "9.9.9".into(),
+            admin: false,
+            only_root: None,
+            load_rules: false,
+            update_rules: false,
+        }
     }
 
     // Workers that never reach the engine.
@@ -338,10 +396,16 @@ mod tests {
     }
     fn scan_never(_: xiox_model::Settings, _: bool, _: Outbox<DevMsg>) {}
     fn dev_clean_never(_: DevCleanJob, _: Outbox<DevMsg>) {}
+    fn dev_clean_quiet(_: DevCleanJob, out: Outbox<DevMsg>) {
+        out.send(DevMsg::Cleaned(DevCleaned::default()));
+    }
 
     fn dev_state() -> DevState {
         let mut dev = DevState::with_settings(xiox_app::default_settings(), dev::Section::Projects)
-            .with_workers(DevWorkers { scan: scan_never, clean: dev_clean_never });
+            .with_workers(DevWorkers {
+                scan: scan_never,
+                clean: dev_clean_never,
+            });
         dev.persist = false; // a test never writes the real settings file
         dev
     }
@@ -390,8 +454,13 @@ mod tests {
         }
         let shown = c.show(SectionId::Registry);
         assert!(shown.rev > last);
-        let answered = c.registry(RegistryIntent::ToggleCategory { index: 0 }).unwrap();
-        assert!(answered.rev > shown.rev, "an intent's answer is a new revision too");
+        let answered = c
+            .registry(RegistryIntent::ToggleCategory { index: 0 })
+            .unwrap();
+        assert!(
+            answered.rev > shown.rev,
+            "an intent's answer is a new revision too"
+        );
     }
 
     #[test]
@@ -413,15 +482,35 @@ mod tests {
         let about = c.about();
         assert_eq!(about.winapp2, "Winapp2: version 260915");
         assert_eq!(about.version, "9.9.9");
-        assert!(about.attribution.contains("Winapp2") && about.attribution.contains("CC-BY-SA-4.0"), "{}", about.attribution);
+        assert!(
+            about.attribution.contains("Winapp2") && about.attribution.contains("CC-BY-SA-4.0"),
+            "{}",
+            about.attribution
+        );
         // Builder-vs-fixture: the window the page draws from the fixture must say what this says (the
         // licence line is mandatory; a fixture that lied about it once ended up in a screenshot).
         let doc = crate::drift::document();
-        assert_eq!(crate::drift::norm(&about.winapp2), crate::drift::norm(doc["about"]["winapp2"].as_str().unwrap()), "About: the Winapp2 line");
-        assert_eq!(about.attribution, doc["about"]["attribution"].as_str().unwrap(), "About: the attribution");
+        assert_eq!(
+            crate::drift::norm(&about.winapp2),
+            crate::drift::norm(doc["about"]["winapp2"].as_str().unwrap()),
+            "About: the Winapp2 line"
+        );
+        assert_eq!(
+            about.attribution,
+            doc["about"]["attribution"].as_str().unwrap(),
+            "About: the attribution"
+        );
         // The window's own facts.
         let info = c.app_info(true);
-        assert_eq!((info.version.as_str(), info.admin, info.fake, info.profile_mismatch.clone()), ("9.9.9", false, true, None));
+        assert_eq!(
+            (
+                info.version.as_str(),
+                info.admin,
+                info.fake,
+                info.profile_mismatch.clone()
+            ),
+            ("9.9.9", false, true, None)
+        );
         assert!(info.ram_total_bytes > 0);
         c.mismatch = Some(("Admin".into(), "alfio".into()));
         assert_eq!(
@@ -435,12 +524,18 @@ mod tests {
         let mut c = core();
         let e = c.developers(DevIntent::Confirm).unwrap_err();
         assert_eq!(e, NO_DIALOG);
-        let e = c.cleanup(CleanupIntent::Toggle { row: "x".into() }).unwrap_err();
-        assert!(!e.contains('«') && !e.contains('»') && e.contains('x'), "{e}");
+        let e = c
+            .cleanup(CleanupIntent::Toggle { row: "x".into() })
+            .unwrap_err();
+        assert!(
+            !e.contains('«') && !e.contains('»') && e.contains('x'),
+            "{e}"
+        );
         for e in [
             c.cleanup(CleanupIntent::Confirm).unwrap_err(),
             c.cleanup(CleanupIntent::CloseDialog).unwrap_err(),
-            c.registry(RegistryIntent::Fix { backup: true }).unwrap_err(),
+            c.registry(RegistryIntent::Fix { backup: true })
+                .unwrap_err(),
             c.registry(RegistryIntent::CloseDialog).unwrap_err(),
             c.developers(DevIntent::CloseDialog).unwrap_err(),
             c.developers(DevIntent::Permanent).unwrap_err(),
@@ -454,11 +549,27 @@ mod tests {
     #[test]
     fn a_refused_intent_changes_nothing() {
         let mut c = core();
-        let before = (c.view(SectionId::Cleanup).rows.len(), c.cleanup.clean_sel.clone());
+        let before = (
+            c.view(SectionId::Cleanup).rows.len(),
+            c.cleanup.clean_sel.clone(),
+        );
         assert!(c.cleanup(CleanupIntent::Confirm).is_err());
-        assert!(c.cleanup(CleanupIntent::OpenConfirm).is_err(), "no analysis on screen");
-        assert!(c.cleanup(CleanupIntent::Toggle { row: "native:nothing".into() }).is_err());
-        assert_eq!((c.view(SectionId::Cleanup).rows.len(), c.cleanup.clean_sel.clone()), before);
+        assert!(
+            c.cleanup(CleanupIntent::OpenConfirm).is_err(),
+            "no analysis on screen"
+        );
+        assert!(c
+            .cleanup(CleanupIntent::Toggle {
+                row: "native:nothing".into()
+            })
+            .is_err());
+        assert_eq!(
+            (
+                c.view(SectionId::Cleanup).rows.len(),
+                c.cleanup.clean_sel.clone()
+            ),
+            before
+        );
         assert!(c.cleanup.clean_job.is_none() && !c.cleanup.confirm_clean);
     }
 
@@ -471,7 +582,10 @@ mod tests {
         assert!(c.cleanup(CleanupIntent::CloseDialog).is_err());
         c.cleanup(CleanupIntent::Analyze).unwrap();
         wait(|| c.view(SectionId::Cleanup).job.is_none());
-        assert!(c.cleanup(CleanupIntent::CloseDialog).is_err(), "an analysis is not a dialog");
+        assert!(
+            c.cleanup(CleanupIntent::CloseDialog).is_err(),
+            "an analysis is not a dialog"
+        );
         // The confirmation: closing it starts nothing.
         let v = c.cleanup(CleanupIntent::OpenConfirm).unwrap();
         assert!(v.dialog.is_some());
@@ -486,8 +600,14 @@ mod tests {
         let v = c.cleanup(CleanupIntent::CloseDialog).unwrap();
         assert!(v.report.is_none() && v.dialog.is_none());
         assert_eq!(c.cleanup.clean_view, CleanView::Empty);
-        assert!(c.cleanup(CleanupIntent::CloseDialog).is_err(), "nothing left to close");
-        assert!(c.cleanup(CleanupIntent::Confirm).is_err(), "and no confirmation to confirm");
+        assert!(
+            c.cleanup(CleanupIntent::CloseDialog).is_err(),
+            "nothing left to close"
+        );
+        assert!(
+            c.cleanup(CleanupIntent::Confirm).is_err(),
+            "and no confirmation to confirm"
+        );
     }
 
     /// A confirmation whose analysis went stale while the dialog was open does not clean: the state
@@ -506,9 +626,20 @@ mod tests {
         // The dialog opened when the analysis was fresh and has been left open since.
         c.dev.open_confirm_with(analysed_at + 1000, |_| Vec::new());
         assert!(c.dev.confirm.is_some(), "the dialog is open");
-        let v = c.developers(DevIntent::Confirm).expect("nothing started, and that is not an error");
-        assert!(v.dialog.is_none() && v.job.is_none() && v.report.is_none(), "no dialog, no job, no report");
-        assert!(v.notices.iter().any(|n| n.tone == Tone::Warn && n.text == dev::STALE_SCAN), "the warning is on the view: {:?}", v.notices);
+        let v = c
+            .developers(DevIntent::Confirm)
+            .expect("nothing started, and that is not an error");
+        assert!(
+            v.dialog.is_none() && v.job.is_none() && v.report.is_none(),
+            "no dialog, no job, no report"
+        );
+        assert!(
+            v.notices
+                .iter()
+                .any(|n| n.tone == Tone::Warn && n.text == dev::STALE_SCAN),
+            "the warning is on the view: {:?}",
+            v.notices
+        );
         assert!(!c.dev.busy() && c.dev.cleaned.is_none(), "nothing ran");
     }
 
@@ -521,15 +652,25 @@ mod tests {
         // Start through the state (no view, so nobody polls) and let the quiet worker end.
         c.cleanup.analyze(Arc::new(NoNotifier)).unwrap();
         std::thread::sleep(std::time::Duration::from_millis(300));
-        assert!(c.cleanup.busy(), "nobody has polled: the state still thinks the job runs");
-        let v = c.cleanup(CleanupIntent::OpenConfirm).expect("the intent is judged on the state the workers left");
+        assert!(
+            c.cleanup.busy(),
+            "nobody has polled: the state still thinks the job runs"
+        );
+        let v = c
+            .cleanup(CleanupIntent::OpenConfirm)
+            .expect("the intent is judged on the state the workers left");
         assert!(v.dialog.is_some());
     }
 
     #[test]
     fn nothing_can_be_saved_where_there_is_no_report() {
         let mut c = core();
-        for s in [SectionId::Cleanup, SectionId::Registry, SectionId::Developers, SectionId::Storage] {
+        for s in [
+            SectionId::Cleanup,
+            SectionId::Registry,
+            SectionId::Developers,
+            SectionId::Storage,
+        ] {
             assert_eq!(c.report_text(s), None, "{s:?}");
         }
         // The outcome of a save is shown by the section that has a report; the others ignore it.
@@ -556,14 +697,24 @@ mod tests {
             }],
             ..Default::default()
         });
-        let v = c.storage(StorageIntent::AddToDevelopers { row: "hl:downloads".into() }).unwrap();
-        assert!(v.notices.iter().any(|n| n.tone == Tone::Ok && n.text.contains("Added ") && n.text.contains("to Developers")));
+        let v = c
+            .storage(StorageIntent::AddToDevelopers {
+                row: "hl:downloads".into(),
+            })
+            .unwrap();
+        assert!(v.notices.iter().any(|n| n.tone == Tone::Ok
+            && n.text.contains("Added ")
+            && n.text.contains("to Developers")));
         let dev_v = c.view(SectionId::Developers);
         assert!(dev_v.options.iter().any(|o| matches!(o, OptionView::List { id, items, .. } if id == "roots" && items.iter().any(|p| p == r"C:\Users\u\Downloads"))));
     }
 
     /// Polls the Developers view until `done` holds (the real engine runs in worker threads).
-    fn developers_until(c: &mut Core, what: &str, done: impl Fn(&SectionView) -> bool) -> SectionView {
+    fn developers_until(
+        c: &mut Core,
+        what: &str,
+        done: impl Fn(&SectionView) -> bool,
+    ) -> SectionView {
         let until = std::time::Instant::now() + std::time::Duration::from_secs(120);
         loop {
             let v = c.view(SectionId::Developers);
@@ -587,44 +738,303 @@ mod tests {
         let project = root.join("proj");
         let target = project.join("target");
         std::fs::create_dir_all(target.join("debug")).unwrap();
-        std::fs::write(project.join("Cargo.toml"), "[package]
+        std::fs::write(
+            project.join("Cargo.toml"),
+            "[package]
 name = \"proj\"
 version = \"0.1.0\"
-").unwrap();
+",
+        )
+        .unwrap();
         std::fs::write(target.join("debug").join("blob.bin"), vec![7u8; 1 << 20]).unwrap();
 
         let mut c = Core::new(
-            CoreOptions { version: "t".into(), admin: false, only_root: Some(root.clone()), load_rules: false, update_rules: false },
+            CoreOptions {
+                version: "t".into(),
+                admin: false,
+                only_root: Some(root.clone()),
+                load_rules: false,
+                update_rules: false,
+            },
             Arc::new(NoNotifier),
         );
         // For good, whatever the Recycle Bin holds: nothing of this test goes into the real one.
-        c.developers(DevIntent::SetRemoveMode { mode: RemoveModeView::Permanent }).unwrap();
+        c.developers(DevIntent::SetRemoveMode {
+            mode: RemoveModeView::Permanent,
+        })
+        .unwrap();
         let build_row = |v: &SectionView| {
-            v.rows.iter().find(|r| r.id.starts_with("a:") && r.detail.iter().any(|(k, folder)| k == "folder" && folder.ends_with("target"))).cloned()
+            v.rows
+                .iter()
+                .find(|r| {
+                    r.id.starts_with("a:")
+                        && r.detail
+                            .iter()
+                            .any(|(k, folder)| k == "folder" && folder.ends_with("target"))
+                })
+                .cloned()
         };
         c.developers(DevIntent::Analyze).unwrap();
         let mut v = developers_until(&mut c, "the analysis ends", |v| v.job.is_none());
         if build_row(&v).is_none() {
             // The project is not recognised without a repository: make one and look again.
-            let git = std::process::Command::new("git").arg("init").arg("-q").arg(&project).status();
-            assert!(git.is_ok_and(|s| s.success()), "git init on the temp project");
+            let git = std::process::Command::new("git")
+                .arg("init")
+                .arg("-q")
+                .arg(&project)
+                .status();
+            assert!(
+                git.is_ok_and(|s| s.success()),
+                "git init on the temp project"
+            );
             c.developers(DevIntent::Analyze).unwrap();
             v = developers_until(&mut c, "the second analysis ends", |v| v.job.is_none());
         }
-        let row = build_row(&v).unwrap_or_else(|| panic!("the build folder is listed: {:?}", v.rows.iter().map(|r| &r.id).collect::<Vec<_>>()));
+        let row = build_row(&v).unwrap_or_else(|| {
+            panic!(
+                "the build folder is listed: {:?}",
+                v.rows.iter().map(|r| &r.id).collect::<Vec<_>>()
+            )
+        });
         if row.check != Check::On {
-            c.developers(DevIntent::Toggle { row: row.id.clone() }).unwrap();
+            c.developers(DevIntent::Toggle {
+                row: row.id.clone(),
+            })
+            .unwrap();
         }
-        let v = c.developers(DevIntent::OpenConfirm).expect("Clean opens its confirmation");
+        let v = c
+            .developers(DevIntent::OpenConfirm)
+            .expect("Clean opens its confirmation");
         let dialog = v.dialog.expect("the confirmation is open");
         if dialog.ack.is_some() {
             c.developers(DevIntent::SetAck { on: true }).unwrap();
         }
-        c.developers(DevIntent::Confirm).expect("the confirmation starts the clean");
-        let v = developers_until(&mut c, "a report", |v| v.job.is_none() && v.report.is_some());
+        c.developers(DevIntent::Confirm)
+            .expect("the confirmation starts the clean");
+        let v = developers_until(&mut c, "a report", |v| {
+            v.job.is_none() && v.report.is_some()
+        });
         let report = v.report.unwrap();
-        assert!(report.freed_bytes >= 1 << 20, "freed {} bytes", report.freed_bytes);
+        assert!(
+            report.freed_bytes >= 1 << 20,
+            "freed {} bytes",
+            report.freed_bytes
+        );
         assert!(!target.exists(), "the build folder is gone");
         assert!(project.join("Cargo.toml").exists(), "the project stays");
+    }
+
+    fn dev_project(id: &str, preselected: bool) -> xiox_model::ProjectReport {
+        let root = PathBuf::from(format!(r"C:\xiox-test\{id}"));
+        let target = root.join("target");
+        xiox_model::ProjectReport {
+            id: id.into(),
+            root,
+            name: id.into(),
+            ecosystems: vec![],
+            agents: vec![],
+            last_activity_ms: None,
+            last_activity_source: None,
+            inactive_days: None,
+            status: xiox_model::ProjectStatus::Inactive,
+            blocked_by: vec![],
+            reason: String::new(),
+            artifacts: vec![xiox_model::Artifact {
+                id: xiox_model::path_key(&target),
+                path: target,
+                kind: xiox_model::ArtifactKind::RustTarget,
+                label: "Build Rust (target)".into(),
+                size: xiox_model::SizeInfo {
+                    logical_bytes: 100,
+                    allocated_bytes: None,
+                    file_count: 1,
+                },
+                verified: true,
+                class: xiox_model::Class::Build,
+                level: xiox_model::Level::Recommended,
+                note: String::new(),
+                ambiguous: false,
+                preselected,
+            }],
+            reclaimable_bytes: 100,
+            preselected,
+            is_agent_worktree: false,
+            git: xiox_model::GitState::default(),
+        }
+    }
+
+    #[test]
+    fn cleanup_remember_skips_known_items_asks_on_new_item_and_resets() {
+        let mut c = core();
+        c.cleanup.clean_sel = (0..c.cleanup.clean_sel.len()).map(|i| i == 0).collect();
+
+        // First run: asks for confirmation; tick "Don't ask again for these items" and confirm.
+        c.cleanup(CleanupIntent::Analyze).unwrap();
+        wait(|| c.view(SectionId::Cleanup).job.is_none());
+        let v = c.cleanup(CleanupIntent::OpenConfirm).unwrap();
+        assert_eq!(v.dialog.as_ref().and_then(|d| d.remember), Some(false));
+        let v = c.cleanup(CleanupIntent::SetRemember { on: true }).unwrap();
+        assert_eq!(v.dialog.as_ref().and_then(|d| d.remember), Some(true));
+        c.cleanup(CleanupIntent::Confirm).unwrap();
+        assert_eq!(c.confirmations(), ConfirmationsView { remembered: 1 });
+        wait(|| c.view(SectionId::Cleanup).job.is_none());
+        c.cleanup(CleanupIntent::CloseDialog).unwrap();
+
+        // Second run with the exact same item: skips confirmation and starts cleaning directly.
+        c.cleanup(CleanupIntent::Analyze).unwrap();
+        wait(|| c.view(SectionId::Cleanup).job.is_none());
+        let v = c.cleanup(CleanupIntent::OpenConfirm).unwrap();
+        assert!(v.dialog.is_none(), "known item skips confirmation");
+        assert!(
+            v.job.is_some() || v.report.is_some(),
+            "cleaning started immediately"
+        );
+        wait(|| c.view(SectionId::Cleanup).job.is_none());
+        c.cleanup(CleanupIntent::CloseDialog).unwrap();
+
+        // Third run with a newly selected unconfirmed item: asks for confirmation again.
+        c.cleanup.clean_sel[1] = true;
+        c.cleanup(CleanupIntent::Analyze).unwrap();
+        wait(|| c.view(SectionId::Cleanup).job.is_none());
+        let v = c.cleanup(CleanupIntent::OpenConfirm).unwrap();
+        assert_eq!(
+            v.dialog.as_ref().and_then(|d| d.remember),
+            Some(false),
+            "new item opens confirmation again"
+        );
+        c.cleanup(CleanupIntent::CloseDialog).unwrap();
+
+        // Back to only the previously confirmed item, then reset confirmations: asks again.
+        c.cleanup.clean_sel[1] = false;
+        assert_eq!(
+            c.reset_confirmations().unwrap(),
+            ConfirmationsView { remembered: 0 }
+        );
+        let v = c.cleanup(CleanupIntent::OpenConfirm).unwrap();
+        assert!(
+            v.dialog.is_some(),
+            "reset restores confirmation for previously remembered items"
+        );
+    }
+
+    #[test]
+    fn developers_remember_skips_same_mode_asks_on_mode_change_new_item_and_resets() {
+        let mut dev = DevState::with_settings(xiox_app::default_settings(), dev::Section::Projects)
+            .with_workers(DevWorkers {
+                scan: scan_never,
+                clean: dev_clean_quiet,
+            });
+        dev.persist = false;
+        let mut c = Core::with_states(
+            options(),
+            Arc::new(NoNotifier),
+            CleanupState::with(Vec::new(), Vec::new(), CleanupWorkers { job: job_quiet }),
+            RegistryState::new(),
+            dev,
+        );
+        let load_scan = |c: &mut Core, both: bool| {
+            let scan = xiox_app::DevScan {
+                projects: vec![dev_project("a", true), dev_project("b", both)],
+                scanned_at_ms: xiox_app::now_ms(),
+                ..Default::default()
+            };
+            c.dev.persist = true;
+            c.dev.set_scan(scan);
+            c.dev.persist = false;
+        };
+
+        // First run (Recycle Bin, project `a` only): opens dialog, remember, confirm.
+        load_scan(&mut c, false);
+        let v = c.developers(DevIntent::OpenConfirm).unwrap();
+        assert_eq!(v.dialog.as_ref().and_then(|d| d.remember), Some(false));
+        let v = c.developers(DevIntent::SetRemember { on: true }).unwrap();
+        assert_eq!(v.dialog.as_ref().and_then(|d| d.remember), Some(true));
+        c.developers(DevIntent::Confirm).unwrap();
+        assert_eq!(c.confirmations(), ConfirmationsView { remembered: 1 });
+        wait(|| c.view(SectionId::Developers).job.is_none());
+        c.developers(DevIntent::CloseDialog).unwrap();
+
+        // Same artifact and same mode (Recycle Bin): skips confirmation.
+        load_scan(&mut c, false);
+        let v = c.developers(DevIntent::OpenConfirm).unwrap();
+        assert!(
+            v.dialog.is_none(),
+            "known artifact in same mode skips confirmation"
+        );
+        assert!(v.job.is_some() || v.report.is_some());
+        wait(|| c.view(SectionId::Developers).job.is_none());
+        c.developers(DevIntent::CloseDialog).unwrap();
+
+        // Newly selected artifact `b`: opens confirmation again.
+        load_scan(&mut c, true);
+        let v = c.developers(DevIntent::OpenConfirm).unwrap();
+        assert_eq!(
+            v.dialog.as_ref().and_then(|d| d.remember),
+            Some(false),
+            "new unconfirmed artifact asks again"
+        );
+        c.developers(DevIntent::CloseDialog).unwrap();
+
+        // Same artifact `a` only, but switched to Permanent deletion: asks again.
+        load_scan(&mut c, false);
+        c.developers(DevIntent::SetRemoveMode {
+            mode: RemoveModeView::Permanent,
+        })
+        .unwrap();
+        let v = c.developers(DevIntent::OpenConfirm).unwrap();
+        assert!(
+            v.dialog.is_some(),
+            "switching from Recycle Bin to Permanent asks again"
+        );
+        c.developers(DevIntent::CloseDialog).unwrap();
+
+        // Switch back to Recycle Bin, reset confirmations: asks again.
+        c.developers(DevIntent::SetRemoveMode {
+            mode: RemoveModeView::Recycle,
+        })
+        .unwrap();
+        assert_eq!(
+            c.reset_confirmations().unwrap(),
+            ConfirmationsView { remembered: 0 }
+        );
+        let v = c.developers(DevIntent::OpenConfirm).unwrap();
+        assert!(v.dialog.is_some(), "reset restores confirmation");
+    }
+
+    #[test]
+    fn set_remember_is_refused_without_dialog_and_on_shortfall() {
+        let mut c = core();
+        assert_eq!(
+            c.cleanup(CleanupIntent::SetRemember { on: true })
+                .unwrap_err(),
+            NO_DIALOG
+        );
+        assert_eq!(
+            c.developers(DevIntent::SetRemember { on: true })
+                .unwrap_err(),
+            NO_DIALOG
+        );
+
+        let scan = xiox_app::DevScan {
+            projects: vec![dev_project("a", true)],
+            scanned_at_ms: xiox_app::now_ms(),
+            ..Default::default()
+        };
+        c.dev.persist = true;
+        c.dev.set_scan(scan);
+        c.dev.persist = false;
+        c.dev
+            .open_confirm_with(xiox_app::now_ms(), |_| vec![('C', 100, 10)]);
+        let v = c.view(SectionId::Developers);
+        assert_eq!(
+            v.dialog.as_ref().and_then(|d| d.remember),
+            None,
+            "shortfall dialog never offers remember"
+        );
+        assert_eq!(
+            c.developers(DevIntent::SetRemember { on: true })
+                .unwrap_err(),
+            dev::NO_REMEMBER
+        );
     }
 }

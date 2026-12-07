@@ -25,8 +25,10 @@ pub const CLEANUP: &str = "cleanup";
 pub const SENTINEL: &str = "sentinel";
 /// Automatic cleaning (`xiox_model::AutoClean`, `tray`).
 pub const AUTOCLEAN: &str = "autoclean";
+/// Items whose cleanup confirmation the user asked not to show again (`xiox_core::confirmations`).
+pub const CONFIRMATIONS: &str = "confirmations";
 /// Every section this version writes.
-pub const SECTIONS: [&str; 4] = [DEVELOPERS, CLEANUP, SENTINEL, AUTOCLEAN];
+pub const SECTIONS: [&str; 5] = [DEVELOPERS, CLEANUP, SENTINEL, AUTOCLEAN, CONFIRMATIONS];
 
 /// The writers of one process take turns: each one reads the file again and puts back the others' sections.
 static WRITING: Mutex<()> = Mutex::new(());
@@ -41,8 +43,12 @@ impl Store {
     /// `pref.json` beside the executable; beside the old `settings.json` (`%APPDATA%\Xiox`) when the executable's path
     /// cannot be read.
     pub fn beside_exe() -> Store {
-        let path = std::env::current_exe().ok().and_then(|exe| exe.parent().map(|dir| dir.join(FILE)));
-        Store { path: path.unwrap_or_else(|| crate::settings_path().with_file_name(FILE)) }
+        let path = std::env::current_exe()
+            .ok()
+            .and_then(|exe| exe.parent().map(|dir| dir.join(FILE)));
+        Store {
+            path: path.unwrap_or_else(|| crate::settings_path().with_file_name(FILE)),
+        }
     }
 
     /// The file at `path` (the tests).
@@ -61,16 +67,30 @@ impl Store {
 
     /// Reads a section and distinguishes an absent section from unreadable settings.
     pub fn try_read<T: DeserializeOwned>(&self, section: &str) -> Result<Option<T>, String> {
-        let mut sections = self.sections().map_err(|()| format!("Cannot read {}", self.path.display()))?;
-        sections.remove(section).map(serde_json::from_value).transpose().map_err(|error| error.to_string())
+        let mut sections = self
+            .sections()
+            .map_err(|()| format!("Cannot read {}", self.path.display()))?;
+        sections
+            .remove(section)
+            .map(serde_json::from_value)
+            .transpose()
+            .map_err(|error| error.to_string())
     }
 
     /// The section laid over `defaults`, for a type with no serde default of its own: the fields the section has replace
     /// those of `defaults`, and a field it lacks (added by a later version) keeps its default. `None` without a section;
     /// a section that still does not read is `defaults`.
-    pub fn read_over<T: Serialize + DeserializeOwned>(&self, section: &str, defaults: T) -> Option<T> {
-        let Value::Object(saved) = self.sections().ok()?.remove(section)? else { return Some(defaults) };
-        let Ok(Value::Object(mut merged)) = serde_json::to_value(&defaults) else { return Some(defaults) };
+    pub fn read_over<T: Serialize + DeserializeOwned>(
+        &self,
+        section: &str,
+        defaults: T,
+    ) -> Option<T> {
+        let Value::Object(saved) = self.sections().ok()?.remove(section)? else {
+            return Some(defaults);
+        };
+        let Ok(Value::Object(mut merged)) = serde_json::to_value(&defaults) else {
+            return Some(defaults);
+        };
         merged.extend(saved);
         Some(serde_json::from_value(Value::Object(merged)).unwrap_or(defaults))
     }
@@ -83,7 +103,8 @@ impl Store {
         let mut all = match self.sections() {
             Ok(all) => all,
             Err(()) => {
-                std::fs::copy(&self.path, self.path.with_extension("json.bad")).map_err(|e| e.to_string())?;
+                std::fs::copy(&self.path, self.path.with_extension("json.bad"))
+                    .map_err(|e| e.to_string())?;
                 Map::new()
             }
         };

@@ -49,6 +49,8 @@ export async function answer(command: string, args?: Args): Promise<unknown> {
     case 'sentinel': return model.sentinel();
     case 'sentinel_set': return model.setSentinel((args as { settings: SentinelSettings }).settings);
     case 'autoclean_set': return model.setAutoClean((args as { chosen: AutoClean }).chosen);
+    case 'confirmations': return model.confirmations();
+    case 'confirmations_reset': return model.resetConfirmations();
     case 'show': return model.show(section(args));
     case 'cleanup': return model.intent('cleanup', intent(args));
     case 'registry': return model.intent('registry', intent(args));

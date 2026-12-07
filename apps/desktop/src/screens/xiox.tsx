@@ -65,7 +65,18 @@ function Window() {
   const row = view === undefined ? null : c.detailRow(view, shown);
 
   let screen;
-  if (settings && c.about !== null) screen = <Settings about={c.about} sentinel={c.sentinel} onSentinel={(next) => void c.setSentinel(next)} onAutoClean={(next) => void c.setAutoClean(next)} />;
+  if (settings && c.about !== null) {
+    screen = (
+      <Settings
+        about={c.about}
+        sentinel={c.sentinel}
+        confirmations={c.confirmations}
+        onSentinel={(next) => void c.setSentinel(next)}
+        onAutoClean={(next) => void c.setAutoClean(next)}
+        onResetConfirmations={() => void c.resetConfirmations()}
+      />
+    );
+  }
   else if (view !== undefined) screen = <SectionScreen c={c} app={c.app} view={view} field={field} />;
   else if (c.failure !== null) {
     screen = (

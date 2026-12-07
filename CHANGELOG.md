@@ -3,6 +3,11 @@
 One section per release, newest first: `## <version>` and what changed for whoever uses the app. The section of the
 version the files hold is the release's notes on GitHub; the pull request into main is refused without it.
 
+## 0.2.0
+
+- The cleanup confirmation in Cleanup and Developers has a "Don't ask again for these items" option. The next cleanup skips the confirmation only when every selected item was confirmed before. Any newly selected item still asks.
+- Settings has a Confirmations section that shows how many items are remembered. Use Restore confirmations to see the confirmation before every cleanup again.
+
 ## 0.1.0
 
 - Cleanup can send orphaned Claude Code plugin versions and downloaded marketplace clones to the Recycle Bin after you review the analysis and close Claude Code.

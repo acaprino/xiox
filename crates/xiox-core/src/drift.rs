@@ -21,7 +21,8 @@ use serde_json::Value;
 
 /// The shared fixture document.
 pub(crate) fn document() -> Value {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/desktop/fixtures/views.json");
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../apps/desktop/fixtures/views.json");
     serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
 }
 
@@ -50,7 +51,14 @@ pub(crate) struct Opts {
 impl Opts {
     /// Everything compared.
     pub(crate) fn all() -> Opts {
-        Opts { nav: |_| true, heading: true, notices: true, dialog: true, job: true, report: true }
+        Opts {
+            nav: |_| true,
+            heading: true,
+            notices: true,
+            dialog: true,
+            job: true,
+            report: true,
+        }
     }
 }
 
@@ -63,7 +71,11 @@ pub(crate) fn norm(text: &str) -> String {
     let mut i = 0;
     while i < chars.len() {
         if chars[i].is_ascii_digit() && !(i > 0 && chars[i - 1].is_alphabetic()) {
-            while i < chars.len() && (chars[i].is_ascii_digit() || ((chars[i] == ',' || chars[i] == '.') && chars.get(i + 1).is_some_and(char::is_ascii_digit))) {
+            while i < chars.len()
+                && (chars[i].is_ascii_digit()
+                    || ((chars[i] == ',' || chars[i] == '.')
+                        && chars.get(i + 1).is_some_and(char::is_ascii_digit)))
+            {
                 i += 1;
             }
             out.push('N');
@@ -78,13 +90,19 @@ pub(crate) fn norm(text: &str) -> String {
                 }
             }
             // The word after a number agrees with it: drop a plural `s`.
-            if chars.get(i) == Some(&' ') && chars.get(i + 1).is_some_and(|c| c.is_ascii_alphabetic()) {
+            if chars.get(i) == Some(&' ')
+                && chars.get(i + 1).is_some_and(|c| c.is_ascii_alphabetic())
+            {
                 let mut j = i + 1;
                 while j < chars.len() && chars[j].is_ascii_alphabetic() {
                     j += 1;
                 }
                 let word: String = chars[i + 1..j].iter().collect();
-                let word = if word.len() > 3 && word.ends_with('s') && !word.ends_with("ss") { &word[..word.len() - 1] } else { &word[..] };
+                let word = if word.len() > 3 && word.ends_with('s') && !word.ends_with("ss") {
+                    &word[..word.len() - 1]
+                } else {
+                    &word[..]
+                };
                 out.push(' ');
                 out.push_str(word);
                 i = j;
@@ -98,19 +116,50 @@ pub(crate) fn norm(text: &str) -> String {
 }
 
 fn s(v: &Value) -> String {
-    v.as_str().map(norm).unwrap_or_else(|| if v.is_null() { "∅".into() } else { v.to_string() })
+    v.as_str().map(norm).unwrap_or_else(|| {
+        if v.is_null() {
+            "∅".into()
+        } else {
+            v.to_string()
+        }
+    })
 }
 
 fn strings(v: &Value) -> Vec<String> {
-    v.as_array().map(|a| a.iter().map(s).collect()).unwrap_or_default()
+    v.as_array()
+        .map(|a| a.iter().map(s).collect())
+        .unwrap_or_default()
 }
 
 fn columns(v: &Value) -> Vec<String> {
-    v["columns"].as_array().unwrap().iter().map(|c| format!("{}:{}", c["title"].as_str().unwrap(), c["kind"].as_str().unwrap())).collect()
+    v["columns"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| {
+            format!(
+                "{}:{}",
+                c["title"].as_str().unwrap(),
+                c["kind"].as_str().unwrap()
+            )
+        })
+        .collect()
 }
 
 fn nav(v: &Value, keep: fn(&str) -> bool) -> Vec<String> {
-    v["nav"].as_array().unwrap().iter().filter(|n| keep(n["id"].as_str().unwrap())).map(|n| format!("{}={}", n["id"].as_str().unwrap(), n["name"].as_str().unwrap())).collect()
+    v["nav"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|n| keep(n["id"].as_str().unwrap()))
+        .map(|n| {
+            format!(
+                "{}={}",
+                n["id"].as_str().unwrap(),
+                n["name"].as_str().unwrap()
+            )
+        })
+        .collect()
 }
 
 fn options(v: &Value) -> Vec<String> {
@@ -121,11 +170,36 @@ fn options(v: &Value) -> Vec<String> {
         .filter(|o| o["kind"] != "text" || o["tone"] != "error") // "Settings not saved: …" depends on the disk
         .map(|o| {
             let kind = o["kind"].as_str().unwrap();
-            let choices = o["choices"].as_array().map(|c| c.iter().map(|c| format!("{}={}", c["id"].as_str().unwrap(), c["label"].as_str().unwrap())).collect::<Vec<_>>().join("|")).unwrap_or_default();
+            let choices = o["choices"]
+                .as_array()
+                .map(|c| {
+                    c.iter()
+                        .map(|c| {
+                            format!(
+                                "{}={}",
+                                c["id"].as_str().unwrap(),
+                                c["label"].as_str().unwrap()
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                        .join("|")
+                })
+                .unwrap_or_default();
             match kind {
                 "text" => format!("text:{}", s(&o["text"])),
-                "list" => format!("list:{}:{}:{}:{}:{}", o["id"].as_str().unwrap(), o["label"].as_str().unwrap(), o["addLabel"].as_str().unwrap(), o["removeLabel"].as_str().unwrap(), o["empty"].as_str().unwrap()),
-                _ => format!("{kind}:{}:{}:{choices}", o["id"].as_str().unwrap(), o["label"].as_str().unwrap()),
+                "list" => format!(
+                    "list:{}:{}:{}:{}:{}",
+                    o["id"].as_str().unwrap(),
+                    o["label"].as_str().unwrap(),
+                    o["addLabel"].as_str().unwrap(),
+                    o["removeLabel"].as_str().unwrap(),
+                    o["empty"].as_str().unwrap()
+                ),
+                _ => format!(
+                    "{kind}:{}:{}:{choices}",
+                    o["id"].as_str().unwrap(),
+                    o["label"].as_str().unwrap()
+                ),
             }
         })
         .collect()
@@ -134,7 +208,20 @@ fn options(v: &Value) -> Vec<String> {
 fn actions(v: &Value) -> Vec<String> {
     // The verb is compared, not the count after it (`Clean`, `Clean 8 items`: the same button).
     let verb = |label: &Value| s(label).split(" N").next().unwrap_or_default().to_string();
-    v["actions"].as_array().unwrap().iter().map(|a| format!("{}|{}|{}|primary={}", a["id"].as_str().unwrap(), verb(&a["label"]), s(&a["key"]), a["primary"])).collect()
+    v["actions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| {
+            format!(
+                "{}|{}|{}|primary={}",
+                a["id"].as_str().unwrap(),
+                verb(&a["label"]),
+                s(&a["key"]),
+                a["primary"]
+            )
+        })
+        .collect()
 }
 
 fn dialog(v: &Value) -> String {
@@ -142,19 +229,37 @@ fn dialog(v: &Value) -> String {
     if d.is_null() {
         return "none".into();
     }
-    let buttons: Vec<String> = d["buttons"].as_array().unwrap().iter().map(|b| format!("{}|{}|primary={}", b["id"].as_str().unwrap(), s(&b["label"]), b["primary"])).collect();
+    let buttons: Vec<String> = d["buttons"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|b| {
+            format!(
+                "{}|{}|primary={}",
+                b["id"].as_str().unwrap(),
+                s(&b["label"]),
+                b["primary"]
+            )
+        })
+        .collect();
     format!(
-        "id={} title={} text={:?} ack={} buttons={:?}",
+        "id={} title={} text={:?} ack={} remember={} buttons={:?}",
         d["id"].as_str().unwrap(),
         s(&d["title"]),
         strings(&d["text"]),
         if d["ack"].is_null() { "none" } else { "box" },
+        if d["remember"].is_null() {
+            "none"
+        } else {
+            "box"
+        },
         buttons
     )
 }
 
 fn empty(v: &Value) -> Option<String> {
-    (!v["empty"].is_null()).then(|| format!("{} / {}", s(&v["empty"]["title"]), s(&v["empty"]["text"])))
+    (!v["empty"].is_null())
+        .then(|| format!("{} / {}", s(&v["empty"]["title"]), s(&v["empty"]["text"])))
 }
 
 fn report(v: &Value) -> String {
@@ -166,7 +271,14 @@ fn report(v: &Value) -> String {
 }
 
 fn report_notes(v: &Value) -> Vec<String> {
-    v["report"]["notes"].as_array().map(|n| n.iter().map(|n| format!("{}:{}", n["tone"].as_str().unwrap(), s(&n["text"]))).collect()).unwrap_or_default()
+    v["report"]["notes"]
+        .as_array()
+        .map(|n| {
+            n.iter()
+                .map(|n| format!("{}:{}", n["tone"].as_str().unwrap(), s(&n["text"])))
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// A dialog's warnings and cautions headings (they follow what is ticked).
@@ -177,11 +289,20 @@ fn dialog_headings(v: &Value) -> (Option<String>, Option<String>) {
 }
 
 fn notices(v: &Value) -> Vec<String> {
-    v["notices"].as_array().unwrap().iter().map(|n| format!("{}:{}", n["tone"].as_str().unwrap(), s(&n["text"]))).collect()
+    v["notices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|n| format!("{}:{}", n["tone"].as_str().unwrap(), s(&n["text"])))
+        .collect()
 }
 
 fn job(v: &Value) -> String {
-    if v["job"].is_null() { "none".into() } else { s(&v["job"]["label"]) }
+    if v["job"].is_null() {
+        "none".into()
+    } else {
+        s(&v["job"]["label"])
+    }
 }
 
 /// What differs, one line per difference, between the real view and the fixture state.
@@ -190,7 +311,9 @@ pub(crate) fn diff(what: &str, real: &SectionView, fixture: &Value, o: Opts) -> 
     let mut out = Vec::new();
     let mut check = |field: &str, r: String, f: String| {
         if r != f {
-            out.push(format!("{what}: {field}\n    real:    {r}\n    fixture: {f}"));
+            out.push(format!(
+                "{what}: {field}\n    real:    {r}\n    fixture: {f}"
+            ));
         }
     };
     check("section", s(&real["section"]), s(&fixture["section"]));
@@ -198,11 +321,31 @@ pub(crate) fn diff(what: &str, real: &SectionView, fixture: &Value, o: Opts) -> 
         check("title", s(&real["title"]), s(&fixture["title"]));
         check("subtitle", s(&real["subtitle"]), s(&fixture["subtitle"]));
     }
-    check("columns", format!("{:?}", columns(&real)), format!("{:?}", columns(fixture)));
-    check("nav", format!("{:?}", nav(&real, o.nav)), format!("{:?}", nav(fixture, o.nav)));
-    check("options", format!("{:?}", options(&real)), format!("{:?}", options(fixture)));
-    check("actions", format!("{:?}", actions(&real)), format!("{:?}", actions(fixture)));
-    check("search", s(&real["search"]["placeholder"]), s(&fixture["search"]["placeholder"]));
+    check(
+        "columns",
+        format!("{:?}", columns(&real)),
+        format!("{:?}", columns(fixture)),
+    );
+    check(
+        "nav",
+        format!("{:?}", nav(&real, o.nav)),
+        format!("{:?}", nav(fixture, o.nav)),
+    );
+    check(
+        "options",
+        format!("{:?}", options(&real)),
+        format!("{:?}", options(fixture)),
+    );
+    check(
+        "actions",
+        format!("{:?}", actions(&real)),
+        format!("{:?}", actions(fixture)),
+    );
+    check(
+        "search",
+        s(&real["search"]["placeholder"]),
+        s(&fixture["search"]["placeholder"]),
+    );
     // The reason for an empty list follows the data (a search with no match, a scan with no result):
     // compared where both sides have one.
     if let (Some(r), Some(f)) = (empty(&real), empty(fixture)) {
@@ -219,7 +362,14 @@ pub(crate) fn diff(what: &str, real: &SectionView, fixture: &Value, o: Opts) -> 
         }
     }
     // How the sizes were measured follows the machine (the disk MFT or folder by folder).
-    let status = |v: &Value| format!("{} / {}", s(&v["status"]["badge"]), s(&v["status"]["text"]).replace("folders measured one by one", "sizes from the disk MFT"));
+    let status = |v: &Value| {
+        format!(
+            "{} / {}",
+            s(&v["status"]["badge"]),
+            s(&v["status"]["text"])
+                .replace("folders measured one by one", "sizes from the disk MFT")
+        )
+    };
     check("status", status(&real), status(fixture));
     check("footer", s(&real["footer"]), s(&fixture["footer"]));
     if o.job {
@@ -230,12 +380,20 @@ pub(crate) fn diff(what: &str, real: &SectionView, fixture: &Value, o: Opts) -> 
         // The notes follow what happened (files that stayed): every note the builder writes is one the fixture knows.
         let known = report_notes(fixture);
         for note in report_notes(&real) {
-            let expected = if known.contains(&note) { note.clone() } else { format!("(one of {known:?})") };
+            let expected = if known.contains(&note) {
+                note.clone()
+            } else {
+                format!("(one of {known:?})")
+            };
             check("report note", note, expected);
         }
     }
     if o.notices {
-        check("notices", format!("{:?}", notices(&real)), format!("{:?}", notices(fixture)));
+        check(
+            "notices",
+            format!("{:?}", notices(&real)),
+            format!("{:?}", notices(fixture)),
+        );
     }
     out
 }
@@ -251,7 +409,14 @@ const KNOWN: &[(&str, &str, &str)] = &[(
 
 /// The differences that are not a known one.
 pub(crate) fn unknown(all: &[String]) -> Vec<String> {
-    all.iter().filter(|d| !KNOWN.iter().any(|(start, contains, _)| d.starts_with(start) && d.contains(contains))).cloned().collect()
+    all.iter()
+        .filter(|d| {
+            !KNOWN
+                .iter()
+                .any(|(start, contains, _)| d.starts_with(start) && d.contains(contains))
+        })
+        .cloned()
+        .collect()
 }
 
 /// The nouns whose count agrees with them: (singular, plural).
@@ -275,18 +440,29 @@ pub(crate) fn count_problems(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     for (i, token) in tokens.iter().enumerate() {
         let number = token.trim_matches(|c: char| !c.is_ascii_digit() && c != ',');
-        if number.is_empty() || !number.chars().all(|c| c.is_ascii_digit() || c == ',') || !number.starts_with(|c: char| c.is_ascii_digit()) {
+        if number.is_empty()
+            || !number.chars().all(|c| c.is_ascii_digit() || c == ',')
+            || !number.starts_with(|c: char| c.is_ascii_digit())
+        {
             continue;
         }
         let value: u64 = number.replace(',', "").parse().unwrap_or(0);
-        let word = tokens.get(i + 1).map(|w| w.trim_matches(|c: char| !c.is_ascii_alphabetic())).unwrap_or("");
-        let counted = NOUNS.iter().find(|(one, many)| word == *one || word == *many);
+        let word = tokens
+            .get(i + 1)
+            .map(|w| w.trim_matches(|c: char| !c.is_ascii_alphabetic()))
+            .unwrap_or("");
+        let counted = NOUNS
+            .iter()
+            .find(|(one, many)| word == *one || word == *many);
         if let Some((one, many)) = counted {
             if value >= 1000 && !number.contains(',') {
                 out.push(format!("`{text}`: {number} is not grouped"));
             }
             if (value == 1 && word == *many) || (value != 1 && word == *one) {
-                out.push(format!("`{text}`: {number} {word} (should be `{}`)", if value == 1 { one } else { many }));
+                out.push(format!(
+                    "`{text}`: {number} {word} (should be `{}`)",
+                    if value == 1 { one } else { many }
+                ));
             }
         }
     }
@@ -297,8 +473,13 @@ pub(crate) fn count_problems(text: &str) -> Vec<String> {
 pub(crate) fn walk(v: &Value, at: &str, out: &mut Vec<(String, String)>) {
     match v {
         Value::String(t) => out.push((at.to_string(), t.clone())),
-        Value::Array(a) => a.iter().enumerate().for_each(|(i, c)| walk(c, &format!("{at}[{i}]"), out)),
-        Value::Object(m) => m.iter().for_each(|(k, c)| walk(c, &format!("{at}.{k}"), out)),
+        Value::Array(a) => a
+            .iter()
+            .enumerate()
+            .for_each(|(i, c)| walk(c, &format!("{at}[{i}]"), out)),
+        Value::Object(m) => m
+            .iter()
+            .for_each(|(k, c)| walk(c, &format!("{at}.{k}"), out)),
         _ => {}
     }
 }
@@ -309,9 +490,15 @@ pub(crate) fn view_problems(what: &str, v: &Value) -> Vec<String> {
     walk(v, what, &mut strings);
     let mut out = Vec::new();
     for (at, text) in &strings {
-        out.extend(count_problems(text).into_iter().map(|p| format!("{at}: {p}")));
+        out.extend(
+            count_problems(text)
+                .into_iter()
+                .map(|p| format!("{at}: {p}")),
+        );
         if at.contains(".cells[") && text.len() >= 4 && text.chars().all(|c| c.is_ascii_digit()) {
-            out.push(format!("{at}: `{text}` is a count of 1000 or more without grouping"));
+            out.push(format!(
+                "{at}: `{text}` is a count of 1000 or more without grouping"
+            ));
         }
     }
     out
@@ -324,11 +511,20 @@ mod tests {
     #[test]
     fn norm_hides_numbers_sizes_and_plural_endings_only() {
         assert_eq!(norm("Clean 8 items"), norm("Clean 1 item"));
-        assert_eq!(norm("1.54 GB to delete (46,999 files)"), "N to delete (N file)");
+        assert_eq!(
+            norm("1.54 GB to delete (46,999 files)"),
+            "N to delete (N file)"
+        );
         assert_eq!(norm("Winapp2: version 260915"), "Winapp2: version N");
-        assert_eq!(norm("5 selected · 2 of 7 sessions"), "N selected · N of N session");
+        assert_eq!(
+            norm("5 selected · 2 of 7 sessions"),
+            "N selected · N of N session"
+        );
         assert_ne!(norm("Clean items"), norm("Clean file"));
-        assert_eq!(norm("Fixed 1 issue. 1 not fixed"), "Fixed N issue. N not fixed");
+        assert_eq!(
+            norm("Fixed 1 issue. 1 not fixed"),
+            "Fixed N issue. N not fixed"
+        );
     }
 
     /// The scan finds the two bug classes (and only them).
@@ -340,8 +536,15 @@ mod tests {
         assert_eq!(count_problems("(46999 files)").len(), 1);
         assert_eq!(count_problems("1 items left").len(), 1);
         assert_eq!(count_problems("3 folder removed").len(), 1);
-        assert_eq!(view_problems("v", &serde_json::json!({"rows": [{"cells": ["18204"]}]})).len(), 1);
-        assert!(view_problems("v", &serde_json::json!({"rows": [{"cells": ["18,204", "512"]}]})).is_empty());
+        assert_eq!(
+            view_problems("v", &serde_json::json!({"rows": [{"cells": ["18204"]}]})).len(),
+            1
+        );
+        assert!(view_problems(
+            "v",
+            &serde_json::json!({"rows": [{"cells": ["18,204", "512"]}]})
+        )
+        .is_empty());
     }
 
     /// The fixture itself carries neither bug class, anywhere.

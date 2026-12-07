@@ -10,10 +10,17 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use xiox_app::tray::{AutoClean, SentinelSettings};
 use xiox_core::app::Core;
 use xiox_core::notify::SectionId;
-use xiox_core::view::{AboutView, AppInfo, CleanupIntent, DevIntent, RegistryIntent, SectionView, SentinelView, StorageIntent};
+use xiox_core::view::{
+    AboutView, AppInfo, CleanupIntent, ConfirmationsView, DevIntent, RegistryIntent, SectionView,
+    SentinelView, StorageIntent,
+};
 
 fn sentinel_error(message: String) -> CmdError {
-    if message == crate::sentinel::NOT_HERE { CmdError::refused(message) } else { CmdError::failed(message) }
+    if message == crate::sentinel::NOT_HERE {
+        CmdError::refused(message)
+    } else {
+        CmdError::failed(message)
+    }
 }
 
 pub struct RealBackend {
@@ -51,6 +58,14 @@ impl Backend for RealBackend {
 
     fn autoclean_set(&self, chosen: AutoClean) -> CmdResult<SentinelView> {
         self.sentinel.set_auto(chosen).map_err(sentinel_error)
+    }
+
+    fn confirmations(&self) -> ConfirmationsView {
+        self.core().confirmations()
+    }
+
+    fn confirmations_reset(&self) -> CmdResult<ConfirmationsView> {
+        self.core().reset_confirmations().map_err(CmdError::failed)
     }
 
     fn show(&self, s: SectionId) -> SectionView {
@@ -112,13 +127,22 @@ mod tests {
         // `--only-root`: settings in memory, nothing written, and nothing searched outside this folder.
         let dev = DevState::only_root(PathBuf::from(r"C:\xiox-test-nowhere"), Section::Projects);
         let core = Core::with_states(
-            CoreOptions { version: "t".into(), admin: false, only_root: None, load_rules: false, update_rules: false },
+            CoreOptions {
+                version: "t".into(),
+                admin: false,
+                only_root: None,
+                load_rules: false,
+                update_rules: false,
+            },
             Arc::new(NoNotifier),
             CleanupState::with(Vec::new(), Vec::new(), CleanupWorkers { job: quiet }),
             RegistryState::new(),
             dev,
         );
-        RealBackend::new(Arc::new(Mutex::new(core)), crate::sentinel::Sentinel::new(false))
+        RealBackend::new(
+            Arc::new(Mutex::new(core)),
+            crate::sentinel::Sentinel::new(false),
+        )
     }
 
     /// The state's reason reaches the page as a refusal, and nothing started.
@@ -126,10 +150,15 @@ mod tests {
     fn a_refusal_of_the_state_is_a_refused_command_error() {
         let b = backend();
         let e = b.cleanup(CleanupIntent::Confirm).unwrap_err();
-        assert_eq!((e.kind, e.message.as_str()), ("refused", xiox_core::dev::NO_DIALOG));
+        assert_eq!(
+            (e.kind, e.message.as_str()),
+            ("refused", xiox_core::dev::NO_DIALOG)
+        );
         let e = b.developers(DevIntent::Permanent).unwrap_err();
         assert_eq!(e.kind, "refused");
-        let e = b.registry(RegistryIntent::Fix { backup: false }).unwrap_err();
+        let e = b
+            .registry(RegistryIntent::Fix { backup: false })
+            .unwrap_err();
         assert_eq!(e.kind, "refused");
         assert!(!b.is_fake());
         assert_eq!(b.report_text(SectionId::Cleanup), None);

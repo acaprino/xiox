@@ -27,7 +27,10 @@ impl DevState {
             title: self.section.name().to_string(),
             subtitle: self.subtitle(),
             columns: columns(self.section),
-            bulk: self.view == View::Scanned && !busy && self.confirm.is_none() && self.section != Section::Copies,
+            bulk: self.view == View::Scanned
+                && !busy
+                && self.confirm.is_none()
+                && self.section != Section::Copies,
             empty: self.empty_view(rows.is_empty()),
             rows,
             notices: self.notices_view(),
@@ -53,11 +56,20 @@ impl DevState {
         }
         Some(match &self.tick {
             Some(t) => JobView {
-                label: if self.cancelling() { "Cancelling…" } else { "Cleaning…" }.into(),
+                label: if self.cancelling() {
+                    "Cancelling…"
+                } else {
+                    "Cleaning…"
+                }
+                .into(),
                 fraction: tick_fraction(t),
                 detail: Some(tick_text(t)),
             },
-            None => JobView { label: self.text.clone(), fraction: self.progress, detail: None },
+            None => JobView {
+                label: self.text.clone(),
+                fraction: self.progress,
+                detail: None,
+            },
         })
     }
 
@@ -66,17 +78,38 @@ impl DevState {
         let (badge, text) = match (self.view, &self.scan, &self.cleaned) {
             (View::Empty, _, _) if busy => ("Analyzing".to_string(), String::new()),
             (View::Empty, _, _) => ("Ready".to_string(), "No analysis yet".to_string()),
-            (View::Cleaned, _, _) if busy => (if self.cancelling() { "Cancelling" } else { "Cleaning" }.to_string(), String::new()),
+            (View::Cleaned, _, _) if busy => (
+                if self.cancelling() {
+                    "Cancelling"
+                } else {
+                    "Cleaning"
+                }
+                .to_string(),
+                String::new(),
+            ),
             (View::Scanned, Some(scan), _) if self.section == Section::Copies => {
-                let found: Vec<&xiox_project::Item> = self.copies().flat_map(|s| s.items.iter()).filter(|i| self.copy_item(i)).collect();
+                let found: Vec<&xiox_project::Item> = self
+                    .copies()
+                    .flat_map(|s| s.items.iter())
+                    .filter(|i| self.copy_item(i))
+                    .collect();
                 let size = found.iter().filter_map(|i| i.bytes).sum();
                 (
                     "Analysis done".to_string(),
-                    format!("{} · {}{}", plural(found.len(), "copy", "copies"), sys::fmt_size(size), self.copies_time()),
+                    format!(
+                        "{} · {}{}",
+                        plural(found.len(), "copy", "copies"),
+                        sys::fmt_size(size),
+                        self.copies_time()
+                    ),
                 )
             }
             (View::Scanned, Some(scan), _) => {
-                let how = if scan.backend == "mft" { "sizes from the disk MFT" } else { "folders measured one by one" };
+                let how = if scan.backend == "mft" {
+                    "sizes from the disk MFT"
+                } else {
+                    "folders measured one by one"
+                };
                 (
                     "Analysis done".to_string(),
                     format!(
@@ -92,35 +125,53 @@ impl DevState {
             (View::Scanned, None, _) => ("Analysis done".to_string(), String::new()),
             (View::Cleaned, _, c) => (
                 cleaned_title(c.as_ref(), false).to_string(),
-                c.as_ref().map_or_else(String::new, |c| format!("{} freed", sys::fmt_size(c.report.freed_bytes))),
+                c.as_ref().map_or_else(String::new, |c| {
+                    format!("{} freed", sys::fmt_size(c.report.freed_bytes))
+                }),
             ),
         };
         StatusView { badge, text }
     }
 
     fn nav_view(&self) -> Vec<NavItem> {
-        [(Section::Projects, "projects"), (Section::Worktrees, "worktrees"), (Section::Copies, "copies"), (Section::Sessions, "sessions")]
-            .into_iter()
-            .map(|(s, id)| {
-                let picked = self
-                    .scan
-                    .as_ref()
-                    .map_or(0, |scan| section_stats(scan, s, &self.sel_artifacts, &self.sel_worktrees, &self.sel_sessions).0);
-                let bytes = self.scan.as_ref().map(|scan| match s {
-                    Section::Projects => scan.projects.iter().map(|r| r.reclaimable_bytes).sum(),
-                    Section::Worktrees => scan.worktrees.iter().map(|r| r.reclaimable_bytes).sum(),
-                    Section::Sessions => scan.archived.iter().map(|a| a.bytes).sum(),
-                    Section::Copies => self.copies().flat_map(|s| s.items.iter()).filter(|i| self.copy_item(i)).filter_map(|i| i.bytes).sum(),
-                });
-                NavItem {
-                    id: id.into(),
-                    name: s.name().into(),
-                    note: (picked > 0).then(|| selected_text(s, picked)),
-                    bytes,
-                    active: self.section == s,
-                }
-            })
-            .collect()
+        [
+            (Section::Projects, "projects"),
+            (Section::Worktrees, "worktrees"),
+            (Section::Copies, "copies"),
+            (Section::Sessions, "sessions"),
+        ]
+        .into_iter()
+        .map(|(s, id)| {
+            let picked = self.scan.as_ref().map_or(0, |scan| {
+                section_stats(
+                    scan,
+                    s,
+                    &self.sel_artifacts,
+                    &self.sel_worktrees,
+                    &self.sel_sessions,
+                )
+                .0
+            });
+            let bytes = self.scan.as_ref().map(|scan| match s {
+                Section::Projects => scan.projects.iter().map(|r| r.reclaimable_bytes).sum(),
+                Section::Worktrees => scan.worktrees.iter().map(|r| r.reclaimable_bytes).sum(),
+                Section::Sessions => scan.archived.iter().map(|a| a.bytes).sum(),
+                Section::Copies => self
+                    .copies()
+                    .flat_map(|s| s.items.iter())
+                    .filter(|i| self.copy_item(i))
+                    .filter_map(|i| i.bytes)
+                    .sum(),
+            });
+            NavItem {
+                id: id.into(),
+                name: s.name().into(),
+                note: (picked > 0).then(|| selected_text(s, picked)),
+                bytes,
+                active: self.section == s,
+            }
+        })
+        .collect()
     }
 
     fn options_view(&self) -> Vec<OptionView> {
@@ -189,7 +240,11 @@ impl DevState {
             },
         ];
         if let Some(e) = &self.settings_err {
-            v.push(OptionView::Text { text: format!("Settings not saved: {e}"), tone: Tone::Error, hint: None });
+            v.push(OptionView::Text {
+                text: format!("Settings not saved: {e}"),
+                tone: Tone::Error,
+                hint: None,
+            });
         }
         v
     }
@@ -210,7 +265,9 @@ impl DevState {
 
     /// The rows of the open list, each sub-heading with the box of the rows under it.
     pub(super) fn rows(&self) -> Vec<RowView> {
-        let Some(scan) = self.scan.as_ref().filter(|_| self.view == View::Scanned) else { return Vec::new() };
+        let Some(scan) = self.scan.as_ref().filter(|_| self.view == View::Scanned) else {
+            return Vec::new();
+        };
         let mut rows = match self.section {
             Section::Projects => self.project_rows(scan),
             Section::Worktrees => self.worktree_rows(scan),
@@ -244,7 +301,14 @@ impl DevState {
         let (loose, tree) = folder_tree(&scan.projects, &parents);
         let mut rows = Vec::new();
         for i in loose {
-            self.push_project(&mut rows, scan, &inside, i, None, scan.projects[i].name.clone());
+            self.push_project(
+                &mut rows,
+                scan,
+                &inside,
+                i,
+                None,
+                scan.projects[i].name.clone(),
+            );
         }
         for folder in &tree {
             self.push_folder(&mut rows, scan, &inside, folder, None);
@@ -254,30 +318,63 @@ impl DevState {
 
     /// A folder's heading (named after the part of its path below the folder above it: the tree says the rest), then the
     /// folders and the projects inside it.
-    fn push_folder(&self, rows: &mut Vec<RowView>, scan: &DevScan, inside: &[Vec<usize>], folder: &Folder, above: Option<(&Folder, &str)>) {
+    fn push_folder(
+        &self,
+        rows: &mut Vec<RowView>,
+        scan: &DevScan,
+        inside: &[Vec<usize>],
+        folder: &Folder,
+        above: Option<(&Folder, &str)>,
+    ) {
         let id = format!("{FOLDER_ROW}{}", folder.path.display());
         let name = match above {
-            Some((up, _)) => folder.path.components().skip(up.path.components().count()).collect::<PathBuf>().display().to_string(),
+            Some((up, _)) => folder
+                .path
+                .components()
+                .skip(up.path.components().count())
+                .collect::<PathBuf>()
+                .display()
+                .to_string(),
             None => folder.path.display().to_string(),
         };
-        rows.push(RowView { parent: above.map(|(_, up)| up.to_string()), name, ..blank_row(id.clone(), RowKind::Header) });
+        rows.push(RowView {
+            parent: above.map(|(_, up)| up.to_string()),
+            name,
+            ..blank_row(id.clone(), RowKind::Header)
+        });
         for inner in &folder.folders {
             self.push_folder(rows, scan, inside, inner, Some((folder, &id)));
         }
         for &i in &folder.projects {
-            self.push_project(rows, scan, inside, i, Some(&id), scan.projects[i].name.clone());
+            self.push_project(
+                rows,
+                scan,
+                inside,
+                i,
+                Some(&id),
+                scan.projects[i].name.clone(),
+            );
         }
     }
 
     /// A project's row, its folders to clean under it, then the projects inside it (`inside[i]`), each named after its
     /// path below this one. Its size is what it and the projects inside it free; its box is about its own folders.
-    fn push_project(&self, rows: &mut Vec<RowView>, scan: &DevScan, inside: &[Vec<usize>], i: usize, parent: Option<&str>, name: String) {
+    fn push_project(
+        &self,
+        rows: &mut Vec<RowView>,
+        scan: &DevScan,
+        inside: &[Vec<usize>],
+        i: usize,
+        parent: Option<&str>,
+        name: String,
+    ) {
         let r = &scan.projects[i];
         let total = freed_with_inside(&scan.projects, inside, i);
         let mode = self.mode_text();
         let free = status_allows(r);
         let locked = (!free).then(|| locked_why(r));
-        let only_caution = !r.artifacts.is_empty() && r.artifacts.iter().all(|a| a.level == Level::Caution);
+        let only_caution =
+            !r.artifacts.is_empty() && r.artifacts.iter().all(|a| a.level == Level::Caution);
         let check = if r.artifacts.is_empty() || only_caution {
             Check::None
         } else {
@@ -297,7 +394,10 @@ impl DevState {
         if !inside[i].is_empty() {
             detail.push(("with sub-projects".into(), sys::fmt_size(total)));
         }
-        if let Some(why) = locked.clone().or_else(|| (!r.reason.is_empty()).then(|| r.reason.clone())) {
+        if let Some(why) = locked
+            .clone()
+            .or_else(|| (!r.reason.is_empty()).then(|| r.reason.clone()))
+        {
             detail.push(("why".into(), why));
         }
         let id = format!("p:{}", r.id);
@@ -308,7 +408,11 @@ impl DevState {
             name,
             // Flat: the full path says where the project is (inside which other one), also on a row that cannot be ticked;
             // the reason, and why it cannot be ticked, stay in the details.
-            sub: if flat { Some(r.root.display().to_string()) } else { (!r.reason.is_empty()).then(|| r.reason.clone()) },
+            sub: if flat {
+                Some(r.root.display().to_string())
+            } else {
+                (!r.reason.is_empty()).then(|| r.reason.clone())
+            },
             cells: vec![date],
             bytes: Some(total),
             muted: !free,
@@ -330,7 +434,11 @@ impl DevState {
             }
             rows.push(RowView {
                 parent: Some(id.clone()),
-                check: if self.sel_artifacts.contains(&a.id) { Check::On } else { Check::Off },
+                check: if self.sel_artifacts.contains(&a.id) {
+                    Check::On
+                } else {
+                    Check::Off
+                },
                 enabled: free,
                 name: a.label.clone(),
                 sub: (!a.note.is_empty()).then(|| a.note.clone()),
@@ -343,7 +451,14 @@ impl DevState {
             });
         }
         for &k in &inside[i] {
-            self.push_project(rows, scan, inside, k, Some(&id), path_below(&scan.projects[k].root, &r.root));
+            self.push_project(
+                rows,
+                scan,
+                inside,
+                k,
+                Some(&id),
+                path_below(&scan.projects[k].root, &r.root),
+            );
         }
     }
 
@@ -351,7 +466,11 @@ impl DevState {
     fn copies_time(&self) -> String {
         self.relations.as_ref().map_or_else(String::new, |r| {
             let s = (r.elapsed_ms + 500) / 1000;
-            let short = if r.looked < r.projects { format!(" ({} of {} projects)", r.looked, r.projects) } else { String::new() };
+            let short = if r.looked < r.projects {
+                format!(" ({} of {} projects)", r.looked, r.projects)
+            } else {
+                String::new()
+            };
             format!(" · copies searched in {s} s{short}")
         })
     }
@@ -365,7 +484,9 @@ impl DevState {
     /// chosen share of files in the project's history (worktrees are their own category; a name alone is nothing).
     fn copy_item(&self, item: &xiox_project::Item) -> bool {
         match item.why {
-            xiox_project::Why::SameContent { sampled, found } => found * 100 >= self.copy_share() * sampled,
+            xiox_project::Why::SameContent { sampled, found } => {
+                found * 100 >= self.copy_share() * sampled
+            }
             _ => item.category == xiox_project::Category::Copies,
         }
     }
@@ -378,7 +499,10 @@ impl DevState {
     /// The copies under their project, largest first; no boxes (look only).
     fn copy_rows(&self) -> Vec<RowView> {
         let mut rows = Vec::new();
-        let mut scans: Vec<&xiox_project::ProjectScan> = self.copies().filter(|s| s.items.iter().any(|i| self.copy_item(i))).collect();
+        let mut scans: Vec<&xiox_project::ProjectScan> = self
+            .copies()
+            .filter(|s| s.items.iter().any(|i| self.copy_item(i)))
+            .collect();
         scans.sort_by_key(|s| path_key(&s.project.root));
         for scan in scans {
             let head = format!("{COPIES_ROW}{}", scan.project.root.display());
@@ -395,13 +519,19 @@ impl DevState {
                 let mut detail = vec![
                     ("item".to_string(), folder_name(path)),
                     ("folder".to_string(), path.display().to_string()),
-                    ("project".to_string(), scan.project.root.display().to_string()),
+                    (
+                        "project".to_string(),
+                        scan.project.root.display().to_string(),
+                    ),
                     ("state".to_string(), state.clone()),
                     ("size".to_string(), size.clone()),
                     ("level".to_string(), copy_level_word(item).to_string()),
                 ];
                 if let xiox_project::Why::SameContent { sampled, found } = item.why {
-                    detail.push(("compared".into(), format!("{found} of {sampled} files are in the project's history")));
+                    detail.push((
+                        "compared".into(),
+                        format!("{found} of {sampled} files are in the project's history"),
+                    ));
                 }
                 if let Some(why) = &blocked {
                     detail.push(("why".into(), why.clone()));
@@ -426,37 +556,60 @@ impl DevState {
 
     /// The worktrees under their main repository; those made by hand last, under their own heading, with no box.
     fn worktree_rows(&self, scan: &DevScan) -> Vec<RowView> {
-        let repo = |r: &ProjectReport| r.git.main_worktree.as_deref().map_or_else(|| "—".to_string(), folder_name);
+        let repo = |r: &ProjectReport| {
+            r.git
+                .main_worktree
+                .as_deref()
+                .map_or_else(|| "—".to_string(), folder_name)
+        };
         let mut managed = Vec::new();
         for (i, r) in scan.worktrees.iter().enumerate() {
             let on = selectable(r);
             let nothing = nothing_to_remove(r);
             // Why the box is off: nothing to take out, or the worktree is in use / blocked.
-            let blocked = (!on).then(|| nothing.map(str::to_string).unwrap_or_else(|| locked_why(r)));
+            let blocked =
+                (!on).then(|| nothing.map(str::to_string).unwrap_or_else(|| locked_why(r)));
             let mut detail = vec![
                 ("item".to_string(), r.name.clone()),
                 ("folder".to_string(), r.root.display().to_string()),
                 ("size".to_string(), sys::fmt_size(r.reclaimable_bytes)),
                 ("mode".to_string(), "permanently (git)".to_string()),
             ];
-            if let Some(why) = blocked.clone().or_else(|| (!r.reason.is_empty()).then(|| r.reason.clone())) {
+            if let Some(why) = blocked
+                .clone()
+                .or_else(|| (!r.reason.is_empty()).then(|| r.reason.clone()))
+            {
                 detail.push(("why".into(), why));
             }
-            managed.push((r.git.main_worktree.as_deref(), RowView {
-                check: if self.sel_worktrees.get(i).copied().unwrap_or(false) { Check::On } else { Check::Off },
-                enabled: on,
-                name: r.name.clone(),
-                sub: Some(r.root.display().to_string()),
-                cells: vec![repo(r), nothing.map_or_else(|| r.reason.clone(), str::to_string)],
-                bytes: Some(r.reclaimable_bytes),
-                muted: !on,
-                why: blocked,
-                detail,
-                ..blank_row(format!("w:{}", r.id), RowKind::Item)
-            }));
+            managed.push((
+                r.git.main_worktree.as_deref(),
+                RowView {
+                    check: if self.sel_worktrees.get(i).copied().unwrap_or(false) {
+                        Check::On
+                    } else {
+                        Check::Off
+                    },
+                    enabled: on,
+                    name: r.name.clone(),
+                    sub: Some(r.root.display().to_string()),
+                    cells: vec![
+                        repo(r),
+                        nothing.map_or_else(|| r.reason.clone(), str::to_string),
+                    ],
+                    bytes: Some(r.reclaimable_bytes),
+                    muted: !on,
+                    why: blocked,
+                    detail,
+                    ..blank_row(format!("w:{}", r.id), RowKind::Item)
+                },
+            ));
         }
         let mut rows = under_headings(managed, REPO_ROW, |repo, n| {
-            format!("{} ({})", repo.map_or_else(|| "No main repository".to_string(), folder_name), plural(n, "worktree", "worktrees"))
+            format!(
+                "{} ({})",
+                repo.map_or_else(|| "No main repository".to_string(), folder_name),
+                plural(n, "worktree", "worktrees")
+            )
         });
         if !scan.other_worktrees.is_empty() {
             rows.push(RowView {
@@ -491,7 +644,11 @@ impl DevState {
             .enumerate()
             .map(|(i, s)| {
                 let free = s.blocked.is_none();
-                let (bytes, size_text) = if s.file.is_some() { (Some(s.bytes), None) } else { (None, Some(session_size(s))) };
+                let (bytes, size_text) = if s.file.is_some() {
+                    (Some(s.bytes), None)
+                } else {
+                    (None, Some(session_size(s)))
+                };
                 let mut detail = vec![
                     ("item".to_string(), session_label(s)),
                     ("size".to_string(), session_size(s)),
@@ -501,12 +658,18 @@ impl DevState {
                     detail.push(("why".into(), why.clone()));
                 }
                 let row = RowView {
-                    check: if self.sel_sessions.get(i).copied().unwrap_or(false) { Check::On } else { Check::Off },
+                    check: if self.sel_sessions.get(i).copied().unwrap_or(false) {
+                        Check::On
+                    } else {
+                        Check::Off
+                    },
                     enabled: free,
                     name: session_title(s),
                     cells: vec![
                         agent_label(s.agent).to_string(),
-                        s.cwd.as_deref().map_or_else(|| "—".to_string(), folder_name),
+                        s.cwd
+                            .as_deref()
+                            .map_or_else(|| "—".to_string(), folder_name),
                         s.updated_ms.map_or_else(|| "—".to_string(), fmt_date),
                     ],
                     bytes,
@@ -514,13 +677,20 @@ impl DevState {
                     muted: !free,
                     why: s.blocked.clone(),
                     detail,
-                    ..blank_row(format!("s:{}:{}", session_agent_id(s.agent), s.id), RowKind::Item)
+                    ..blank_row(
+                        format!("s:{}:{}", session_agent_id(s.agent), s.id),
+                        RowKind::Item,
+                    )
                 };
                 (s.cwd.as_deref(), row)
             })
             .collect();
         under_headings(rows, PROJECT_ROW, |project, n| {
-            format!("{} ({})", project.map_or_else(|| "No project".to_string(), folder_name), plural(n, "session", "sessions"))
+            format!(
+                "{} ({})",
+                project.map_or_else(|| "No project".to_string(), folder_name),
+                plural(n, "session", "sessions")
+            )
         })
     }
 
@@ -548,16 +718,30 @@ impl DevState {
     /// The warnings of the analysis on screen and of the search for copies, for the sidebar. The failure of the
     /// analysis itself is not here: it stays over the list.
     fn warnings_view(&self) -> Vec<String> {
-        let Some(scan) = self.scan.as_ref().filter(|_| self.view == View::Scanned) else { return Vec::new() };
+        let Some(scan) = self.scan.as_ref().filter(|_| self.view == View::Scanned) else {
+            return Vec::new();
+        };
         let mut warnings = scan.warnings.clone();
-        warnings.extend(self.relations.iter().flat_map(|r| r.warnings.iter().cloned()));
+        warnings.extend(
+            self.relations
+                .iter()
+                .flat_map(|r| r.warnings.iter().cloned()),
+        );
         warnings.retain(|w| w.as_str() != ANALYSIS_FAILED);
         warnings
     }
 
     fn notices_view(&self) -> Vec<NoticeView> {
-        let warn = |text: String, more: Vec<String>| NoticeView { tone: Tone::Warn, text, more };
-        let error = |text: String| NoticeView { tone: Tone::Error, text, more: Vec::new() };
+        let warn = |text: String, more: Vec<String>| NoticeView {
+            tone: Tone::Warn,
+            text,
+            more,
+        };
+        let error = |text: String| NoticeView {
+            tone: Tone::Error,
+            text,
+            more: Vec::new(),
+        };
         let mut v = Vec::new();
         if let (View::Scanned, Some(scan)) = (self.view, &self.scan) {
             if let Some(n) = &self.notice {
@@ -579,12 +763,23 @@ impl DevState {
     fn actions_view(&self, selected: usize) -> Vec<ActionView> {
         let busy = self.busy();
         let unlocked = !busy && self.confirm.is_none();
-        let mut v = vec![ActionView { id: "analyze".into(), label: "Analyze".into(), key: Some("a".into()), enabled: unlocked, primary: false }];
+        let mut v = vec![ActionView {
+            id: "analyze".into(),
+            label: "Analyze".into(),
+            key: Some("a".into()),
+            enabled: unlocked,
+            primary: false,
+        }];
         if busy && self.cancel.is_some() {
             let cancelling = self.cancelling();
             v.push(ActionView {
                 id: "cancel".into(),
-                label: if cancelling { "Cancelling…" } else { "Cancel" }.into(),
+                label: if cancelling {
+                    "Cancelling…"
+                } else {
+                    "Cancel"
+                }
+                .into(),
                 key: Some("Esc".into()),
                 enabled: !cancelling,
                 primary: false,
@@ -611,13 +806,23 @@ impl DevState {
         if !c.shortfall.is_empty() {
             text.push(shortfall_text(&c.shortfall));
         }
-        let button = |id: &str, label: String, enabled: bool, primary: bool| ButtonView { id: id.into(), label, enabled, primary };
+        let button = |id: &str, label: String, enabled: bool, primary: bool| ButtonView {
+            id: id.into(),
+            label,
+            enabled,
+            primary,
+        };
         // With a Recycle Bin too small there is one way forward: «Permanently».
         let mut buttons = if c.shortfall.is_empty() {
             vec![button("clean", confirm_button(c), ready, true)]
         } else {
             // The section's verb and its object, with the word that says it is for good: "Delete 3 sessions permanently".
-            vec![button("permanent", format!("{} permanently", confirm_button(c)), ready, true)]
+            vec![button(
+                "permanent",
+                format!("{} permanently", confirm_button(c)),
+                ready,
+                true,
+            )]
         };
         buttons.push(button("cancel", "Cancel".into(), true, false));
         Some(DialogView {
@@ -633,22 +838,32 @@ impl DevState {
             caution_title: (!c.cautions.is_empty()).then(|| caution_title(c.cautions.len())),
             cautions: c.cautions.clone(),
             ack: (!c.cautions.is_empty()).then_some(c.ack),
+            remember: confirm_can_remember(c).then_some(c.remember),
             error: c.error.clone(),
             buttons,
         })
     }
 
     fn report_view(&self) -> Option<ReportView> {
-        let c = self.cleaned.as_ref().filter(|_| self.view == View::Cleaned && !self.busy())?;
+        let c = self
+            .cleaned
+            .as_ref()
+            .filter(|_| self.view == View::Cleaned && !self.busy())?;
         let r = &c.report;
         let mut notes = Vec::new();
         for e in &c.errors {
-            notes.push(NoticeView { tone: Tone::Error, text: e.clone(), more: Vec::new() });
+            notes.push(NoticeView {
+                tone: Tone::Error,
+                text: e.clone(),
+                more: Vec::new(),
+            });
         }
         if !c.errors.is_empty() {
             notes.push(NoticeView {
                 tone: Tone::Error,
-                text: "That part was not touched. Press “Analyze” to analyze again before retrying.".into(),
+                text:
+                    "That part was not touched. Press “Analyze” to analyze again before retrying."
+                        .into(),
                 more: Vec::new(),
             });
         }
@@ -668,11 +883,19 @@ impl DevState {
             });
         }
         if c.is_empty() && c.errors.is_empty() && !c.interrupted {
-            notes.push(NoticeView { tone: Tone::Info, text: "Nothing to clean.".into(), more: Vec::new() });
+            notes.push(NoticeView {
+                tone: Tone::Info,
+                text: "Nothing to clean.".into(),
+                more: Vec::new(),
+            });
         }
         let lines = |list: &[(PathBuf, String)]| -> Vec<ReportLine> {
             list.iter()
-                .map(|(path, why)| ReportLine { item: c.label(path), why: why.clone(), path: path.display().to_string() })
+                .map(|(path, why)| ReportLine {
+                    item: c.label(path),
+                    why: why.clone(),
+                    path: path.display().to_string(),
+                })
                 .collect()
         };
         Some(ReportView {
@@ -689,20 +912,34 @@ impl DevState {
             failed: lines(&r.failed),
             items: Vec::new(),
             can_save: !c.is_empty(),
-            saved: self.saved.as_ref().map(|(text, ok)| SavedView { text: text.clone(), ok: *ok }),
+            saved: self.saved.as_ref().map(|(text, ok)| SavedView {
+                text: text.clone(),
+                ok: *ok,
+            }),
         })
     }
 
     fn footer(&self, selected: usize, bytes: u64) -> Option<String> {
         // Nothing can be ticked in Copies: no «Selected» line there.
-        self.scan.as_ref().filter(|_| self.view == View::Scanned && self.section != Section::Copies).map(|_| {
-            format!("Selected in {}: {} · {}", self.section.name(), sys::fmt_size(bytes), selection_text(self.section, selected))
-        })
+        self.scan
+            .as_ref()
+            .filter(|_| self.view == View::Scanned && self.section != Section::Copies)
+            .map(|_| {
+                format!(
+                    "Selected in {}: {} · {}",
+                    self.section.name(),
+                    sys::fmt_size(bytes),
+                    selection_text(self.section, selected)
+                )
+            })
     }
 }
 
 fn columns(s: Section) -> Vec<ColumnView> {
-    let col = |title: &str, kind| ColumnView { title: title.into(), kind };
+    let col = |title: &str, kind| ColumnView {
+        title: title.into(),
+        kind,
+    };
     match s {
         Section::Projects => vec![
             col("Project · folder", ColumnKind::Name),
@@ -752,10 +989,20 @@ fn project_level_view(l: xiox_project::Level) -> LevelView {
 /// The `State` column of a copy.
 fn copy_state(why: &xiox_project::Why) -> String {
     match why {
-        xiox_project::Why::SameContent { sampled, found } => format!("{}% the same files", found * 100 / (*sampled).max(1)),
-        xiox_project::Why::SameRepository { has_own_work: Some(false), .. } => "no own work".into(),
-        xiox_project::Why::SameRepository { has_own_work: Some(true), .. } => "has own work".into(),
-        xiox_project::Why::SameRepository { has_own_work: None, .. } => "not checked".into(),
+        xiox_project::Why::SameContent { sampled, found } => {
+            format!("{}% the same files", found * 100 / (*sampled).max(1))
+        }
+        xiox_project::Why::SameRepository {
+            has_own_work: Some(false),
+            ..
+        } => "no own work".into(),
+        xiox_project::Why::SameRepository {
+            has_own_work: Some(true),
+            ..
+        } => "has own work".into(),
+        xiox_project::Why::SameRepository {
+            has_own_work: None, ..
+        } => "not checked".into(),
         _ => String::new(),
     }
 }
@@ -796,7 +1043,11 @@ impl Folder {
         let at = match self.folders.iter().position(|f| f.key == key) {
             Some(at) => at,
             None => {
-                self.folders.push(Folder { path, key, ..Default::default() });
+                self.folders.push(Folder {
+                    path,
+                    key,
+                    ..Default::default()
+                });
                 self.folders.len() - 1
             }
         };
@@ -806,7 +1057,10 @@ impl Folder {
     /// A folder with no project of its own and a single folder inside it is that folder: `D:\` and `Projects` are one
     /// row, `D:\Projects`.
     fn compact(mut self) -> Folder {
-        self.folders = std::mem::take(&mut self.folders).into_iter().map(Folder::compact).collect();
+        self.folders = std::mem::take(&mut self.folders)
+            .into_iter()
+            .map(Folder::compact)
+            .collect();
         match (self.projects.is_empty(), self.folders.len()) {
             (true, 1) => self.folders.remove(0),
             _ => self,
@@ -818,14 +1072,30 @@ impl Folder {
 /// root (compared with `path_key`, never as a prefix of the text: `app-old` is not inside `app`). A drive's root is never
 /// one: a project there does not hold the whole drive.
 fn nearest_parents(projects: &[ProjectReport]) -> Vec<Option<usize>> {
-    let roots: HashMap<String, usize> =
-        projects.iter().enumerate().filter(|(_, r)| r.root.parent().is_some()).map(|(i, r)| (path_key(&r.root), i)).collect();
-    projects.iter().map(|r| r.root.ancestors().skip(1).find_map(|a| roots.get(&path_key(a)).copied())).collect()
+    let roots: HashMap<String, usize> = projects
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| r.root.parent().is_some())
+        .map(|(i, r)| (path_key(&r.root), i))
+        .collect();
+    projects
+        .iter()
+        .map(|r| {
+            r.root
+                .ancestors()
+                .skip(1)
+                .find_map(|a| roots.get(&path_key(a)).copied())
+        })
+        .collect()
 }
 
 /// What a project and every project inside it free (each counted once: a project has one parent).
 fn freed_with_inside(projects: &[ProjectReport], inside: &[Vec<usize>], i: usize) -> u64 {
-    projects[i].reclaimable_bytes + inside[i].iter().map(|&k| freed_with_inside(projects, inside, k)).sum::<u64>()
+    projects[i].reclaimable_bytes
+        + inside[i]
+            .iter()
+            .map(|&k| freed_with_inside(projects, inside, k))
+            .sum::<u64>()
 }
 
 /// `root` as the path below `up`, an ancestor of it in any spelling (`admin-ui`, `tools\ext`); the whole path if it is not.
@@ -834,7 +1104,10 @@ fn path_below(root: &Path, up: &Path) -> String {
     root.ancestors()
         .find(|a| path_key(a) == key)
         .and_then(|a| root.strip_prefix(a).ok())
-        .map_or_else(|| root.display().to_string(), |below| below.display().to_string())
+        .map_or_else(
+            || root.display().to_string(),
+            |below| below.display().to_string(),
+        )
 }
 
 /// The projects as a tree of the folders they sit in, the folders in the order of their first project: the projects with
@@ -842,7 +1115,11 @@ fn path_below(root: &Path, up: &Path) -> String {
 /// is not in it: it sits under that project.
 fn folder_tree(projects: &[ProjectReport], parents: &[Option<usize>]) -> (Vec<usize>, Vec<Folder>) {
     let mut top = Folder::default();
-    for (i, r) in projects.iter().enumerate().filter(|(i, _)| parents[*i].is_none()) {
+    for (i, r) in projects
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| parents[*i].is_none())
+    {
         let mut at = &mut top;
         let mut path = PathBuf::new();
         for part in r.root.parent().into_iter().flat_map(Path::components) {
@@ -851,13 +1128,20 @@ fn folder_tree(projects: &[ProjectReport], parents: &[Option<usize>]) -> (Vec<us
         }
         at.projects.push(i);
     }
-    (top.projects, top.folders.into_iter().map(Folder::compact).collect())
+    (
+        top.projects,
+        top.folders.into_iter().map(Folder::compact).collect(),
+    )
 }
 
 /// Rows under a sub-heading per folder (a project, a repository): the folders in the order they first come, the rows
 /// without one last, each row's own order kept. `heading` names a folder's sub-heading from the folder and how many
 /// rows it holds; its full path is the sub-heading's second line.
-fn under_headings(rows: Vec<(Option<&Path>, RowView)>, prefix: &str, heading: impl Fn(Option<&Path>, usize) -> String) -> Vec<RowView> {
+fn under_headings(
+    rows: Vec<(Option<&Path>, RowView)>,
+    prefix: &str,
+    heading: impl Fn(Option<&Path>, usize) -> String,
+) -> Vec<RowView> {
     let mut groups: Vec<(Option<&Path>, Vec<RowView>)> = Vec::new();
     for (key, row) in rows {
         match groups.iter_mut().find(|(k, _)| *k == key) {

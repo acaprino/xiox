@@ -7,7 +7,7 @@ import { api, errorText, onView } from './api.ts';
 import { actionIntent, toggleIntent } from './intents.ts';
 import { cycleSort, nextSort } from './rows.ts';
 import { acceptView, createGate, createInflight, createUi, currentFocus, foldedGroups, type UiState } from './state.ts';
-import type { AboutView, AutoClean, AnyIntent, AppInfo, RowView, SectionId, SectionView, SentinelSettings, SentinelView } from './types.ts';
+import type { AboutView, AutoClean, AnyIntent, AppInfo, ConfirmationsView, RowView, SectionId, SectionView, SentinelSettings, SentinelView } from './types.ts';
 import { actionForKey } from './commands.ts';
 
 /** The views of the window: the sections, and Settings, which is the page's own. */
@@ -18,6 +18,7 @@ export class Controller {
   app: AppInfo | null = null;
   about: AboutView | null = null;
   sentinel: SentinelView | null = null;
+  confirmations: ConfirmationsView | null = null;
   /** Says a failure to the person (a notice that stays until it is closed); set by the window. */
   fail: (text: string) => void = () => {};
   /** The words of the first command that failed, while there is nothing to draw: the content says them, with a Retry. */
@@ -105,14 +106,27 @@ export class Controller {
   async openSettings(): Promise<void> {
     if (this.ui.settings || this.view?.dialog != null) return;
     try {
-      this.about = await api.about();
-      this.sentinel = await api.sentinel();
+      const [about, sentinel, confirmations] = await Promise.all([api.about(), api.sentinel(), api.confirmations()]);
+      this.about = about;
+      this.sentinel = sentinel;
+      this.confirmations = confirmations;
     } catch (failure) {
       this.fail(errorText(failure));
       return;
     }
     this.ui.settings = true;
     this.ui.inspector = null;
+    this.changed();
+  }
+
+  /** Clears every remembered "don't ask again" confirmation so future cleanups ask again. */
+  async resetConfirmations(): Promise<void> {
+    try {
+      this.confirmations = await api.resetConfirmations();
+    } catch (failure) {
+      this.fail(errorText(failure));
+      return;
+    }
     this.changed();
   }
 
