@@ -428,7 +428,7 @@ try {
     const users = storageRow('Users');
     const alex = storageRow('alex');
     const downloads = storageRow('Downloads');
-    const chevron = (row) => row.getByRole('button', { name: /Open|Unfold|Fold|Collapse/i });
+    const chevron = (row) => row.locator('button[aria-expanded]');
     expect(await alex.count() === 0, 'drive overview exposed unloaded children');
     await chevron(users).click();
     await alex.waitFor();
