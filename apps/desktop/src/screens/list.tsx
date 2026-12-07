@@ -149,6 +149,7 @@ export function List({ c, view, rows }: { c: Controller; view: SectionView; rows
   };
 
   const open = (row: RowView): boolean | undefined => {
+    if (row.expanded !== undefined) return row.expanded;
     if (row.kind === 'group') return !folded.has(row.id);
     if (!parents.has(row.id)) return undefined;
     return row.kind === 'header' ? !folded.has(row.id) : ui.expanded.has(row.id);
@@ -207,6 +208,7 @@ export function List({ c, view, rows }: { c: Controller; view: SectionView; rows
   return (
     <DataTable
       fill
+      virtual={view.section === 'storage' && rows.some((row) => row.expanded !== undefined)}
       aria-label={view.title}
       containerRef={element}
       columns={columns}
@@ -231,7 +233,8 @@ export function List({ c, view, rows }: { c: Controller; view: SectionView; rows
         const act = listKey(event);
         if (act?.kind === 'primary') {
           event.preventDefault();
-          if (row.explorable && !busy) void c.send('storage', actionIntent('storage', 'explore', row.id));
+          if (row.expanded !== undefined) c.setOpen(row, !row.expanded);
+          else if (row.explorable && !busy) void c.send('storage', actionIntent('storage', 'explore', row.id));
           else c.primary();
         } else if (act?.kind === 'toggle') {
           event.preventDefault();

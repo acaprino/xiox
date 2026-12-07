@@ -203,6 +203,12 @@ export class Controller {
 
   /** The caret of a row, or Left and Right on it: a category and a folder fold, a parent row opens its rows. */
   setOpen(row: RowView, open: boolean): void {
+    if (this.view?.section === 'storage' && row.expanded !== undefined) {
+      if (this.view.job !== null) return;
+      this.focusRow(row.id);
+      void this.send('storage', { kind: 'setExpanded', row: row.id, open });
+      return;
+    }
     if (row.kind === 'group' || row.kind === 'header') this.ui.fold.set(row.id, !open);
     else if (open) this.ui.expanded.add(row.id);
     else this.ui.expanded.delete(row.id);

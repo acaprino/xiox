@@ -326,6 +326,7 @@ impl Core {
             StorageIntent::Analyze => self.storage.analyze(n, admin)?,
             StorageIntent::Cancel => self.storage.cancel_job()?,
             StorageIntent::Explore { row } => self.storage.explore(&row, n)?,
+            StorageIntent::SetExpanded { row, open } => self.storage.set_expanded(&row, open, n)?,
             StorageIntent::Up => self.storage.up()?,
             StorageIntent::OpenFolder { row } => self.storage.open_folder(&row)?,
             StorageIntent::AddToDevelopers { row } => {

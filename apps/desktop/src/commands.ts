@@ -52,8 +52,8 @@ export function footerEntries(view: SectionView): Array<string | Hint> {
     // Enter is named while it can press something: a disabled Clean answers nothing.
     if (action.key === 'Enter') {
       if (action.enabled) {
-        const exploresFolders = view.section === 'storage' && view.rows.some((row) => row.explorable);
-        entries.push({ keys: 'Enter', label: exploresFolders ? 'Open selected item' : action.label });
+        const label = view.section === 'storage' && view.rows.some((row) => row.explorable) ? 'Open or fold' : action.label;
+        entries.push({ keys: 'Enter', label });
       }
     } else if (actionKeys(action) !== undefined) entries.push(actionCommandId(action));
   }

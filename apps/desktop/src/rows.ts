@@ -150,6 +150,25 @@ export function sortRows(rows: RowView[], order: Order = BY_SIZE): RowView[] {
   return out;
 }
 
+/** Storage sends only visible branches, with the size of each folder already measured. */
+export function sortStorageTree(rows: RowView[], order: Order): RowView[] {
+  const children = new Map<string | null, RowView[]>();
+  for (const row of rows) {
+    const siblings = children.get(row.parent);
+    if (siblings) siblings.push(row);
+    else children.set(row.parent, [row]);
+  }
+  const ordered = (parent: string | null) => byValue(children.get(parent) ?? [], order.value, order.desc);
+  const pending = ordered(null).reverse();
+  const sorted: RowView[] = [];
+  while (pending.length > 0) {
+    const row = pending.pop()!;
+    sorted.push(row);
+    for (const child of ordered(row.id).reverse()) pending.push(child);
+  }
+  return sorted;
+}
+
 /**
  * The rows on screen: a child shows only while every parent above it is open, and the rows of a folded category are not
  * shown at all, its own row stays. A parent row is open when expanded; a folder (a header with rows hanging under it) is

@@ -32,6 +32,7 @@ export interface ColumnView { title: string; kind: ColumnKind }
 export interface RowView {
   id: string; kind: RowKind; parent: string | null; check: Check; enabled: boolean;
   explorable?: boolean;
+  expanded?: boolean;
   name: string; sub: string | null; level: LevelView | null; cells: string[];
   bytes: number | null; sizeText: string | null; muted: boolean; why: string | null;
   detail: [string, string][]; lines: string[];
@@ -80,5 +81,6 @@ export type DevIntent =
 export type StorageIntent =
   | { kind: 'select'; target: string } | { kind: 'analyze' } | { kind: 'cancel' }
   | { kind: 'explore'; row: string } | { kind: 'up' }
+  | { kind: 'setExpanded'; row: string; open: boolean }
   | { kind: 'openFolder'; row: string } | { kind: 'addToDevelopers'; row: string };
 export type AnyIntent = CleanupIntent | RegistryIntent | DevIntent | StorageIntent;

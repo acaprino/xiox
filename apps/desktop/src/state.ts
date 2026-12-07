@@ -1,7 +1,7 @@
 // What the page remembers: the open section, per section the view with the highest `rev`, the focused
 // row and the expanded parents. No DOM here, so node can test it.
 
-import { groupSizes, orderFor, rowParents, sortRows, visibleRows, type SortKey } from './rows.ts';
+import { groupSizes, orderFor, rowParents, sortRows, sortStorageTree, visibleRows, type SortKey } from './rows.ts';
 import type { Check, RowView, SectionId, SectionView } from './types.ts';
 
 export const SECTION_ORDER: readonly SectionId[] = ['cleanup', 'registry', 'developers', 'storage'];
@@ -76,8 +76,13 @@ export function foldedGroups(ui: UiState, view: SectionView): Set<string> {
 }
 
 /** The rows on screen, in drawing order: in the section's order, children under an open parent, nothing inside a folded category. */
-export const shownRows = (ui: UiState, view: SectionView): RowView[] =>
-  visibleRows(sortRows(view.rows, orderFor(view.columns, ui.sort[view.section] ?? null)), ui.expanded, foldedGroups(ui, view));
+export function shownRows(ui: UiState, view: SectionView): RowView[] {
+  const order = orderFor(view.columns, ui.sort[view.section] ?? null);
+  if (view.section === 'storage' && view.rows.some((r) => r.expanded !== undefined)) {
+    return sortStorageTree(view.rows, order);
+  }
+  return visibleRows(sortRows(view.rows, order), ui.expanded, foldedGroups(ui, view));
+}
 
 /** The focused row of the section as the list shows it: the chosen one if it is on screen, else the first. */
 export function currentFocus(ui: UiState, view: SectionView): string | null {

@@ -3,6 +3,7 @@
 use super::{is_safe_local_path, share_text, UNSAFE_PATH};
 use crate::sys;
 use crate::view::{blank_row, RowKind, RowView};
+use std::cmp::Ordering as SortOrder;
 use std::fs::{self, DirEntry, Metadata};
 use std::io;
 use std::os::windows::fs::MetadataExt;
@@ -13,8 +14,7 @@ use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
 use xiox_disktree::DiskIndex;
 use xiox_model::{DirIndex, SizeInfo};
 
-pub(super) const MAX_ROWS: usize = 250;
-const MAX_DIRECT_ENTRIES: usize = 20_000;
+pub(super) const MAX_FILES: usize = 250;
 const MAX_MEASURED_ENTRIES: usize = 2_000_000;
 const MEASUREMENT_TIME: Duration = Duration::from_secs(30);
 
@@ -70,6 +70,10 @@ impl Entry {
             ..blank_row(self.id(), RowKind::Item)
         }
     }
+
+    fn by_size(a: &Self, b: &Self) -> SortOrder {
+        b.size.logical_bytes.cmp(&a.size.logical_bytes).then_with(|| a.name.cmp(&b.name))
+    }
 }
 
 impl FolderContents {
@@ -84,6 +88,25 @@ impl FolderContents {
             .iter()
             .find(|e| e.path.to_str() == Some(path))
             .map(|e| (e.path.as_path(), e.is_dir))
+    }
+
+    pub(super) fn describe(&self, row: &mut RowView) {
+        let label = if self.partial {
+            "Partial measurement"
+        } else if self.entries.is_empty() {
+            "Empty folder"
+        } else if self.omitted > 0 {
+            "Largest files shown"
+        } else {
+            return;
+        };
+        row.sub = Some(label.into());
+        if self.omitted > 0 {
+            row.lines.push(format!(
+                "{} more files are included in the total.",
+                sys::fmt_count(self.omitted as u64)
+            ));
+        }
     }
 }
 
@@ -172,45 +195,56 @@ pub(super) fn read(
         deadline: Instant::now() + MEASUREMENT_TIME,
     };
     let mut partial = false;
-    let mut entries = Vec::new();
-    for (i, item) in listing.enumerate() {
-        if i >= MAX_DIRECT_ENTRIES || !budget.take() {
+    let mut folders = Vec::new();
+    let mut files = Vec::new();
+    let mut total = 0u64;
+    let mut file_count = 0usize;
+    for item in listing {
+        if cancel.load(Ordering::Relaxed) {
             partial = true;
             break;
         }
         match ordinary_entry(item) {
-            Ok(Some((entry, meta))) => entries.push(Entry {
-                path: entry.path(),
-                name: entry.file_name().to_string_lossy().into_owned(),
-                is_dir: meta.is_dir(),
-                size: file_size(&meta),
-                partial: false,
-            }),
+            Ok(Some((entry, meta))) => {
+                let entry = Entry {
+                    path: entry.path(),
+                    name: entry.file_name().to_string_lossy().into_owned(),
+                    is_dir: meta.is_dir(),
+                    size: file_size(&meta),
+                    partial: false,
+                };
+                if entry.is_dir {
+                    folders.push(entry);
+                } else {
+                    total = total.saturating_add(entry.size.logical_bytes);
+                    file_count += 1;
+                    files.push(entry);
+                    if files.len() == 2 * MAX_FILES {
+                        files.select_nth_unstable_by(MAX_FILES, Entry::by_size);
+                        files.truncate(MAX_FILES);
+                    }
+                }
+            }
             Err(_) => partial = true,
             Ok(None) => {}
         }
     }
-    for entry in entries.iter_mut().filter(|e| e.is_dir) {
+    for entry in &mut folders {
         (entry.size, entry.partial) = match index.and_then(|ix| ix.size_of(&entry.path)) {
             Some(size) => (size, false),
             None => measure(&entry.path, &mut budget),
         };
         partial |= entry.partial;
+        total = total.saturating_add(entry.size.logical_bytes);
     }
-    let total = entries
-        .iter()
-        .fold(0u64, |sum, e| sum.saturating_add(e.size.logical_bytes));
-    entries.sort_by(|a, b| {
-        b.size
-            .logical_bytes
-            .cmp(&a.size.logical_bytes)
-            .then_with(|| a.name.cmp(&b.name))
-    });
-    let omitted = entries.len().saturating_sub(MAX_ROWS);
-    entries.truncate(MAX_ROWS);
+    files.sort_by(Entry::by_size);
+    files.truncate(MAX_FILES);
+    let omitted = file_count - files.len();
+    folders.extend(files);
+    folders.sort_by(Entry::by_size);
     Ok(FolderContents {
         path,
-        entries,
+        entries: folders,
         total,
         partial,
         omitted,

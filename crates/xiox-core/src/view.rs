@@ -229,6 +229,8 @@ pub struct RowView {
     pub enabled: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub explorable: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expanded: Option<bool>,
     pub name: String,
     #[serde(deserialize_with = "required")]
     pub sub: Option<String>,
@@ -429,6 +431,7 @@ pub enum StorageIntent {
     Analyze,
     Cancel,
     Explore { row: String },
+    SetExpanded { row: String, open: bool },
     Up,
     OpenFolder { row: String },
     AddToDevelopers { row: String },
@@ -524,6 +527,7 @@ pub(crate) fn blank_row(id: String, kind: RowKind) -> RowView {
         check: Check::None,
         enabled: true,
         explorable: false,
+        expanded: None,
         name: String::new(),
         sub: None,
         level: None,

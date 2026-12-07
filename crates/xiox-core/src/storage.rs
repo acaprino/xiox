@@ -25,8 +25,8 @@ use xiox_model::{path_key, DirIndex, SizeInfo};
 pub const HIGHLIGHTS_TARGET: &str = "highlights";
 /// Minimum folder or root-file size included in the per-drive breakdown (50 MB).
 pub const MIN_TREE_BYTES: u64 = 50 * 1024 * 1024;
-/// Maximum folder nesting depth shown per drive.
-pub const MAX_TREE_DEPTH: usize = 3;
+/// The overview measures the root rows. Deeper levels are loaded as branches open.
+pub const MAX_TREE_DEPTH: usize = 1;
 /// Maximum children kept per parent folder in the per-drive breakdown.
 pub const MAX_TREE_CHILDREN: usize = 25;
 /// Minimum size to highlight `Downloads` (500 MB).
@@ -111,7 +111,17 @@ pub struct StorageScan {
 pub enum StorageMsg {
     Step(String, f32),
     Scanned(StorageScan, Option<Arc<DiskIndex>>),
-    Explored(Result<folder::FolderContents, String>),
+    Explored(FolderDestination, Result<folder::FolderContents, String>),
+}
+
+pub enum FolderDestination {
+    View,
+    Branch(String),
+}
+
+struct Branch {
+    contents: Arc<folder::FolderContents>,
+    open: bool,
 }
 
 /// Worker seams so unit tests run without touching disks or launching Explorer.
@@ -129,7 +139,8 @@ pub struct StorageState {
     target: String,
     pub(crate) scan: Option<StorageScan>,
     index: Option<Arc<DiskIndex>>,
-    folders: Vec<folder::FolderContents>,
+    folders: Vec<Arc<folder::FolderContents>>,
+    branches: HashMap<String, Branch>,
     job: Option<Receiver<StorageMsg>>,
     cancel: Option<Arc<AtomicBool>>,
     text: String,
@@ -152,6 +163,7 @@ impl StorageState {
             scan: None,
             index: None,
             folders: Vec::new(),
+            branches: HashMap::new(),
             job: None,
             cancel: None,
             text: String::new(),
@@ -186,6 +198,7 @@ impl StorageState {
         self.scan = Some(scan);
         self.index = index;
         self.folders.clear();
+        self.branches.clear();
     }
 
     pub fn set_notice(&mut self, tone: Tone, text: String) {
@@ -217,12 +230,12 @@ impl StorageState {
                     self.set_scan(scan, index);
                     done = true;
                 }
-                StorageMsg::Explored(result) => {
+                StorageMsg::Explored(destination, result) => {
                     if self.cancelling() {
                         self.set_notice(Tone::Warn, "Folder inspection cancelled.".into());
                     } else {
                         match result {
-                            Ok(contents) => self.folders.push(contents),
+                            Ok(contents) => self.show_folder(destination, Arc::new(contents)),
                             Err(reason) => self.error = Some(reason),
                         }
                     }
@@ -295,6 +308,46 @@ impl StorageState {
     }
 
     pub(crate) fn explore(&mut self, row: &str, notifier: SharedNotifier) -> Result<(), String> {
+        self.inspect_folder(row, notifier, FolderDestination::View)
+    }
+
+    pub(crate) fn set_expanded(
+        &mut self,
+        row: &str,
+        open: bool,
+        notifier: SharedNotifier,
+    ) -> Result<(), String> {
+        if self.busy() {
+            return Err(BUSY.into());
+        }
+        if self.folders.is_empty() && self.current_drive().is_none() {
+            return Err(UNKNOWN_ROW.into());
+        }
+        if let Some(branch) = self.branches.get_mut(row) {
+            branch.open = open;
+            return Ok(());
+        }
+        if open {
+            self.inspect_folder(row, notifier, FolderDestination::Branch(row.to_owned()))?;
+        }
+        Ok(())
+    }
+
+    fn show_folder(&mut self, destination: FolderDestination, contents: Arc<folder::FolderContents>) {
+        match destination {
+            FolderDestination::View => self.folders.push(contents),
+            FolderDestination::Branch(row) => {
+                self.branches.insert(row, Branch { contents, open: true });
+            }
+        }
+    }
+
+    fn inspect_folder(
+        &mut self,
+        row: &str,
+        notifier: SharedNotifier,
+        destination: FolderDestination,
+    ) -> Result<(), String> {
         if self.busy() {
             return Err(BUSY.into());
         }
@@ -302,16 +355,21 @@ impl StorageState {
         if !is_dir || !is_safe_local_path(&path) {
             return Err(UNSAFE_PATH.into());
         }
+        if let Some(branch) = self.branches.get(row) {
+            self.error = None;
+            self.notice = None;
+            self.show_folder(destination, Arc::clone(&branch.contents));
+            return Ok(());
+        }
         let index = self.index.clone();
         self.start_job(
             notifier,
             format!("Measuring {}…", path.display()),
             move |cancel, out| {
-                out.send(StorageMsg::Explored(folder::read(
-                    path,
-                    index.as_deref(),
-                    &cancel,
-                )));
+                out.send(StorageMsg::Explored(
+                    destination,
+                    folder::read(path, index.as_deref(), &cancel),
+                ));
             },
         )
     }
@@ -342,11 +400,17 @@ impl StorageState {
 
     /// Resolves a row id from the current scan to `(path, is_dir)`.
     pub fn row_target(&self, row: &str) -> Result<(PathBuf, bool), String> {
-        if let Some(folder) = self.folders.last() {
-            return folder
-                .entry(row)
-                .map(|(p, is_dir)| (p.to_path_buf(), is_dir))
+        if row.starts_with("entry:") {
+            let current = self.folders.last().and_then(|folder| folder.entry(row));
+            let entry = current.or_else(|| {
+                self.branches.values().filter(|branch| branch.open)
+                    .find_map(|branch| branch.contents.entry(row))
+            });
+            return entry.map(|(p, is_dir)| (p.to_path_buf(), is_dir))
                 .ok_or_else(|| UNKNOWN_ROW.into());
+        }
+        if !self.folders.is_empty() {
+            return Err(UNKNOWN_ROW.into());
         }
         let scan = self.scan.as_ref().ok_or_else(|| NO_SCAN.to_string())?;
         if let Some(h) = scan.highlights.iter().find(|h| h.id == row) {
@@ -358,9 +422,9 @@ impl StorageState {
                     return Ok((rf.path.clone(), false));
                 }
             }
-            for entry in flatten_tree(d.letter, &d.tree) {
-                if entry.id == row {
-                    return Ok((entry.dir.path.clone(), true));
+            for (i, dir) in d.tree.iter().enumerate() {
+                if dir_id(d.letter, i) == row {
+                    return Ok((dir.path.clone(), true));
                 }
             }
         }
@@ -536,7 +600,7 @@ impl StorageState {
 
     fn rows(&self) -> Vec<RowView> {
         if let Some(folder) = self.folders.last() {
-            return folder.rows();
+            return self.with_branches(folder.rows());
         }
         let Some(scan) = &self.scan else {
             return Vec::new();
@@ -547,7 +611,28 @@ impl StorageState {
         let Some(drive) = self.current_drive() else {
             return Vec::new();
         };
-        drive_rows(drive)
+        self.with_branches(drive_rows(drive))
+    }
+
+    fn with_branches(&self, mut pending: Vec<RowView>) -> Vec<RowView> {
+        pending.reverse();
+        let mut rows = Vec::new();
+        while let Some(mut row) = pending.pop() {
+            if row.explorable {
+                let branch = self.branches.get(&row.id).filter(|branch| branch.open);
+                row.expanded = Some(branch.is_some());
+                if let Some(branch) = branch {
+                    branch.contents.describe(&mut row);
+                    pending.extend(branch.contents.rows().into_iter().rev().map(|mut child| {
+                        child.parent = Some(row.id.clone());
+                        child.kind = RowKind::Child;
+                        child
+                    }));
+                }
+            }
+            rows.push(row);
+        }
+        rows
     }
 
     fn empty_view(&self, no_rows: bool) -> Option<EmptyView> {
@@ -614,8 +699,8 @@ impl StorageState {
                 out.push(NoticeView {
                     tone: Tone::Info,
                     text: format!(
-                        "Showing {} entries by measured size. {} more entries are included in the total.",
-                        folder::MAX_ROWS,
+                        "Showing the {} largest files. {} more files are included in the total.",
+                        folder::MAX_FILES,
                         sys::fmt_count(folder.omitted as u64)
                     ),
                     more: Vec::new(),
@@ -695,31 +780,8 @@ fn root_file_id(letter: char, index: usize) -> String {
     format!("rf:{}:{index}", letter.to_ascii_uppercase())
 }
 
-struct FlatEntry<'a> {
-    id: String,
-    parent: Option<String>,
-    dir: &'a TreeDir,
-}
-
-fn flatten_tree<'a>(letter: char, roots: &'a [TreeDir]) -> Vec<FlatEntry<'a>> {
-    fn walk<'a>(
-        letter: char,
-        nodes: &'a [TreeDir],
-        parent: Option<&str>,
-        next_id: &mut usize,
-        out: &mut Vec<FlatEntry<'a>>,
-    ) {
-        for node in nodes {
-            let id = format!("dir:{}:{}", letter.to_ascii_uppercase(), *next_id);
-            *next_id += 1;
-            out.push(FlatEntry { id: id.clone(), parent: parent.map(str::to_string), dir: node });
-            walk(letter, &node.children, Some(&id), next_id, out);
-        }
-    }
-    let mut out = Vec::new();
-    let mut next_id = 0usize;
-    walk(letter, roots, None, &mut next_id, &mut out);
-    out
+fn dir_id(letter: char, index: usize) -> String {
+    format!("dir:{}:{index}", letter.to_ascii_uppercase())
 }
 
 fn highlight_row(h: &Highlight) -> RowView {
@@ -771,27 +833,25 @@ fn drive_rows(drive: &DriveInfo) -> Vec<RowView> {
             ..blank_row(root_file_id(drive.letter, i), RowKind::Item)
         });
     }
-    for entry in flatten_tree(drive.letter, &drive.tree) {
-        let bytes = entry.dir.size.effective_bytes();
+    for (i, dir) in drive.tree.iter().enumerate() {
+        let bytes = dir.size.effective_bytes();
         let share = share_text(bytes, denom);
-        let kind = if entry.parent.is_some() { RowKind::Child } else { RowKind::Item };
         rows.push(RowView {
-            parent: entry.parent,
             check: Check::None,
             enabled: true,
-            name: entry.dir.name.clone(),
-            explorable: is_safe_local_path(&entry.dir.path),
-            sub: Some(entry.dir.path.display().to_string()),
-            cells: vec![sys::fmt_count(entry.dir.size.file_count), share.clone()],
+            name: dir.name.clone(),
+            explorable: is_safe_local_path(&dir.path),
+            sub: Some(dir.path.display().to_string()),
+            cells: vec![sys::fmt_count(dir.size.file_count), share.clone()],
             bytes: Some(bytes),
             detail: vec![
-                ("item".into(), entry.dir.name.clone()),
-                ("folder".into(), entry.dir.path.display().to_string()),
-                ("files".into(), sys::fmt_count(entry.dir.size.file_count)),
+                ("item".into(), dir.name.clone()),
+                ("folder".into(), dir.path.display().to_string()),
+                ("files".into(), sys::fmt_count(dir.size.file_count)),
                 ("size".into(), sys::fmt_size(bytes)),
                 ("share".into(), share),
             ],
-            ..blank_row(entry.id, kind)
+            ..blank_row(dir_id(drive.letter, i), RowKind::Item)
         });
     }
     rows
@@ -1515,12 +1575,7 @@ mod tests {
                     path: PathBuf::from(r"C:\Users"),
                     name: "Users".into(),
                     size: SizeInfo { logical_bytes: 200_000_000_000, allocated_bytes: Some(200_000_000_000), file_count: 10_000 },
-                    children: vec![TreeDir {
-                        path: PathBuf::from(r"C:\Users\u"),
-                        name: "u".into(),
-                        size: SizeInfo { logical_bytes: 190_000_000_000, allocated_bytes: Some(190_000_000_000), file_count: 9_000 },
-                        children: vec![],
-                    }],
+                    children: vec![],
                 }],
                 root_files: vec![RootFile {
                     name: "pagefile.sys".into(),
@@ -1617,6 +1672,49 @@ mod tests {
     }
 
     #[test]
+    fn expanded_branches_stay_in_the_drive_view_and_reopen_with_their_children() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = xiox_model::normalize_path(temp.path()).join("AppData");
+        std::fs::create_dir_all(path.join(r"Local\Vendor\Cache\Empty")).unwrap();
+        std::fs::create_dir_all(path.join("Roaming")).unwrap();
+        for i in 0..=folder::MAX_FILES {
+            std::fs::write(path.join(format!("{i}.txt")), b"data").unwrap();
+        }
+        let mut scan = sample_scan();
+        let root = &mut scan.drives[0].tree[0];
+        root.path = path;
+        root.name = "AppData".into();
+        let mut state = StorageState::new();
+        state.set_scan(scan, None);
+        state.select("drive:C").unwrap();
+
+        let mut parent = "dir:C:0".to_string();
+        for name in ["Local", "Vendor", "Cache", "Empty"] {
+            state.set_expanded(&parent, true, notifier()).unwrap();
+            finish_job(&mut state);
+            let view = state.view(false);
+            assert_eq!(view.title, "Drive C:");
+            let row = view.rows.iter().find(|r| r.name == name).unwrap();
+            assert_eq!(row.parent.as_deref(), Some(parent.as_str()));
+            assert_eq!(row.expanded, Some(false));
+            parent = row.id.clone();
+        }
+        state.set_expanded(&parent, true, notifier()).unwrap();
+        finish_job(&mut state);
+        let expanded = state.view(false).rows;
+        assert_eq!(expanded.iter().filter(|r| r.name.ends_with(".txt")).count(), folder::MAX_FILES);
+        let leaf = expanded.iter().find(|r| r.id == parent).unwrap();
+        assert_eq!(leaf.sub.as_deref(), Some("Empty folder"));
+        assert!(expanded.iter().any(|r| r.name == "Roaming"));
+        assert!(expanded.iter().any(|r| r.name == "pagefile.sys"));
+        state.set_expanded("dir:C:0", false, notifier()).unwrap();
+        assert_eq!(state.view(false).rows.len(), 2);
+        state.set_expanded("dir:C:0", true, notifier()).unwrap();
+        assert!(!state.busy());
+        assert_eq!(state.view(false).rows, expanded);
+    }
+
+    #[test]
     fn parse_paging_files_distinguishes_automatic_and_fixed() {
         assert_eq!(parse_paging_files(&[]), PagingMode::Automatic);
         assert_eq!(parse_paging_files(&[r"?:\pagefile.sys".into()]), PagingMode::Automatic);
@@ -1703,8 +1801,8 @@ mod tests {
         assert_eq!(drv.rows.iter().map(|r| (r.id.as_str(), r.kind)).collect::<Vec<_>>(), [
             ("rf:C:0", RowKind::Item),
             ("dir:C:0", RowKind::Item),
-            ("dir:C:1", RowKind::Child),
         ]);
-        assert_eq!(st.resolve_folder_for_dev("dir:C:1").unwrap(), PathBuf::from(r"C:\Users\u"));
+        assert_eq!(st.resolve_folder_for_dev("dir:C:0").unwrap(), PathBuf::from(r"C:\Users"));
+        assert_eq!(drv.rows[1].expanded, Some(false));
     }
 }
