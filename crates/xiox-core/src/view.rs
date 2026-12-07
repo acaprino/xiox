@@ -665,21 +665,14 @@ mod tests {
 
     fn row(id: &str) -> RowView {
         RowView {
-            id: id.into(),
-            kind: RowKind::Item,
-            parent: None,
             check: Check::Mixed,
-            enabled: true,
             name: "acme".into(),
             sub: Some("D:\\Projects\\acme".into()),
             level: Some(LevelView::Caution),
             cells: vec!["2026-11-10".into()],
             bytes: Some(1024),
-            size_text: None,
-            muted: false,
-            why: None,
             detail: vec![("item".into(), "acme".into())],
-            lines: vec![],
+            ..blank_row(id.into(), RowKind::Item)
         }
     }
 
