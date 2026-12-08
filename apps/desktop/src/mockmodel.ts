@@ -151,7 +151,7 @@ const CANCEL_TO: Partial<Record<SectionId, Record<string, string | null>>> = {
 const OPEN_KIND: Record<SectionId, string> = { cleanup: 'openConfirm', registry: 'openFix', developers: 'openConfirm', storage: '' };
 const DIALOG: Record<SectionId, string> = { cleanup: 'confirm', registry: 'backup', developers: 'confirm', storage: '' };
 const DEV_CATEGORIES = ['projects', 'worktrees', 'copies', 'sessions'];
-const STORAGE_VIEWS = ['highlights', 'drive'];
+const STORAGE_VIEWS = ['highlights', 'drive', 'drive-d', 'highlight-folder'];
 const TICKS = 3;
 
 /** What it takes to run: the dialog state, the dialog button and the busy state it starts; null when the intent is not a run. */
@@ -203,6 +203,8 @@ export class MockModel {
   /** Where closeDialog and cancel go back to; undefined = Home. */
   private readonly back: Partial<Record<SectionId, string>> = {};
   private readonly ticks: Record<SectionId, number> = { cleanup: 0, registry: 0, developers: 0, storage: 0 };
+  private readonly storageBranches = new Set<string>();
+  private developerDrive: string | null = null;
 
   constructor(fixture: Fixture) {
     this.tray = structuredClone(fixture.sentinel);
@@ -309,6 +311,29 @@ export class MockModel {
     if (view.job && LANDS[s][this.state[s]] !== undefined) {
       view.job = { ...view.job, fraction: Math.min(this.ticks[s], TICKS) / TICKS };
     }
+    if (s === 'developers' && this.developerDrive !== null) {
+      view.drive = this.developerDrive;
+      if (this.developerDrive !== this.fixtureDeveloperDrive() && view.rows.length > 0) {
+        view.rows = [];
+        view.bulk = false;
+        view.actions = view.actions.map((action) => action.id === 'clean' ? { ...action, enabled: false } : action);
+        view.empty = { title: view.title, text: 'No results on this drive. Choose another drive or All drives.' };
+        view.status.text = '';
+        view.footer = null;
+      }
+    }
+    if (s === 'storage' && this.state[s] === 'drive') {
+      const parents = new Set(view.rows.map((row) => row.parent));
+      const open = new Set<string>();
+      view.rows = view.rows.filter((row) => {
+        if (row.parent !== null && !open.has(row.parent)) return false;
+        if (parents.has(row.id)) {
+          row.expanded = this.storageBranches.has(row.id);
+          if (row.expanded) open.add(row.id);
+        }
+        return true;
+      });
+    }
     return view;
   }
 
@@ -339,13 +364,24 @@ export class MockModel {
     return this.current(s).actions.find((a) => a.id === id)?.enabled === true;
   }
 
+  /** The fixture places every project on D: and keeps the session store on C:. */
+  private fixtureDeveloperDrive(): string {
+    return this.state.developers === 'sessions' ? 'C' : 'D';
+  }
+
   private apply(s: SectionId, intent: AnyIntent): void {
     const here = this.state[s];
     const kind = intent.kind;
+    if (s === 'developers' && (kind === 'toggle' || kind === 'selectAll' || kind === 'openConfirm')) {
+      const expected = 'drive' in intent ? intent.drive ?? null : null;
+      if (expected !== this.developerDrive || (expected !== null && expected !== this.fixtureDeveloperDrive())) return;
+    }
     if (kind === ANALYZE_KIND[s]) {
       if (this.isBusy(s) || this.current(s).dialog !== null) return; // a report does not stop it
       this.back[s] = here;
       this.goTo(s, ANALYZE_BUSY[s]);
+    } else if (kind === 'setDrive' && s === 'developers') {
+      if (!this.frozen(s)) this.developerDrive = intent.letter;
     } else if (kind === 'select' && s === 'developers') {
       if (this.frozen(s)) return;
       const category = (intent as { category: string }).category;
@@ -353,8 +389,16 @@ export class MockModel {
     } else if (kind === 'select' && s === 'storage') {
       if (this.frozen(s)) return;
       const target = (intent as { target: string }).target;
-      const next = target === 'highlights' ? 'highlights' : target.startsWith('drive:') ? 'drive' : '';
-      if (STORAGE_VIEWS.includes(here) && STORAGE_VIEWS.includes(next)) this.goTo(s, next);
+      const next = target === 'highlights' ? 'highlights' : target === 'drive:C' ? 'drive' : target === 'drive:D' ? 'drive-d' : null;
+      if (next !== null && STORAGE_VIEWS.includes(here)) this.goTo(s, next);
+    } else if (s === 'storage' && here === 'highlights' && kind === 'explore' && intent.row === 'hl:downloads') {
+      this.goTo(s, 'highlight-folder');
+    } else if (s === 'storage' && here === 'highlight-folder' && kind === 'up') {
+      this.goTo(s, 'highlights');
+    } else if (kind === 'setExpanded' && s === 'storage' && here === 'drive') {
+      if (!this.current(s).rows.some((row) => row.parent === intent.row)) return;
+      if (intent.open) this.storageBranches.add(intent.row);
+      else this.storageBranches.delete(intent.row);
     } else if (kind === 'toggle') {
       if (!this.frozen(s)) this.toggle(s, (intent as { row: string }).row);
     } else if (kind === 'selectAll') {

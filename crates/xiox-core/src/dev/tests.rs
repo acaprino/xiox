@@ -2,6 +2,8 @@ use super::*;
 use std::path::PathBuf;
 use xiox_model::{Artifact, ArtifactKind, BlockReason, GitState, SizeInfo};
 
+const ALL_DRIVES: DriveFilter = DriveFilter(None);
+
 fn report(id: &str, status: ProjectStatus, preselected: bool, bytes: u64) -> ProjectReport {
     ProjectReport {
         id: id.into(),
@@ -56,6 +58,7 @@ fn session(id: &str, blocked: Option<&str>, file: bool, bytes: u64) -> ArchivedS
         cwd: Some(PathBuf::from(r"D:\Projects\demo")),
         updated_ms: None,
         file: file.then(|| PathBuf::from(format!(r"C:\s\{id}.jsonl"))),
+        store: None,
         bytes,
         blocked: blocked.map(str::to_string),
     }
@@ -145,10 +148,10 @@ fn a_worktree_with_nothing_to_remove_is_greyed_out_with_the_reason() {
     let rs = vec![dirty, unknown, clean];
     assert_eq!(preselect_reports(&rs), vec![false, false, true]);
     let mut sel = vec![false; 3];
-    select_reports(&rs, &mut sel, true);
+    select_reports(&rs, &mut sel, true, ALL_DRIVES);
     assert_eq!(sel, vec![false, false, true]);
     assert_eq!(
-        report_stats(&rs, &[true, true, true]),
+        report_stats(&rs, &[true, true, true], ALL_DRIVES),
         (1, 3, 40),
         "i byte dei worktree che restano non contano"
     );
@@ -202,14 +205,14 @@ fn sessions_start_unticked_and_blocked_never_chosen() {
     );
     assert_eq!(st.selection(), (0, 3, 0));
     // «Tutti» spunta le non bloccate.
-    select_sessions(&ss, &mut st.sel_sessions, true);
+    select_sessions(&ss, &mut st.sel_sessions, true, ALL_DRIVES);
     assert_eq!(st.sel_sessions, vec![true, false, true]);
     assert!(st.can_clean());
     // Anche se la casella risultasse spuntata, una sessione bloccata non viene mai scelta.
     let sel = vec![true, true, false];
-    let ids: Vec<&str> = chosen_sessions(&ss, &sel).map(|s| s.id.as_str()).collect();
+    let ids: Vec<&str> = chosen_sessions(&ss, &sel, ALL_DRIVES).map(|s| s.id.as_str()).collect();
     assert_eq!(ids, vec!["1"]);
-    assert_eq!(session_stats(&ss, &[true, true, true]), (2, 3, 7));
+    assert_eq!(session_stats(&ss, &[true, true, true], ALL_DRIVES), (2, 3, 7));
 }
 
 #[test]
@@ -219,16 +222,16 @@ fn select_all_and_none_skip_what_cannot_go() {
         report("b", ProjectStatus::InUse, false, 2),
     ];
     let mut sel = vec![false, false];
-    select_reports(&rs, &mut sel, true);
+    select_reports(&rs, &mut sel, true, ALL_DRIVES);
     assert_eq!(sel, vec![true, false]);
-    select_reports(&rs, &mut sel, false);
+    select_reports(&rs, &mut sel, false, ALL_DRIVES);
     assert_eq!(sel, vec![false, false]);
     let ss = vec![
         session("1", Some("x"), true, 1),
         session("2", None, true, 1),
     ];
     let mut ssel = vec![false, false];
-    select_sessions(&ss, &mut ssel, true);
+    select_sessions(&ss, &mut ssel, true, ALL_DRIVES);
     assert_eq!(ssel, vec![false, true]);
 }
 
@@ -335,19 +338,19 @@ fn stats_count_only_the_selectable_rows_of_one_section() {
     let (sp, sw, ss) = (ids(&["a", "b"]), [true], [true, true]);
     // La cartella del progetto bloccato non conta anche se risultasse spuntata.
     assert_eq!(
-        section_stats(&scan, Section::Projects, &sp, &sw, &ss),
+        section_stats(&scan, Section::Projects, &sp, &sw, &ss, ALL_DRIVES),
         (1, 2, 100)
     );
     assert_eq!(
-        section_stats(&scan, Section::Worktrees, &sp, &sw, &ss),
+        section_stats(&scan, Section::Worktrees, &sp, &sw, &ss, ALL_DRIVES),
         (1, 1, 30)
     );
     assert_eq!(
-        section_stats(&scan, Section::Sessions, &sp, &sw, &ss),
+        section_stats(&scan, Section::Sessions, &sp, &sw, &ss, ALL_DRIVES),
         (2, 2, 4)
     );
     assert_eq!(
-        section_stats(&scan, Section::Projects, &ids(&["b"]), &sw, &ss),
+        section_stats(&scan, Section::Projects, &ids(&["b"]), &sw, &ss, ALL_DRIVES),
         (0, 2, 0)
     );
     assert_eq!(selection_text(Section::Projects, 1), "1 folder");
@@ -360,7 +363,7 @@ fn stats_count_only_the_selectable_rows_of_one_section() {
 fn the_action_list_holds_only_the_visible_section() {
     let scan = three_sections();
     let (sp, sw, ss) = (ids(&["a"]), [true], [true, true]);
-    let p = section_action(&scan, Section::Projects, &sp, &sw, &ss);
+    let p = section_action(&scan, Section::Projects, &sp, &sw, &ss, ALL_DRIVES);
     assert_eq!(
         p,
         Action {
@@ -368,7 +371,7 @@ fn the_action_list_holds_only_the_visible_section() {
             ..Default::default()
         }
     );
-    let w = section_action(&scan, Section::Worktrees, &sp, &sw, &ss);
+    let w = section_action(&scan, Section::Worktrees, &sp, &sw, &ss, ALL_DRIVES);
     assert_eq!(
         w,
         Action {
@@ -376,7 +379,7 @@ fn the_action_list_holds_only_the_visible_section() {
             ..Default::default()
         }
     );
-    let s = section_action(&scan, Section::Sessions, &sp, &sw, &ss);
+    let s = section_action(&scan, Section::Sessions, &sp, &sw, &ss, ALL_DRIVES);
     assert_eq!(
         s,
         Action {
@@ -388,11 +391,11 @@ fn the_action_list_holds_only_the_visible_section() {
     assert_eq!((sel.artifacts, sel.worktrees), (vec![tid("a")], vec![]));
     // Nulla scelto nella sezione visibile: niente da fare, qualunque cosa ci sia nelle altre.
     assert_eq!(
-        section_action(&scan, Section::Worktrees, &sp, &[false], &ss),
+        section_action(&scan, Section::Worktrees, &sp, &[false], &ss, ALL_DRIVES),
         Action::default()
     );
     assert_eq!(
-        section_action(&scan, Section::Sessions, &sp, &sw, &[false, false]),
+        section_action(&scan, Section::Sessions, &sp, &sw, &[false, false], ALL_DRIVES),
         Action::default()
     );
 }
@@ -918,26 +921,26 @@ fn the_project_checkbox_has_three_states() {
     toggle_project(&busy, &mut none);
     assert!(none.is_empty());
     assert!(preselect_artifacts(std::slice::from_ref(&busy)).is_empty());
-    assert_eq!(artifact_stats(std::slice::from_ref(&busy), &sel), (0, 3, 0));
+    assert_eq!(artifact_stats(std::slice::from_ref(&busy), &sel, ALL_DRIVES), (0, 3, 0));
 }
 
 #[test]
 fn the_total_follows_each_folder() {
     let rs = vec![levels_project()];
     let mut sel = preselect_artifacts(&rs);
-    assert_eq!(artifact_stats(&rs, &sel), (1, 3, 100));
+    assert_eq!(artifact_stats(&rs, &sel, ALL_DRIVES), (1, 3, 100));
     set_artifact(&mut sel, &rs[0].artifacts[1], true);
-    assert_eq!(artifact_stats(&rs, &sel), (2, 3, 150));
+    assert_eq!(artifact_stats(&rs, &sel, ALL_DRIVES), (2, 3, 150));
     set_artifact(&mut sel, &rs[0].artifacts[0], false);
-    assert_eq!(artifact_stats(&rs, &sel), (1, 3, 50));
+    assert_eq!(artifact_stats(&rs, &sel, ALL_DRIVES), (1, 3, 50));
     // «All» spunta solo le cartelle non-Caution (target + node_modules = 150).
-    select_all_artifacts(&rs, &mut sel, true);
-    assert_eq!(artifact_stats(&rs, &sel), (2, 3, 150));
+    select_all_artifacts(&rs, &mut sel, true, ALL_DRIVES);
+    assert_eq!(artifact_stats(&rs, &sel, ALL_DRIVES), (2, 3, 150));
     // «None» svuota tutto, incluse eventuali Caution spuntate a mano.
     set_artifact(&mut sel, &rs[0].artifacts[2], true);
-    assert_eq!(artifact_stats(&rs, &sel), (3, 3, 170));
-    select_all_artifacts(&rs, &mut sel, false);
-    assert_eq!(artifact_stats(&rs, &sel), (0, 3, 0));
+    assert_eq!(artifact_stats(&rs, &sel, ALL_DRIVES), (3, 3, 170));
+    select_all_artifacts(&rs, &mut sel, false, ALL_DRIVES);
+    assert_eq!(artifact_stats(&rs, &sel, ALL_DRIVES), (0, 3, 0));
 }
 
 #[test]

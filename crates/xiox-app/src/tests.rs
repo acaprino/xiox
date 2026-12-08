@@ -300,6 +300,7 @@ fn archived(agent: Agent, id: &str, blocked: Option<&str>) -> ArchivedSession {
         cwd: None,
         updated_ms: None,
         file: None,
+        store: None,
         bytes: 0,
         blocked: blocked.map(Into::into),
     }
@@ -366,6 +367,26 @@ fn delete_archived_deletes_listed_sessions_once() {
 fn with_file(mut s: ArchivedSession, file: &str) -> ArchivedSession {
     s.file = Some(PathBuf::from(file));
     s
+}
+
+#[test]
+fn revalidation_refuses_a_session_that_moved_to_another_store() {
+    let mut original = archived(Agent::Opencode, "oc", None);
+    original.store = Some(PathBuf::from(r"C:\archive\opencode.db"));
+    let fresh = ArchivedSession {
+        store: Some(PathBuf::from(r"D:\archive\opencode.db")),
+        ..original.clone()
+    };
+    let scan = DevScan {
+        archived: vec![original],
+        ..Default::default()
+    };
+    let checked = revalidate_archived(&scan, &[pick(Agent::Opencode, "oc")], &|_| {
+        vec![fresh.clone()]
+    })
+    .unwrap();
+    assert!(checked.keep.is_empty());
+    assert_eq!(checked.skipped.len(), 1);
 }
 
 #[test]

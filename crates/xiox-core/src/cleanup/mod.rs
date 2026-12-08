@@ -10,7 +10,7 @@
 use crate::notify::{Outbox, SectionId, SharedNotifier};
 use crate::{browserdb, cleaner, native, rules, sys};
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::sync::Arc;
@@ -206,6 +206,12 @@ impl Default for CleanupState {
     }
 }
 
+pub(crate) struct FolderMatch<'a> {
+    pub(crate) label: &'a str,
+    pub(crate) bytes: u64,
+    pub(crate) files: u64,
+}
+
 impl CleanupState {
     pub fn new() -> Self {
         Self::with(native::all(), rules::processes(), CleanupWorkers::REAL)
@@ -311,15 +317,31 @@ impl CleanupState {
         );
     }
 
-    /// Opzioni dinamiche spuntate (cleaner e opzione clonati per il job).
-    pub fn chosen_rules(&self) -> Vec<(xiox_rules::Cleaner, xiox_rules::Opt)> {
-        let Some(rs) = &self.rules else { return vec![] };
-        rs.cleaners
+    fn selected_natives(&self) -> impl Iterator<Item = &native::NativeItem> {
+        self.natives
             .iter()
+            .filter(|item| self.rule_sel.contains(&rules::native_key(item)))
+    }
+
+    fn selected_rule_options(&self) -> impl Iterator<Item = (&xiox_rules::Cleaner, &xiox_rules::Opt)> {
+        self.rules
+            .iter()
+            .flat_map(|rs| &rs.cleaners)
             .flat_map(|c| c.options.iter().map(move |o| (c, o)))
             .filter(|(c, o)| self.rule_sel.contains(&rules::key(c, o)))
+    }
+
+    /// Opzioni dinamiche spuntate (cleaner e opzione clonati per il job).
+    pub fn chosen_rules(&self) -> Vec<(xiox_rules::Cleaner, xiox_rules::Opt)> {
+        self.selected_rule_options()
             .map(|(c, o)| (c.clone(), o.clone()))
             .collect()
+    }
+
+    /// Options that may run during cleanup. The worker checks for open apps before each item.
+    fn confirm_rule_options(&self) -> impl Iterator<Item = (&xiox_rules::Cleaner, &xiox_rules::Opt)> {
+        self.selected_rule_options()
+            .filter(|(_, o)| o.unsupported.is_none())
     }
 
     /// Every supported rule option present on this PC: analyzed read-only on «Analyze» regardless of ticks.
@@ -349,11 +371,7 @@ impl CleanupState {
                     .filter(|&i| self.clean_sel[i])
                     .collect(),
                 self.chosen_rules(),
-                self.natives
-                    .iter()
-                    .filter(|i| self.rule_sel.contains(&rules::native_key(i)))
-                    .copied()
-                    .collect(),
+                self.selected_natives().copied().collect(),
             )
         } else {
             (
@@ -476,6 +494,68 @@ impl CleanupState {
     /// Un lavoro di pulizia o di analisi è in corso.
     pub fn busy(&self) -> bool {
         self.clean_job.is_some()
+    }
+
+    /// Cleanup candidates inside a Storage folder, from the last completed preview.
+    pub(crate) fn preview_in(&self, folder: &Path) -> Option<Vec<FolderMatch<'_>>> {
+        if self.clean_view != CleanView::Analyzed || self.clean_end != Some(CleanEnd::Done) {
+            return None;
+        }
+        let key = xiox_model::path_key(folder);
+        let prefix = format!("{}\\", key.trim_end_matches('\\'));
+        let inside = |path: &Path| {
+            path.starts_with(folder) || {
+                let path_key = xiox_model::path_key(path);
+                path_key == key || path_key.starts_with(&prefix)
+            }
+        };
+        let mut matches = Vec::new();
+        let mut include_files = |label, entries: &[(PathBuf, u64)]| {
+            let (mut bytes, mut files) = (0u64, 0u64);
+            for (_, size) in entries.iter().filter(|(path, _)| inside(path)) {
+                bytes = bytes.saturating_add(*size);
+                files += 1;
+            }
+            if files > 0 {
+                matches.push(FolderMatch {
+                    label,
+                    bytes,
+                    files,
+                });
+            }
+        };
+        for (category, found) in cleaner::CATEGORIES.iter().zip(&self.found) {
+            if let Some(found) = found {
+                include_files(category.name, &found.files);
+            }
+        }
+        for (_, label, found) in &self.rule_found {
+            if !found.cancelled {
+                include_files(label, &found.files);
+            }
+        }
+        for (_, label, found) in &self.native_found {
+            let mut candidates = found
+                .candidates
+                .iter()
+                .filter(|candidate| inside(&candidate.path))
+                .peekable();
+            if candidates.peek().is_some() {
+                let (bytes, files) = candidates.fold((0u64, 0u64), |(bytes, files), candidate| {
+                    (
+                        bytes.saturating_add(candidate.bytes),
+                        files.saturating_add(candidate.files),
+                    )
+                });
+                matches.push(FolderMatch {
+                    label,
+                    bytes,
+                    files,
+                });
+            }
+        }
+        matches.sort_by(|a, b| b.bytes.cmp(&a.bytes).then_with(|| a.label.cmp(b.label)));
+        Some(matches)
     }
 
     /// Almeno una voce da pulire è scelta (e non bloccata): abilita «Analizza» e «Avvia pulizia».
@@ -870,7 +950,7 @@ impl CleanupState {
 
     /// Preview notes (for `needs_preview` items) shown in the confirmation dialog.
     fn preview_warnings(&self) -> Vec<String> {
-        let active = rules::active_natives(&self.natives, &self.rule_sel, &self.processes);
+        let selected: Vec<_> = self.selected_natives().collect();
         let analyzed = self.clean_view == CleanView::Analyzed;
         let shown = |i: &native::NativeItem| {
             let key = rules::native_key(i);
@@ -883,13 +963,13 @@ impl CleanupState {
                 })
                 .flatten()
         };
-        rules::preview_notes(&active, &shown)
+        rules::preview_notes(&selected, &shown)
     }
 
-    /// Caution items `(label, warning)` among the currently ticked and unblocked choices.
-    fn active_cautions(&self) -> Vec<(String, String)> {
+    /// Caution items `(label, warning)` in the scope of the confirmation.
+    fn selected_cautions(&self) -> Vec<(String, String)> {
         let mut out = Vec::new();
-        for item in rules::active_natives(&self.natives, &self.rule_sel, &self.processes) {
+        for item in self.selected_natives() {
             if let Some(w) = item.warning {
                 let text = match item.warning_extra {
                     Some(extra) => format!("{w} ({})", extra()),
@@ -898,18 +978,16 @@ impl CleanupState {
                 out.push((item.label.to_string(), text));
             }
         }
-        if let Some(rs) = &self.rules {
-            for (c, o) in rules::active_choices(&rs.cleaners, &self.rule_sel, &self.processes) {
-                if let Some(w) = &o.warning {
-                    out.push((rules::row_label(c, o), w.clone()));
-                }
+        for (c, o) in self.confirm_rule_options() {
+            if let Some(w) = &o.warning {
+                out.push((rules::row_label(c, o), w.clone()));
             }
         }
         out
     }
 
     /// Itemized `(label, size)` rows for the confirmation dialog, largest first.
-    fn active_confirm_rows(&self) -> Vec<(String, String)> {
+    fn selected_confirm_rows(&self) -> Vec<(String, String)> {
         let mut entries: Vec<(u64, String, String)> = Vec::new();
         for (i, c) in cleaner::CATEGORIES.iter().enumerate() {
             if !self.clean_sel[i] {
@@ -922,7 +1000,11 @@ impl CleanupState {
             let size = found.map_or_else(|| "—".into(), |f| sys::fmt_size(f.bytes));
             entries.push((bytes, c.name.to_string(), size));
         }
-        for item in rules::active_natives(&self.natives, &self.rule_sel, &self.processes) {
+        for item in self.selected_natives() {
+            if let Some(why) = rules::native_blocked(item, &self.processes) {
+                entries.push((0, item.label.to_string(), why));
+                continue;
+            }
             let key = rules::native_key(item);
             let found = self
                 .native_found
@@ -940,19 +1022,22 @@ impl CleanupState {
             };
             entries.push((bytes, item.label.to_string(), size));
         }
-        if let Some(rs) = &self.rules {
-            for (c, o) in rules::active_choices(&rs.cleaners, &self.rule_sel, &self.processes) {
-                let key = rules::key(c, o);
-                let found = self
-                    .rule_found
-                    .iter()
-                    .find(|(k, _, _)| *k == key)
-                    .map(|(_, _, f)| f)
-                    .filter(|_| self.clean_view == CleanView::Analyzed);
-                let bytes = found.map_or(0, |f| f.bytes);
-                let size = found.map_or_else(|| "—".into(), |f| sys::fmt_size(f.bytes));
-                entries.push((bytes, rules::row_label(c, o), size));
+        for (c, o) in self.confirm_rule_options() {
+            let label = rules::row_label(c, o);
+            if let Some(why) = rules::blocked(c, o, &self.processes) {
+                entries.push((0, label, why));
+                continue;
             }
+            let key = rules::key(c, o);
+            let found = self
+                .rule_found
+                .iter()
+                .find(|(k, _, _)| *k == key)
+                .map(|(_, _, f)| f)
+                .filter(|_| self.clean_view == CleanView::Analyzed);
+            let bytes = found.map_or(0, |f| f.bytes);
+            let size = found.map_or_else(|| "—".into(), |f| sys::fmt_size(f.bytes));
+            entries.push((bytes, label, size));
         }
         entries.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
         entries
@@ -961,22 +1046,16 @@ impl CleanupState {
             .collect()
     }
 
-    /// Stable keys for every currently selected, unblocked Cleanup item (`cat:<name>`, `native:<id>`, `<cleaner>/<option>`).
-    pub(crate) fn active_confirm_keys(&self) -> Vec<String> {
+    /// The selection is stable when apps open or close, and covers the worker's entire scope.
+    fn selected_confirm_keys(&self) -> Vec<String> {
         let mut keys = Vec::new();
         for (i, c) in cleaner::CATEGORIES.iter().enumerate() {
             if self.clean_sel[i] {
                 keys.push(format!("cat:{}", c.name));
             }
         }
-        for item in rules::active_natives(&self.natives, &self.rule_sel, &self.processes) {
-            keys.push(rules::native_key(item));
-        }
-        if let Some(rs) = &self.rules {
-            for (c, o) in rules::active_choices(&rs.cleaners, &self.rule_sel, &self.processes) {
-                keys.push(rules::key(c, o));
-            }
-        }
+        keys.extend(self.selected_natives().map(rules::native_key));
+        keys.extend(self.confirm_rule_options().map(|(c, o)| rules::key(c, o)));
         keys
     }
 
@@ -991,9 +1070,9 @@ impl CleanupState {
             return Err(NOTHING.into());
         }
         self.confirm_warnings = self.preview_warnings();
-        self.confirm_rows = self.active_confirm_rows();
-        self.confirm_cautions = self.active_cautions();
-        self.confirm_keys = self.active_confirm_keys();
+        self.confirm_rows = self.selected_confirm_rows();
+        self.confirm_cautions = self.selected_cautions();
+        self.confirm_keys = self.selected_confirm_keys();
         self.confirm_ack = false;
         self.confirm_remember = false;
         self.confirm_clean = true;
@@ -1014,7 +1093,7 @@ impl CleanupState {
         if !self.any_selected() {
             return Err(NOTHING.into());
         }
-        let keys = self.active_confirm_keys();
+        let keys = self.selected_confirm_keys();
         if confirmed.all_cleanup_confirmed(&keys) {
             self.start(true, notifier);
             return Ok(());

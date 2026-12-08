@@ -5,6 +5,7 @@
 //   npm run smoke
 import { createServer } from 'vite';
 import { chromium } from 'playwright';
+import { auditPage } from '@acaprino/sigrid/page-audit';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { findItalian } from '../../../scripts/italian-check.mjs';
@@ -90,6 +91,37 @@ const open = async (width, height, scheme = 'dark') => {
 };
 
 try {
+  // Hold the first command so the delayed startup indicator can be checked without wall-clock timing.
+  {
+    const page = await browser.newPage();
+    const start = new Date('2026-11-29T10:00:00Z');
+    await page.clock.install({ time: start });
+    await page.clock.pauseAt(new Date(start.getTime() + 10_000));
+    const { promise: ready, resolve: releaseMock } = Promise.withResolvers();
+    const mockModule = (requestUrl) => requestUrl.pathname === '/src/mock.ts';
+    await page.route(mockModule, async (route) => {
+      await ready;
+      await route.continue();
+    });
+    try {
+      const requested = page.waitForRequest((request) => mockModule(new URL(request.url())));
+      await page.goto(url);
+      await requested;
+      await page.getByText('Opening Xiox', { exact: true }).waitFor();
+      const indicator = page.getByRole('progressbar', { name: 'Opening Xiox' });
+      await page.clock.runFor(299);
+      expect(await indicator.count() === 0, 'opening Xiox showed a progress indicator before 300 ms');
+      await page.clock.runFor(1);
+      await indicator.waitFor();
+      releaseMock();
+      await page.getByRole('treegrid', { name: 'Cleanup' }).waitFor();
+      expect(await indicator.count() === 0, 'the startup indicator remained after Cleanup opened');
+    } finally {
+      releaseMock();
+      await page.close();
+    }
+  }
+
   // ---- every state at every width ------------------------------------------------------------------------------------------
   for (const [width, height] of SIZES) {
     const page = await open(width, height);
@@ -114,6 +146,14 @@ try {
     expect(await page.getByRole('status').count() >= 1, 'the status row is a live region');
     expect(await page.getByRole('treegrid', { name: 'Cleanup' }).count() === 1, 'the list is a treegrid with the section\'s title');
     expect(await page.getByRole('region', { name: 'Cleanup' }).count() === 1, 'the content is a region named by the section');
+    const light = await open(1280, 800, 'light');
+    for (const [screen, scheme] of [[page, 'dark'], [light, 'light']]) {
+      const shortcut = screen.getByRole('button', { name: 'Commands', exact: true }).getByText('Ctrl K', { exact: true });
+      expect(await shortcut.isVisible(), `Ctrl K is missing in the ${scheme} theme`);
+      const { findings } = await screen.evaluate(auditPage);
+      expect(!findings.some((finding) => finding.rule === 'contrast' && finding.where.includes('toolbar-button-shortcut')), `Ctrl K has low contrast in the ${scheme} theme`);
+    }
+    await light.close();
     // The foot names the keys that work now, and only those.
     const foot = await page.getByRole('list', { name: 'Keys' }).innerText();
     expect(foot.includes('Tick') && foot.includes('Move') && foot.includes('Fold'), `the foot lacks the list's keys: ${foot}`);
@@ -200,6 +240,8 @@ try {
     await page.getByRole('searchbox', { name: 'Search all categories' }).fill('');
     await page.waitForTimeout(300);
 
+    // Keep the dialog body scrollable as it is in a short desktop window.
+    await page.setViewportSize({ width: 1000, height: 540 });
     // Clean opens the confirmation: the focus starts on Cancel, Enter held back at first, the danger button says verb and object.
     await go(page, 'cleanup', 'analyzed');
     await clear(page);
@@ -213,15 +255,27 @@ try {
     const cleanupAck = dialog.getByRole('checkbox', { name: 'I have read the warnings' });
     expect(await cleanupAck.count() === 1, 'Cleanup confirmation with caution items lacks «I have read the warnings»');
     expect(await confirmBtn.isDisabled(), 'Cleanup confirmation button is enabled before the warnings are read');
-    await tick(cleanupAck);
+    // Click what the user sees. Dispatching a click to the hidden input skips the browser's focus and scrolling.
+    await dialog.getByText('I have read the warnings', { exact: true }).click();
     await settle(page);
     expect(await sent(page, 'cleanup', 'setAck', (a) => a.intent.on === true), 'ticking Cleanup warnings sent no setAck');
-    expect(await dialog.getByRole('button', { name: 'Clean 8 items' }).isEnabled(), 'ticking Cleanup warnings did not enable Clean 8 items');
+    expect(await cleanupAck.isChecked() && await confirmBtn.isEnabled(), 'clicking Cleanup warnings did not check the box and enable Clean 8 items');
+    expect(await dialog.evaluate((el) => el.scrollTop === 0), 'clicking Cleanup warnings scrolled the outer dialog');
+
+    await cleanupAck.press('Space');
+    await settle(page);
+    expect(!(await cleanupAck.isChecked()) && await confirmBtn.isDisabled(), 'clearing Cleanup warnings with Space did not disable Clean 8 items');
+    await cleanupAck.press('Space');
+    await settle(page);
+    expect(await cleanupAck.isChecked() && await confirmBtn.isEnabled(), 'checking Cleanup warnings with Space did not enable Clean 8 items');
+
     const cleanupRemember = dialog.getByRole('checkbox', { name: "Don't ask again for these items" });
     expect(await cleanupRemember.count() === 1, 'Cleanup confirmation lacks «Don\'t ask again for these items»');
-    await tick(cleanupRemember);
+    await dialog.getByText("Don't ask again for these items", { exact: true }).click();
     await settle(page);
     expect(await sent(page, 'cleanup', 'setRemember', (a) => a.intent.on === true), 'ticking Don\'t ask again sent no setRemember');
+    expect(await cleanupRemember.isChecked(), 'clicking Don\'t ask again did not check the box');
+    expect(await dialog.evaluate((el) => el.scrollTop === 0), 'focusing the confirmation checkboxes scrolled the outer dialog');
     await page.screenshot({ path: `${out}cleanup-confirm.png` });
     await fit(page, 'cleanup confirm');
     await page.keyboard.press('Escape');
@@ -236,7 +290,21 @@ try {
     await go(page, 'cleanup', 'report');
     expect(await page.getByRole('region').filter({ hasText: 'Space freed' }).count() >= 1, 'the report does not say the space freed');
     expect(await page.getByRole('table', { name: 'Items' }).count() + await page.getByRole('table', { name: 'By category' }).count() >= 1, 'the report has no table');
+    expect(await page.getByRole('button', { name: /^Clean(?: |$)/ }).count() === 0, 'the report still offers Clean');
+    const reportKeys = await page.getByRole('list', { name: 'Keys' }).innerText();
+    expect(reportKeys.includes('Close') && !/Move|Tick|Fold/.test(reportKeys), 'the report shows shortcuts for the list');
+    const { findings } = await page.evaluate(auditPage);
+    expect(!findings.some((finding) => finding.rule === 'one-primary'), 'the report has competing primary actions');
     await page.screenshot({ path: `${out}cleanup-report.png` });
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    const skipped = page.getByRole('button', { name: /Windows temporary files.*In use by another program/ }).first();
+    await skipped.click();
+    const file = fixture.views.cleanup.report.report.skipped[0].path;
+    await page.getByText(file, { exact: true }).waitFor();
+    expect(await skipped.getAttribute('aria-expanded') === 'true', 'the skipped row does not show its path in place');
+    await fit(page, 'cleanup report at 390px');
+    await page.setViewportSize({ width: 1280, height: 800 });
     await clear(page);
     await page.getByRole('button', { name: 'Close', exact: true }).click();
     await settle(page);
@@ -285,6 +353,17 @@ try {
   {
     const page = await open(1280, 800);
     await go(page, 'developers', 'projects');
+    const drive = page.getByRole('combobox', { name: 'Filter by drive' });
+    await page.evaluate(() => window.__xioxMock.holdCommand('developers'));
+    await drive.fill('Windows');
+    await page.getByRole('option', { name: 'Windows (C:)' }).click();
+    await page.getByRole('button', { name: /^Clean \d/, disabled: true }).waitFor();
+    await page.evaluate(() => window.__xioxMock.releaseCommand());
+    await page.getByText('No results on this drive. Choose another drive or All drives.').waitFor();
+    expect(await page.getByRole('row', { name: /acme-api/ }).count() === 0, 'Developers shows a project from a different drive');
+    await drive.fill('projects');
+    await page.getByRole('option', { name: 'Projects (D:)' }).click();
+    await page.getByRole('row', { name: /acme-api/ }).waitFor();
     expect(await page.getByRole('row', { name: /^a:1|target/ }).count() === 0, 'a child shows under a collapsed project');
     await page.getByRole('row', { name: /acme-api/ }).getByRole('button', { name: /Open|Unfold/ }).click();
     await settle(page);
@@ -306,19 +385,28 @@ try {
     expect(await sent(page, 'developers', 'select', (a) => a.intent.category === 'worktrees'), 'a category of Developers sent no select');
     // The options open in the inspector, a form that saves itself.
     await go(page, 'developers', 'projects');
-    await page.getByRole('button', { name: 'Options' }).click();
-    await page.getByLabel('Days of inactivity').waitFor();
+    await page.getByRole('button', { name: 'Options', exact: true }).click();
+    const inactivity = page.getByLabel('Days of inactivity');
+    await inactivity.waitFor();
+    expect(await page.getByRole('radiogroup', { name: 'Deletion' }).getByRole('radio').count() === 2, 'the deletion choices are missing their group name');
     await clear(page);
-    await page.getByLabel('Days of inactivity').fill('45');
-    await page.getByLabel('Days of inactivity').press('Enter');
+    await inactivity.fill('45');
+    await inactivity.press('Enter');
     await settle(page);
     expect(await sent(page, 'developers', 'setInactiveDays', (a) => a.intent.days === 45), 'a number option sent no intent');
-    // A value outside the range says so while it is typed, and is put back when the box is left.
-    await page.getByLabel('Days of inactivity').fill('999');
-    expect(await page.getByText(/whole number from 1 to 365/).count() >= 1, 'a number outside its range does not say so');
-    await page.getByLabel('Days of inactivity').blur();
+    // Validate after the user leaves the field, keeping their draft for correction.
+    const error = page.getByText(/whole number from 1 to 365/);
+    await inactivity.fill('999');
+    expect(!(await error.isVisible()), 'the numeric field rejected an unfinished edit');
+    await inactivity.blur();
+    await error.waitFor();
+    expect(await inactivity.inputValue() === '999', 'the rejected number was discarded before it could be corrected');
+    expect(!(await sent(page, 'developers', 'setInactiveDays', (a) => a.intent.days === 999)), 'the rejected number was sent');
+    await inactivity.fill('31');
+    await inactivity.press('Enter');
     await settle(page);
-    expect(await page.getByLabel('Days of inactivity').inputValue() !== '999', 'a number outside its range is not put back');
+    expect(await sent(page, 'developers', 'setInactiveDays', (a) => a.intent.days === 31), 'the corrected number was not saved');
+    expect(!(await error.isVisible()), 'the error stayed after the correction');
     await page.screenshot({ path: `${out}developers-options.png` });
     // A confirmation with a gate: the confirming button waits for «I have read the warnings».
     await go(page, 'developers', 'confirm');
@@ -341,15 +429,47 @@ try {
   {
     const page = await open(1280, 800);
     await go(page, 'storage', 'highlights');
-    expect(await page.getByRole('row', { name: /Fixed paging file/ }).count() >= 1, 'Storage highlights do not show the paging file');
-    expect(await page.getByRole('button', { name: 'Options' }).count() === 0, 'Storage hides Options when there are no options');
+    const paging = page.getByRole('row', { name: /Fixed paging file/ });
+    expect(await paging.count() >= 1, 'Storage highlights do not show the paging file');
+    expect(await page.getByRole('button', { name: 'Options', exact: true }).count() === 0, 'Storage hides Options when there are no options');
+    const drive = page.getByRole('combobox', { name: 'Filter by drive' });
+    await page.getByRole('button', { name: 'Explore Downloads folder' }).click();
+    await page.getByRole('row', { name: /recordings/ }).waitFor();
+    await drive.fill('all drives');
+    await page.getByRole('option', { name: 'All drives' }).click();
+    await paging.waitFor();
+
+    await drive.fill('projects');
+    await page.getByRole('option', { name: 'Projects (D:)' }).click();
+    await page.getByRole('row', { name: /Workspaces/ }).waitFor();
+    expect(await drive.inputValue() === 'Projects (D:)', 'Storage did not select the D: volume');
+    expect(await page.getByRole('row', { name: /pagefile\.sys/ }).count() === 0, 'Storage shows C: data on D:');
+
     await clear(page);
-    await page.getByRole('button', { name: /^Drive C:/ }).click();
+    await drive.fill('windows');
+    await page.getByRole('option', { name: 'Windows (C:)' }).click();
     await settle(page);
-    expect(await sent(page, 'storage', 'select', (a) => a.intent.target === 'drive:C'), 'clicking a drive sent no select');
-    await page.getByRole('row', { name: /Users/ }).getByRole('button', { name: /Open|Unfold/ }).click();
-    await settle(page);
-    expect(await page.getByRole('row', { name: /alex/ }).count() >= 1, 'expanding Users did not reveal its subfolder');
+    expect(await sent(page, 'storage', 'select', (a) => a.intent.target === 'drive:C'), 'filtering by drive name sent no select');
+    const storageRow = (name) => page.getByRole('row').filter({ has: page.getByText(name, { exact: true }) });
+    const users = storageRow('Users');
+    const alex = storageRow('alex');
+    const downloads = storageRow('Downloads');
+    const chevron = (row) => row.locator('button[aria-expanded]');
+    expect(await alex.count() === 0, 'drive overview exposed unloaded children');
+    await chevron(users).click();
+    await alex.waitFor();
+    expect(await sent(page, 'storage', 'setExpanded', (a) => a.intent.row === 'dir:C:0' && a.intent.open),
+      'expanding Users sent no lazy Storage request');
+    await chevron(alex).click();
+    await downloads.waitFor();
+    expect(await sent(page, 'storage', 'setExpanded', (a) => a.intent.row === 'dir:C:1' && a.intent.open),
+      'expanding the nested folder sent no Storage request');
+    await chevron(users).click();
+    await alex.waitFor({ state: 'detached' });
+    expect(await sent(page, 'storage', 'setExpanded', (a) => a.intent.row === 'dir:C:0' && !a.intent.open),
+      'folding Users sent no Storage request');
+    await chevron(users).click();
+    await downloads.waitFor();
     await clear(page);
     await page.getByRole('button', { name: 'Open in Explorer' }).click();
     await settle(page);
@@ -366,11 +486,15 @@ try {
   // ---- Settings, the palette and the scheme -----------------------------------------------------------------------------------------
   {
     const page = await open(1280, 800);
+    await page.clock.setFixedTime(new Date(fixture.sentinel.alerts[0].atMs + 3_600_000));
     await page.getByRole('button', { name: 'Settings', exact: true }).first().click();
     await page.getByRole('heading', { name: 'About Xiox' }).waitFor();
     expect(await page.getByText('Version').count() >= 1, 'About does not say the version');
     expect(await page.getByRole('switch', { name: 'Glass window' }).count() === 0, 'a browser has no glass: the switch is for a window of its own');
     expect(await page.getByRole('heading', { name: 'Confirmations' }).count() === 1, 'Settings lacks Confirmations');
+    const confirmations = page.getByRole('navigation', { name: 'Settings' }).getByRole('button', { name: 'Confirmations', exact: true });
+    await confirmations.click();
+    expect(await confirmations.getAttribute('aria-current') === 'page', 'the Confirmations link is not marked current');
     const restoreConfirmations = page.getByRole('button', { name: 'Restore confirmations' });
     expect(await restoreConfirmations.count() === 1, 'Settings lacks Restore confirmations');
     expect(await restoreConfirmations.isDisabled(), 'Restore confirmations is enabled when nothing is remembered');
@@ -387,7 +511,7 @@ try {
     await tick(watch);
     await settle(page);
     expect((await calls(page)).some(([c, , a]) => c === 'sentinel_set' && a.settings.watch === true && a.settings.startWithWindows === true), 'Watch for growth sent no sentinel_set with the other switches');
-    expect(await page.getByText(/Disk D: only/).count() >= 1, 'Settings does not list the recent alerts');
+    expect(await page.getByText(/^1 hour ago .*Disk D: only/).count() >= 1, 'the recent alert does not lead with its age');
     // Settings changes the schedule. The entries are selected in Cleanup.
     await tick(page.getByRole('switch', { name: 'Clean automatically' }));
     await settle(page);

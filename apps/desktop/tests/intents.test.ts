@@ -25,6 +25,9 @@ test('actions, buttons and options map to their section\'s intent', () => {
   assert.deepEqual(actionIntent('storage', 'cancel'), { kind: 'cancel' });
   assert.deepEqual(actionIntent('storage', 'open', 'hl:downloads'), { kind: 'openFolder', row: 'hl:downloads' });
   assert.equal(actionIntent('storage', 'open', null), null);
+  assert.deepEqual(actionIntent('storage', 'explore', 'dir:C:2'), { kind: 'explore', row: 'dir:C:2' });
+  assert.equal(actionIntent('storage', 'explore', null), null);
+  assert.deepEqual(actionIntent('storage', 'up'), { kind: 'up' });
   assert.deepEqual(actionIntent('storage', 'addDev', 'dir:C:0'), { kind: 'addToDevelopers', row: 'dir:C:0' });
   assert.equal(actionIntent('storage', 'addDev', null), null);
   // An id that belongs to another section, or to none, sends nothing.
@@ -110,4 +113,10 @@ test('rows, categories, search and bulk selection map to their section\'s intent
   assert.deepEqual(bulkIntent('developers', false), { kind: 'selectAll', on: false });
   assert.deepEqual(bulkIntent('cleanup', true), { kind: 'selectAll', on: true });
   assert.equal(bulkIntent('storage', true), null);
+});
+
+test('developer actions carry the drive shown when the action was chosen', () => {
+  assert.deepEqual(actionIntent('developers', 'clean', null, 'D'), { kind: 'openConfirm', drive: 'D' });
+  assert.deepEqual(bulkIntent('developers', false, 'D'), { kind: 'selectAll', on: false, drive: 'D' });
+  assert.deepEqual(toggleIntent('developers', 'p:1', 'D'), { kind: 'toggle', row: 'p:1', drive: 'D' });
 });

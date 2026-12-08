@@ -24,22 +24,27 @@ function Toggle({ c, section, option }: Props<'toggle'>) {
   );
 }
 
-/** A whole number in a range: sent when the box is left or Enter is pressed; a value outside the range says so and is put back. */
+/** Commit on blur or Enter. Keep an invalid draft so the person can correct it. */
 function Number_({ c, section, option }: Props<'number'>) {
   const [text, setText] = useState<string | null>(null);
-  const shown = text ?? String(option.value);
-  const value = Number(shown);
-  const bad = shown.trim() === '' || !Number.isInteger(value) || value < option.min || value > option.max;
+  const [submitted, setSubmitted] = useState(false);
+  const value = Number(text);
+  const invalid = text !== null && (text.trim() === '' || !Number.isInteger(value) || value < option.min || value > option.max);
   const commit = (): void => {
     if (text === null) return;
+    if (invalid) {
+      setSubmitted(true);
+      return;
+    }
     setText(null);
-    if (!bad && value !== option.value) send(c, section, option, value);
+    setSubmitted(false);
+    if (value !== option.value) send(c, section, option, value);
   };
   return (
-    <FormField label={option.label} error={text !== null && bad ? `Use a whole number from ${option.min} to ${option.max}.` : undefined}>
+    <FormField label={option.label} error={submitted && invalid ? `Use a whole number from ${option.min} to ${option.max}.` : undefined}>
       <Input
-        type="number" short="xs" min={option.min} max={option.max} step={1} value={shown} disabled={!option.enabled}
-        onChange={(event) => setText(event.target.value)} onBlur={commit}
+        type="number" short="xs" min={option.min} max={option.max} step={1} value={text ?? String(option.value)} disabled={!option.enabled}
+        onChange={(event) => { setText(event.target.value); setSubmitted(false); }} onBlur={commit}
         onKeyDown={(event) => { if (event.key === 'Enter') commit(); }}
       />
     </FormField>
@@ -49,7 +54,7 @@ function Number_({ c, section, option }: Props<'number'>) {
 function Choice({ c, section, option }: Props<'choice'>) {
   return (
     <FormField label={option.label}>
-      <RadioGroup value={option.value} disabled={!option.enabled} onValueChange={(next) => send(c, section, option, next)}>
+      <RadioGroup aria-label={option.label} value={option.value} disabled={!option.enabled} onValueChange={(next) => send(c, section, option, next)}>
         {option.choices.map((choice) => <RadioGroupItem key={choice.id} value={choice.id}>{choice.label}</RadioGroupItem>)}
       </RadioGroup>
     </FormField>

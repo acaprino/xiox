@@ -26,3 +26,19 @@ export function formatWhen(ms: number): string {
   const two = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`;
 }
+
+const MINUTE_MS = 60_000;
+const HOUR_MS = 60 * MINUTE_MS;
+const DAY_MS = 24 * HOUR_MS;
+const alertRelativeTime = new Intl.RelativeTimeFormat('en-US', { numeric: 'always' });
+
+/** Lead with the age of an alert from the past week, followed by its exact local time. */
+export function formatAlertWhen(ms: number, now: number): string {
+  const date = formatWhen(ms);
+  const elapsed = now - ms;
+  if (elapsed < 0 || elapsed >= 7 * DAY_MS) return date;
+  if (elapsed < MINUTE_MS) return `Just now (${date})`;
+  if (elapsed < HOUR_MS) return `${alertRelativeTime.format(-Math.floor(elapsed / MINUTE_MS), 'minute')} (${date})`;
+  if (elapsed < DAY_MS) return `${alertRelativeTime.format(-Math.floor(elapsed / HOUR_MS), 'hour')} (${date})`;
+  return `${alertRelativeTime.format(-Math.floor(elapsed / DAY_MS), 'day')} (${date})`;
+}

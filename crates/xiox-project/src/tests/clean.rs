@@ -108,6 +108,7 @@ fn archived(agent: Agent, id: &str, cwd: &Path, file: Option<PathBuf>, blocked: 
         cwd: Some(cwd.to_path_buf()),
         updated_ms: Some(1),
         file,
+        store: None,
         bytes: 1234,
         blocked: blocked.then(|| "bloccata".to_string()),
     }

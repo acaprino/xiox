@@ -511,11 +511,20 @@ pub struct ArchivedSession {
     pub updated_ms: Option<i64>,
     /// The session's own transcript file, the only thing that may be removed for it.
     pub file: Option<PathBuf>,
+    /// The backing database or store for a session without a transcript.
+    pub store: Option<PathBuf>,
     /// Size of `file`; for Codex, of every page of the thread ([`codex_thread_files`]); 0 when
     /// there is no file.
     pub bytes: u64,
     /// Why it cannot be removed (Italian); `None` means removable.
     pub blocked: Option<String>,
+}
+
+impl ArchivedSession {
+    /// Where this session lives on disk, including when removal goes through the agent CLI.
+    pub fn storage_path(&self) -> Option<&Path> {
+        self.file.as_deref().or(self.store.as_deref())
+    }
 }
 
 impl MukadeSessions {
@@ -734,6 +743,11 @@ pub fn select_archived(
             } else {
                 None
             };
+            let store = match (&file, agent) {
+                (None, Agent::Opencode) => Some(path),
+                (None, Agent::Codex) => Some(store_root.to_path_buf()),
+                _ => None,
+            };
             ArchivedSession {
                 agent,
                 id: i.id,
@@ -746,6 +760,7 @@ pub fn select_archived(
                     .map(|c| normalize_path(Path::new(c))),
                 updated_ms,
                 file,
+                store,
                 bytes,
                 blocked,
             }
@@ -1231,8 +1246,10 @@ mod tests {
         let a = got.iter().find(|s| s.id == "a").unwrap();
         let b = got.iter().find(|s| s.id == "b").unwrap();
         assert_eq!(a.file, None);
+        assert_eq!(a.storage_path(), Some(selected.as_path()));
         assert_eq!(a.blocked, None);
         assert_eq!(b.file, None);
+        assert_eq!(b.storage_path(), Some(other.as_path()));
         assert!(b.blocked.as_deref().unwrap().contains("another OpenCode database"), "{:?}", b.blocked);
     }
 

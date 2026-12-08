@@ -66,6 +66,11 @@ test('the footer lists the list\'s keys, the sort and each action with its key, 
   assert.equal(entries('cleanup', 'analyzed'), `↑ ↓:Move Space:Tick ← →:Fold ${COMMAND.sort} ${actionCommandId(analyze)} Enter:${clean.label}`);
   assert.ok(!entries('cleanup', 'idle').includes('Enter:'), 'Enter is not named while Clean is disabled');
   assert.ok(!entries('cleanup', 'cleaning').includes('Esc'), 'Esc is not in the footer, busy or not');
+  for (const section of ['cleanup', 'developers'] as const) {
+    for (const state of ['report', 'cancelled']) {
+      assert.equal(entries(section, state), `Esc:Close ${actionCommandId(analyze)}`);
+    }
+  }
   assert.equal(footerEntries(viewWith('cleanup')).length, 4, 'with no action: the list\'s keys and the sort');
 });
 

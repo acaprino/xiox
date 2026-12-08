@@ -545,6 +545,50 @@ fn cleanup_view_confirm_lists_the_warnings_of_the_open_dialog() {
 }
 
 #[test]
+fn cleanup_remembers_selected_items_after_their_apps_close() {
+    let mut st = analyzed(QUIET);
+    st.clean_sel.fill(false);
+    st.clean_sel[0] = true;
+    st.rule_sel = ["native:env_path", "t_tool/history", "t_tool/legacy"]
+        .into_iter()
+        .map(str::to_string)
+        .collect();
+    let path_item = st.natives.iter_mut().find(|i| i.id == "env_path").unwrap();
+    path_item.running = &["blocker"];
+    let path_label = path_item.label;
+    st.rules.as_mut().unwrap().cleaners[0].running = vec!["blocker.exe".into()];
+    st.processes = vec!["blocker.exe".into()];
+
+    let dir = tempfile::tempdir().unwrap();
+    let store = xiox_app::prefs::Store::at(dir.path().join("pref.json"));
+    let mut confirmed = crate::confirmations::Confirmations::persisted(store.clone());
+    st.open_or_skip_confirm(notifier(), &confirmed).unwrap();
+    let dialog = view(&st, false).dialog.unwrap();
+    for label in [path_label, "Toolchain – History"] {
+        assert!(dialog
+            .rows
+            .iter()
+            .any(|(name, reason)| name == label && reason.starts_with("Close ")));
+        assert!(dialog.cautions.iter().any(|(name, _)| name == label));
+    }
+    st.set_remember(true).unwrap();
+    assert_eq!(err(st.confirm_and_remember(notifier())), NOT_READY);
+    st.set_ack(true).unwrap();
+    let keys = st.confirm_and_remember(notifier()).unwrap().unwrap();
+    assert!(!keys.iter().any(|key| key == "t_tool/legacy"));
+    confirmed.remember_cleanup(keys);
+    finish(&mut st);
+    st.analyze(notifier()).unwrap();
+    finish(&mut st);
+    st.processes.clear();
+
+    let confirmed = crate::confirmations::Confirmations::persisted(store);
+    st.open_or_skip_confirm(notifier(), &confirmed).unwrap();
+    assert!(st.busy() && view(&st, false).dialog.is_none());
+    finish(&mut st);
+}
+
+#[test]
 fn cleanup_view_report_and_items_after_cleaning() {
     let mut st = state();
     let (tx, rx) = std::sync::mpsc::channel();
@@ -1171,4 +1215,53 @@ fn a_write_that_fails_is_shown_under_the_options() {
     assert!(st.rule_sel.contains("w_alpha/cache"));
     let v = st.view(false);
     assert!(v.options.iter().any(|o| matches!(o, OptionView::Text { text, tone: Tone::Error, .. } if text.starts_with("Choices not saved: "))));
+}
+#[test]
+fn storage_cleanup_suggestions_use_only_completed_previews_under_the_folder() {
+    let mut state = CleanupState::new();
+    let preview = |path| rules::RuleFound {
+        files: vec![(PathBuf::from(path), 8)],
+        ..Default::default()
+    };
+    state.rule_found = vec![
+        (
+            "here".into(),
+            "Browser cache".into(),
+            preview(r"C:\Users\U\Cache\data"),
+        ),
+        (
+            "elsewhere".into(),
+            "Other cache".into(),
+            preview(r"C:\Users\u\Cache2\data"),
+        ),
+    ];
+    let folder = Path::new(r"c:\Users\u\Cache");
+    state.native_found = vec![(
+        "native:python_bytecode".into(),
+        "Python bytecode caches".into(),
+        NativeFound {
+            candidates: vec![native::NativeCandidate {
+                path: PathBuf::from(r"C:\Users\u\Cache\data.pyc"),
+                bytes: 12,
+                files: 1,
+            }],
+            ..Default::default()
+        },
+    )];
+    assert!(state.preview_in(folder).is_none());
+    state.clean_view = CleanView::Analyzed;
+    state.clean_end = Some(CleanEnd::Done);
+    let matches = state.preview_in(folder).unwrap();
+    let shown: Vec<_> = matches
+        .iter()
+        .map(|m| (m.label, m.bytes, m.files))
+        .collect();
+    assert_eq!(
+        shown,
+        [("Python bytecode caches", 12, 1), ("Browser cache", 8, 1)]
+    );
+    assert!(state
+        .preview_in(Path::new(r"C:\Users\u\Empty"))
+        .unwrap()
+        .is_empty());
 }

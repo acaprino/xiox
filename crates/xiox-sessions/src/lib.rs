@@ -365,6 +365,7 @@ mod tests {
             cwd: None,
             updated_ms: None,
             file,
+            store: None,
             bytes,
             blocked: None,
         }

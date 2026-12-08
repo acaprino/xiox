@@ -395,6 +395,9 @@ pub fn blocked(cleaner: &Cleaner, opt: &Opt, processes: &[String]) -> Option<Str
     let active = running(cleaner, processes);
     if active.is_empty() {
         None
+    } else if matches!(cleaner.origin, Origin::CleanerMl("ai_claude_code")) {
+        // Chrome's extension can start claude.exe without a Claude Code session.
+        Some("Close claude.exe or disable Claude in Chrome".to_string())
     } else {
         Some(format!("Close {} to clean", active.join(", ")))
     }
@@ -1533,6 +1536,17 @@ mod tests {
         assert_eq!(done.removed, 0);
         assert!(dir.join("a.tmp").exists());
         assert!(done.notes.iter().any(|n| n.contains("Close claude.exe")), "{:?}", done.notes);
+    }
+
+    #[test]
+    fn claude_code_cache_block_mentions_the_browser_extension() {
+        let (cleaners, _) = xiox_rules::embedded(&Env::default());
+        let claude = cleaners.iter().find(|c| c.id == "ai_claude_code").unwrap();
+        let cache = claude.options.iter().find(|o| o.id == "cache").unwrap();
+
+        assert_eq!(blocked(claude, cache, &["chrome.exe".into()]), None);
+        let reason = blocked(claude, cache, &["chrome.exe".into(), "Claude.EXE".into()]).unwrap();
+        assert!(reason.contains("disable Claude in Chrome"), "{reason}");
     }
 
     #[test]

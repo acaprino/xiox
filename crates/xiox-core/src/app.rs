@@ -45,6 +45,8 @@ pub struct Core {
     mismatch: Option<(String, String)>,
     version: String,
     rev: u64,
+    shown: Option<SectionId>,
+    storage_preview: Option<(PathBuf, NoticeView)>,
     notifier: SharedNotifier,
 }
 
@@ -95,6 +97,8 @@ impl Core {
             mismatch: None,
             version: o.version,
             rev: 0,
+            shown: None,
+            storage_preview: None,
             notifier,
         }
     }
@@ -154,8 +158,12 @@ impl Core {
     /// The page opens a section. Developers keeps its analysis across section switches; opening
     /// Cleanup refreshes the running-process snapshot so closed apps unlock right away.
     pub fn show(&mut self, s: SectionId) -> SectionView {
+        self.shown = Some(s);
         if s == SectionId::Cleanup {
             self.cleanup.refresh_processes();
+        }
+        if s == SectionId::Storage {
+            self.poll(SectionId::Cleanup);
         }
         self.view(s)
     }
@@ -163,11 +171,15 @@ impl Core {
     /// The section's view now: its workers are polled first, and it gets the next revision.
     pub fn view(&mut self, s: SectionId) -> SectionView {
         self.poll(s);
+        if s == SectionId::Storage && self.shown == Some(SectionId::Storage) {
+            self.storage
+                .refresh_if_stale(self.notifier.clone(), self.admin);
+        }
         let mut v = match s {
             SectionId::Cleanup => self.cleanup.view(self.admin),
             SectionId::Registry => self.registry.view(),
             SectionId::Developers => self.dev.view(self.admin),
-            SectionId::Storage => self.storage.view(self.admin),
+            SectionId::Storage => self.storage_view(),
         };
         self.rev += 1;
         v.rev = self.rev;
@@ -176,11 +188,63 @@ impl Core {
 
     fn poll(&mut self, s: SectionId) {
         match s {
-            SectionId::Cleanup => self.cleanup.poll(),
+            SectionId::Cleanup => {
+                let active = self.cleanup.busy();
+                let cleaning = self.cleanup.clean_view == CleanView::Cleaned;
+                self.cleanup.poll();
+                if active && !self.cleanup.busy() {
+                    self.storage_preview = None;
+                    if cleaning {
+                        self.storage.invalidate();
+                    }
+                    if self.shown == Some(SectionId::Storage) {
+                        self.notifier.notify(SectionId::Storage);
+                    }
+                }
+            }
             SectionId::Registry => self.registry.poll(),
             SectionId::Developers => self.dev.poll(),
             SectionId::Storage => self.storage.poll(),
         }
+    }
+
+    fn storage_view(&mut self) -> SectionView {
+        let mut view = self.storage.view(self.admin);
+        if let Some(path) = self.storage.folder_path().filter(|_| view.job.is_none()) {
+            if let Some((_, notice)) = self
+                .storage_preview
+                .as_ref()
+                .filter(|(cached, _)| cached == path)
+            {
+                view.notices.push(notice.clone());
+                return view;
+            }
+            let (text, more) = match self.cleanup.preview_in(path) {
+                None => ("Run Analyze in Cleanup to see matches for this folder. Cleanup scans all locations.".into(), Vec::new()),
+                Some(matches) if matches.is_empty() => ("The last Cleanup analysis found no file matches for this folder.".into(), Vec::new()),
+                Some(matches) => {
+                    let count = crate::sys::plural(matches.len(), "option", "options");
+                    let more = matches.into_iter().map(|item| {
+                        let size = crate::sys::fmt_size(item.bytes);
+                        if item.files == 0 {
+                            format!("{} · {size} in the preview", item.label)
+                        } else {
+                            let files = crate::sys::plural(item.files, "file", "files");
+                            format!("{} · {files} · {size} in the preview", item.label)
+                        }
+                    }).collect();
+                    (format!("Folder preview matches {count}. Cleanup acts on the selected options across all locations."), more)
+                }
+            };
+            let notice = NoticeView {
+                tone: Tone::Info,
+                text,
+                more,
+            };
+            self.storage_preview = Some((path.to_path_buf(), notice.clone()));
+            view.notices.push(notice);
+        }
+        view
     }
 
     // ---------- intents (page -> Rust) ----------
@@ -229,6 +293,9 @@ impl Core {
                 Ok(())
             }
         }?;
+        if self.cleanup.busy() {
+            self.storage_preview = None;
+        }
         Ok(self.view(SectionId::Cleanup))
     }
 
@@ -262,8 +329,13 @@ impl Core {
         let confirmed = &mut self.confirmations;
         match i {
             DevIntent::Select { category } => st.select_category(category),
-            DevIntent::Toggle { row } => st.toggle(&row),
-            DevIntent::SelectAll { on } => st.select_all(on),
+            DevIntent::SetDrive { letter } => st.set_drive(letter),
+            DevIntent::Toggle { row, drive } => {
+                st.require_drive(drive).and_then(|()| st.toggle(&row))
+            }
+            DevIntent::SelectAll { on, drive } => {
+                st.require_drive(drive).and_then(|()| st.select_all(on))
+            }
             DevIntent::SetInactiveDays { days } => st.set_inactive_days(days),
             DevIntent::SetCopyShare { percent } => st.set_copy_share(percent),
             DevIntent::SetRemoveMode { mode } => st.set_remove_mode(mode.into()),
@@ -272,7 +344,9 @@ impl Core {
             DevIntent::SelectRoot { index } => st.select_root(index),
             DevIntent::RemoveRoot => st.remove_root(),
             DevIntent::Analyze => st.analyze(n, admin),
-            DevIntent::OpenConfirm => st.open_or_skip_confirm(n, confirmed),
+            DevIntent::OpenConfirm { drive } => st
+                .require_drive(drive)
+                .and_then(|()| st.open_or_skip_confirm(n, confirmed)),
             DevIntent::SetAck { on } => st.set_ack(on),
             DevIntent::SetRemember { on } => st.set_remember(on),
             DevIntent::Confirm => {
@@ -306,6 +380,11 @@ impl Core {
             StorageIntent::Select { target } => self.storage.select(&target)?,
             StorageIntent::Analyze => self.storage.analyze(n, admin)?,
             StorageIntent::Cancel => self.storage.cancel_job()?,
+            StorageIntent::Explore { row } => self.storage.explore(&row, n)?,
+            StorageIntent::SetExpanded { row, open } => self.storage.set_expanded(&row, open, n)?,
+            StorageIntent::BrowseDrive => self.storage.browse_drive(n)?,
+            StorageIntent::TurnPage { row } => self.storage.turn_page(&row, n)?,
+            StorageIntent::Up => self.storage.up(n)?,
             StorageIntent::OpenFolder { row } => self.storage.open_folder(&row)?,
             StorageIntent::AddToDevelopers { row } => {
                 let dir = self.storage.resolve_folder_for_dev(&row)?;
@@ -681,22 +760,25 @@ mod tests {
     #[test]
     fn storage_add_to_developers_adds_root_and_shows_notice() {
         let mut c = core();
-        c.storage.set_scan(crate::storage::StorageScan {
-            drives: vec![],
-            highlights: vec![crate::storage::Highlight {
-                id: "hl:downloads".into(),
-                title: "Downloads folder".into(),
-                kind: "Personal folder".into(),
-                path: PathBuf::from(r"C:\Users\u\Downloads"),
-                is_dir: true,
-                bytes: Some(1_000_000_000),
-                size_text: None,
-                summary: "Personal folder".into(),
-                guidance: vec![],
-                detail: vec![],
-            }],
-            ..Default::default()
-        });
+        c.storage.set_scan(
+            crate::storage::StorageScan {
+                drives: vec![],
+                highlights: vec![crate::storage::Highlight {
+                    id: "hl:downloads".into(),
+                    title: "Downloads folder".into(),
+                    kind: "Personal folder".into(),
+                    path: PathBuf::from(r"C:\Users\u\Downloads"),
+                    is_dir: true,
+                    bytes: Some(1_000_000_000),
+                    size_text: None,
+                    summary: "Personal folder".into(),
+                    guidance: vec![],
+                    detail: vec![],
+                }],
+                ..Default::default()
+            },
+            None,
+        );
         let v = c
             .storage(StorageIntent::AddToDevelopers {
                 row: "hl:downloads".into(),
@@ -798,12 +880,13 @@ version = \"0.1.0\"
         });
         if row.check != Check::On {
             c.developers(DevIntent::Toggle {
+                drive: None,
                 row: row.id.clone(),
             })
             .unwrap();
         }
         let v = c
-            .developers(DevIntent::OpenConfirm)
+            .developers(DevIntent::OpenConfirm { drive: None })
             .expect("Clean opens its confirmation");
         let dialog = v.dialog.expect("the confirmation is open");
         if dialog.ack.is_some() {
@@ -945,7 +1028,9 @@ version = \"0.1.0\"
 
         // First run (Recycle Bin, project `a` only): opens dialog, remember, confirm.
         load_scan(&mut c, false);
-        let v = c.developers(DevIntent::OpenConfirm).unwrap();
+        let v = c
+            .developers(DevIntent::OpenConfirm { drive: None })
+            .unwrap();
         assert_eq!(v.dialog.as_ref().and_then(|d| d.remember), Some(false));
         let v = c.developers(DevIntent::SetRemember { on: true }).unwrap();
         assert_eq!(v.dialog.as_ref().and_then(|d| d.remember), Some(true));
@@ -956,7 +1041,9 @@ version = \"0.1.0\"
 
         // Same artifact and same mode (Recycle Bin): skips confirmation.
         load_scan(&mut c, false);
-        let v = c.developers(DevIntent::OpenConfirm).unwrap();
+        let v = c
+            .developers(DevIntent::OpenConfirm { drive: None })
+            .unwrap();
         assert!(
             v.dialog.is_none(),
             "known artifact in same mode skips confirmation"
@@ -967,7 +1054,9 @@ version = \"0.1.0\"
 
         // Newly selected artifact `b`: opens confirmation again.
         load_scan(&mut c, true);
-        let v = c.developers(DevIntent::OpenConfirm).unwrap();
+        let v = c
+            .developers(DevIntent::OpenConfirm { drive: None })
+            .unwrap();
         assert_eq!(
             v.dialog.as_ref().and_then(|d| d.remember),
             Some(false),
@@ -981,7 +1070,9 @@ version = \"0.1.0\"
             mode: RemoveModeView::Permanent,
         })
         .unwrap();
-        let v = c.developers(DevIntent::OpenConfirm).unwrap();
+        let v = c
+            .developers(DevIntent::OpenConfirm { drive: None })
+            .unwrap();
         assert!(
             v.dialog.is_some(),
             "switching from Recycle Bin to Permanent asks again"
@@ -997,7 +1088,9 @@ version = \"0.1.0\"
             c.reset_confirmations().unwrap(),
             ConfirmationsView { remembered: 0 }
         );
-        let v = c.developers(DevIntent::OpenConfirm).unwrap();
+        let v = c
+            .developers(DevIntent::OpenConfirm { drive: None })
+            .unwrap();
         assert!(v.dialog.is_some(), "reset restores confirmation");
     }
 

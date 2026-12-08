@@ -31,6 +31,9 @@ export type OptionView =
 export interface ColumnView { title: string; kind: ColumnKind }
 export interface RowView {
   id: string; kind: RowKind; parent: string | null; check: Check; enabled: boolean;
+  explorable?: boolean;
+  expanded?: boolean;
+  storagePage?: boolean;
   name: string; sub: string | null; level: LevelView | null; cells: string[];
   bytes: number | null; sizeText: string | null; muted: boolean; why: string | null;
   detail: [string, string][]; lines: string[];
@@ -58,6 +61,8 @@ export interface SectionView {
   nav: NavItem[]; options: OptionView[]; title: string; subtitle: string;
   columns: ColumnView[]; rows: RowView[]; bulk: boolean; empty: EmptyView | null;
   notices: NoticeView[]; warnings: string[]; actions: ActionView[]; search: SearchView | null;
+  drive?: string;
+  drives?: ChoiceItem[];
   dialog: DialogView | null; report: ReportView | null; footer: string | null;
 }
 export interface CmdError { kind: 'refused' | 'failed'; message: string }
@@ -71,12 +76,16 @@ export type RegistryIntent =
   | { kind: 'toggleCategory'; index: number } | { kind: 'toggle'; row: string } | { kind: 'selectAll'; on: boolean }
   | { kind: 'scan' } | { kind: 'openFix' } | { kind: 'fix'; backup: boolean } | { kind: 'closeDialog' };
 export type DevIntent =
-  | { kind: 'select'; category: 'projects' | 'worktrees' | 'copies' | 'sessions' } | { kind: 'toggle'; row: string } | { kind: 'selectAll'; on: boolean }
+  | { kind: 'select'; category: 'projects' | 'worktrees' | 'copies' | 'sessions' } | { kind: 'toggle'; row: string; drive?: string } | { kind: 'selectAll'; on: boolean; drive?: string }
+  | { kind: 'setDrive'; letter: string | null }
   | { kind: 'setInactiveDays'; days: number } | { kind: 'setCopyShare'; percent: number } | { kind: 'setRemoveMode'; mode: 'recycle' | 'permanent' } | { kind: 'setLayout'; layout: 'tree' | 'flat' }
   | { kind: 'setScanRoots'; on: boolean }
-  | { kind: 'selectRoot'; index: number | null } | { kind: 'removeRoot' } | { kind: 'analyze' } | { kind: 'openConfirm' }
+  | { kind: 'selectRoot'; index: number | null } | { kind: 'removeRoot' } | { kind: 'analyze' } | { kind: 'openConfirm'; drive?: string }
   | { kind: 'setAck'; on: boolean } | { kind: 'setRemember'; on: boolean } | { kind: 'confirm' } | { kind: 'permanent' } | { kind: 'closeDialog' } | { kind: 'cancel' };
 export type StorageIntent =
   | { kind: 'select'; target: string } | { kind: 'analyze' } | { kind: 'cancel' }
+  | { kind: 'explore'; row: string } | { kind: 'up' }
+  | { kind: 'setExpanded'; row: string; open: boolean }
+  | { kind: 'browseDrive' } | { kind: 'turnPage'; row: string }
   | { kind: 'openFolder'; row: string } | { kind: 'addToDevelopers'; row: string };
 export type AnyIntent = CleanupIntent | RegistryIntent | DevIntent | StorageIntent;

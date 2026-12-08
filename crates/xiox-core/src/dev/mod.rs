@@ -12,7 +12,7 @@ use crate::sys;
 use crate::view::DevCategory;
 use std::collections::{HashMap, HashSet};
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf, Prefix};
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::sync::Arc;
 use std::time::Instant;
@@ -162,6 +162,7 @@ pub struct DevState {
     pub(crate) relations: Option<Arc<Relations>>,
     settings_err: Option<String>,
     section: Section,
+    drive: DriveFilter,
     pub(crate) view: View,
     pub(crate) scan: Option<Arc<DevScan>>,
     /// Le cartelle scelte nei progetti (`Artifact::id`).
@@ -186,6 +187,35 @@ pub struct DevState {
     saved: Option<(String, bool)>,
     /// Chi fa il lavoro vero: i due thread di analisi e di pulizia. I test ne mettono di finti.
     workers: DevWorkers,
+}
+
+#[derive(Clone, Copy, Default)]
+struct DriveFilter(Option<char>);
+
+impl DriveFilter {
+    fn includes(self, path: &Path) -> bool {
+        self.0
+            .is_none_or(|letter| drive_letter(path) == Some(letter))
+    }
+
+    fn includes_session(self, session: &ArchivedSession) -> bool {
+        self.0.is_none()
+            || session
+                .storage_path()
+                .is_some_and(|path| self.includes(path))
+    }
+}
+
+fn drive_letter(path: &Path) -> Option<char> {
+    let Some(Component::Prefix(prefix)) = path.components().next() else {
+        return None;
+    };
+    match prefix.kind() {
+        Prefix::Disk(disk) | Prefix::VerbatimDisk(disk) if path.is_absolute() => {
+            Some(char::from(disk).to_ascii_uppercase())
+        }
+        _ => None,
+    }
 }
 
 /// Tutto ciò che serve a un thread di pulizia: la conferma già accettata, spogliata di ciò che
@@ -233,6 +263,7 @@ pub const DIALOG_OPEN: &str = "Close the confirmation first.";
 pub const NO_DIALOG: &str = "No confirmation is open.";
 pub const NOT_READY: &str = "Read the warnings and tick “I have read the warnings” first.";
 pub const NO_ANALYSIS: &str = "Analyze first: there is nothing to choose from yet.";
+pub const DRIVE_CHANGED: &str = "The drive changed. Use the controls for the drive shown now.";
 pub const NOTHING_SELECTED: &str = "Nothing is selected in this list.";
 pub const NOTHING_TO_CANCEL: &str = "Nothing can be cancelled right now.";
 pub const NO_ROOT_SELECTED: &str = "Pick a folder in the list first.";
@@ -258,6 +289,7 @@ impl DevState {
             settings_err: None,
             relations: None,
             section,
+            drive: DriveFilter::default(),
             view: View::Empty,
             scan: None,
             sel_artifacts: HashSet::new(),
@@ -430,6 +462,7 @@ impl DevState {
                 &self.sel_artifacts,
                 &self.sel_worktrees,
                 &self.sel_sessions,
+                self.drive,
             ),
             None => (0, 0, 0),
         }
@@ -490,6 +523,7 @@ impl DevState {
             &self.sel_artifacts,
             &self.sel_worktrees,
             &self.sel_sessions,
+            self.drive,
         );
         let sel = action.selection(&scan);
         let sessions: Vec<&ArchivedSession> = scan
@@ -540,14 +574,7 @@ impl DevState {
             }
         }
         let sessions = sessions.iter().map(|s| (s.agent, s.id.clone())).collect();
-        let selected = section_stats(
-            &scan,
-            section,
-            &self.sel_artifacts,
-            &self.sel_worktrees,
-            &self.sel_sessions,
-        )
-        .0;
+        let selected = self.selection().0;
         let others = others_note(
             &scan,
             section,
@@ -705,7 +732,7 @@ impl DevState {
             let r = scan
                 .projects
                 .iter()
-                .find(|r| r.id == id)
+                .find(|r| r.id == id && self.drive.includes(&r.root))
                 .ok_or_else(|| unknown_row(row))?;
             if !status_allows(r) {
                 return Err(locked_why(r));
@@ -721,6 +748,7 @@ impl DevState {
             let (r, a) = scan
                 .projects
                 .iter()
+                .filter(|r| self.drive.includes(&r.root))
                 .flat_map(|r| r.artifacts.iter().map(move |a| (r, a)))
                 .find(|(_, a)| a.id == id)
                 .ok_or_else(|| unknown_row(row))?;
@@ -733,7 +761,7 @@ impl DevState {
             let i = scan
                 .worktrees
                 .iter()
-                .position(|r| r.id == id)
+                .position(|r| r.id == id && self.drive.includes(&r.root))
                 .ok_or_else(|| unknown_row(row))?;
             let r = &scan.worktrees[i];
             if !selectable(r) {
@@ -748,6 +776,9 @@ impl DevState {
                 .ok_or_else(|| unknown_row(row))? = !on;
         } else if row.starts_with("s:") {
             let i = session_index(&scan.archived, row).ok_or_else(|| unknown_row(row))?;
+            if !self.drive.includes_session(&scan.archived[i]) {
+                return Err(unknown_row(row));
+            }
             if let Some(why) = &scan.archived[i].blocked {
                 return Err(why.clone());
             }
@@ -796,12 +827,37 @@ impl DevState {
         }
         let scan = self.analysis()?;
         match self.section {
-            Section::Projects => select_all_artifacts(&scan.projects, &mut self.sel_artifacts, on),
-            Section::Worktrees => select_reports(&scan.worktrees, &mut self.sel_worktrees, on),
-            Section::Sessions => select_sessions(&scan.archived, &mut self.sel_sessions, on),
+            Section::Projects => {
+                select_all_artifacts(&scan.projects, &mut self.sel_artifacts, on, self.drive)
+            }
+            Section::Worktrees => {
+                select_reports(&scan.worktrees, &mut self.sel_worktrees, on, self.drive)
+            }
+            Section::Sessions => {
+                select_sessions(&scan.archived, &mut self.sel_sessions, on, self.drive)
+            }
             Section::Copies => unreachable!("refused above"),
         }
         Ok(())
+    }
+
+    /// Scope the Developers lists and their actions to a drive letter, or show all drives.
+    pub fn set_drive(&mut self, letter: Option<char>) -> Result<(), String> {
+        self.editable()?;
+        if letter.is_some_and(|letter| !letter.is_ascii_alphabetic()) {
+            return Err("Choose a drive letter or All drives.".into());
+        }
+        self.drive = DriveFilter(letter.map(|letter| letter.to_ascii_uppercase()));
+        self.notice = None;
+        Ok(())
+    }
+
+    pub(crate) fn require_drive(&self, expected: Option<char>) -> Result<(), String> {
+        if self.drive.0 == expected {
+            Ok(())
+        } else {
+            Err(DRIVE_CHANGED.into())
+        }
     }
 
     pub fn set_inactive_days(&mut self, days: u32) -> Result<(), String> {
@@ -1300,55 +1356,72 @@ pub fn preselect_reports(reports: &[ProjectReport]) -> Vec<bool> {
         .collect()
 }
 
-pub fn select_reports(reports: &[ProjectReport], sel: &mut [bool], all: bool) {
+fn select_reports(reports: &[ProjectReport], sel: &mut [bool], all: bool, drive: DriveFilter) {
     for (s, r) in sel.iter_mut().zip(reports) {
-        *s = all && selectable(r);
+        if drive.includes(&r.root) {
+            *s = all && selectable(r);
+        }
     }
 }
 
-pub fn select_sessions(sessions: &[ArchivedSession], sel: &mut [bool], all: bool) {
+fn select_sessions(sessions: &[ArchivedSession], sel: &mut [bool], all: bool, drive: DriveFilter) {
     for (s, x) in sel.iter_mut().zip(sessions) {
-        *s = all && x.blocked.is_none();
+        if drive.includes_session(x) {
+            *s = all && x.blocked.is_none();
+        }
     }
 }
 
-pub fn chosen_reports<'a>(
+fn chosen_reports<'a>(
     reports: &'a [ProjectReport],
     sel: &'a [bool],
+    drive: DriveFilter,
 ) -> impl Iterator<Item = &'a ProjectReport> {
     reports
         .iter()
         .zip(sel)
-        .filter(|(r, s)| **s && selectable(r))
+        .filter(move |(r, s)| **s && selectable(r) && drive.includes(&r.root))
         .map(|(r, _)| r)
 }
 
-pub fn chosen_sessions<'a>(
+fn chosen_sessions<'a>(
     sessions: &'a [ArchivedSession],
     sel: &'a [bool],
+    drive: DriveFilter,
 ) -> impl Iterator<Item = &'a ArchivedSession> {
     sessions
         .iter()
         .zip(sel)
-        .filter(|(s, on)| **on && s.blocked.is_none())
+        .filter(move |(s, on)| **on && s.blocked.is_none() && drive.includes_session(s))
         .map(|(s, _)| s)
 }
 
 /// (selezionati, totale, byte selezionati) di una tabella di progetti o worktree.
-pub fn report_stats(reports: &[ProjectReport], sel: &[bool]) -> (usize, usize, u64) {
-    let chosen: Vec<&ProjectReport> = chosen_reports(reports, sel).collect();
+fn report_stats(
+    reports: &[ProjectReport],
+    sel: &[bool],
+    drive: DriveFilter,
+) -> (usize, usize, u64) {
+    let chosen: Vec<&ProjectReport> = chosen_reports(reports, sel, drive).collect();
     (
         chosen.len(),
-        reports.len(),
+        reports.iter().filter(|r| drive.includes(&r.root)).count(),
         chosen.iter().map(|r| r.reclaimable_bytes).sum(),
     )
 }
 
-pub fn session_stats(sessions: &[ArchivedSession], sel: &[bool]) -> (usize, usize, u64) {
-    let chosen: Vec<&ArchivedSession> = chosen_sessions(sessions, sel).collect();
+fn session_stats(
+    sessions: &[ArchivedSession],
+    sel: &[bool],
+    drive: DriveFilter,
+) -> (usize, usize, u64) {
+    let chosen: Vec<&ArchivedSession> = chosen_sessions(sessions, sel, drive).collect();
     (
         chosen.len(),
-        sessions.len(),
+        sessions
+            .iter()
+            .filter(|s| drive.includes_session(s))
+            .count(),
         chosen.iter().map(|s| s.bytes).sum(),
     )
 }
@@ -1361,17 +1434,18 @@ pub fn guarded(out: &mut DevCleaned, work: impl FnOnce(&mut DevCleaned)) {
 }
 
 /// (selezionati, totale, byte selezionati) di una sola sezione; nei progetti si contano le cartelle.
-pub fn section_stats(
+fn section_stats(
     scan: &DevScan,
     section: Section,
     sa: &HashSet<String>,
     sw: &[bool],
     ss: &[bool],
+    drive: DriveFilter,
 ) -> (usize, usize, u64) {
     match section {
-        Section::Projects => artifact_stats(&scan.projects, sa),
-        Section::Worktrees => report_stats(&scan.worktrees, sw),
-        Section::Sessions => session_stats(&scan.archived, ss),
+        Section::Projects => artifact_stats(&scan.projects, sa, drive),
+        Section::Worktrees => report_stats(&scan.worktrees, sw, drive),
+        Section::Sessions => session_stats(&scan.archived, ss, drive),
         // Nothing can be ticked there yet.
         Section::Copies => (0, 0, 0),
     }
@@ -1401,28 +1475,29 @@ impl Action {
     }
 }
 
-pub fn section_action(
+fn section_action(
     scan: &DevScan,
     section: Section,
     sa: &HashSet<String>,
     sw: &[bool],
     ss: &[bool],
+    drive: DriveFilter,
 ) -> Action {
     match section {
         Section::Projects => Action {
-            artifacts: chosen_artifacts(&scan.projects, sa)
+            artifacts: chosen_artifacts(&scan.projects, sa, drive)
                 .map(|(_, a)| a.id.clone())
                 .collect(),
             ..Default::default()
         },
         Section::Worktrees => Action {
-            worktrees: chosen_reports(&scan.worktrees, sw)
+            worktrees: chosen_reports(&scan.worktrees, sw, drive)
                 .map(|r| r.id.clone())
                 .collect(),
             ..Default::default()
         },
         Section::Sessions => Action {
-            sessions: chosen_sessions(&scan.archived, ss)
+            sessions: chosen_sessions(&scan.archived, ss, drive)
                 .map(|s| (s.agent, s.id.clone()))
                 .collect(),
             ..Default::default()
@@ -1479,7 +1554,7 @@ pub fn others_note(
         .into_iter()
         .filter(|s| *s != section)
         .filter_map(|s| {
-            let n = section_stats(scan, s, sa, sw, ss).0;
+            let n = section_stats(scan, s, sa, sw, ss, DriveFilter::default()).0;
             (n > 0).then(|| selected_text(s, n))
         })
         .collect();
@@ -1574,26 +1649,35 @@ pub fn preselect_artifacts(reports: &[ProjectReport]) -> HashSet<String> {
 
 /// «All» ticks every non-Caution folder of unlocked projects (Caution folders stay one-by-one);
 /// «None» clears every ticked folder, including Caution folders.
-pub fn select_all_artifacts(reports: &[ProjectReport], sel: &mut HashSet<String>, all: bool) {
-    sel.clear();
-    if all {
-        sel.extend(reports.iter().filter(|r| status_allows(r)).flat_map(|r| {
-            r.artifacts
-                .iter()
-                .filter(|a| a.level != Level::Caution)
-                .map(|a| a.id.clone())
-        }));
+fn select_all_artifacts(
+    reports: &[ProjectReport],
+    sel: &mut HashSet<String>,
+    all: bool,
+    drive: DriveFilter,
+) {
+    if drive.0.is_none() {
+        sel.clear();
+        if !all {
+            return;
+        }
+    }
+    for r in reports.iter().filter(|r| drive.includes(&r.root)) {
+        let tick = all && status_allows(r);
+        for a in &r.artifacts {
+            set_artifact(sel, a, tick && a.level != Level::Caution);
+        }
     }
 }
 
 /// Le cartelle scelte dei progetti liberi.
-pub fn chosen_artifacts<'a>(
+fn chosen_artifacts<'a>(
     reports: &'a [ProjectReport],
     sel: &'a HashSet<String>,
+    drive: DriveFilter,
 ) -> impl Iterator<Item = (&'a ProjectReport, &'a Artifact)> {
     reports
         .iter()
-        .filter(|r| status_allows(r))
+        .filter(move |r| status_allows(r) && drive.includes(&r.root))
         .flat_map(move |r| {
             r.artifacts
                 .iter()
@@ -1603,9 +1687,17 @@ pub fn chosen_artifacts<'a>(
 }
 
 /// (cartelle scelte, cartelle in tutto, byte scelti).
-pub fn artifact_stats(reports: &[ProjectReport], sel: &HashSet<String>) -> (usize, usize, u64) {
-    let total = reports.iter().map(|r| r.artifacts.len()).sum();
-    let (n, bytes) = chosen_artifacts(reports, sel).fold((0, 0u64), |(n, b), (_, a)| {
+fn artifact_stats(
+    reports: &[ProjectReport],
+    sel: &HashSet<String>,
+    drive: DriveFilter,
+) -> (usize, usize, u64) {
+    let total = reports
+        .iter()
+        .filter(|r| drive.includes(&r.root))
+        .map(|r| r.artifacts.len())
+        .sum();
+    let (n, bytes) = chosen_artifacts(reports, sel, drive).fold((0, 0u64), |(n, b), (_, a)| {
         (n + 1, b.saturating_add(a.size.effective_bytes()))
     });
     (n, total, bytes)

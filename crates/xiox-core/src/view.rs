@@ -154,6 +154,14 @@ pub struct ChoiceItem {
     pub label: String,
 }
 
+pub(crate) fn drive_label(letter: char, label: &str) -> String {
+    if label.trim().is_empty() {
+        format!("Drive {letter}:")
+    } else {
+        format!("{label} ({letter}:)")
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(
     tag = "kind",
@@ -227,6 +235,12 @@ pub struct RowView {
     pub parent: Option<String>,
     pub check: Check,
     pub enabled: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub explorable: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expanded: Option<bool>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub storage_page: bool,
     pub name: String,
     #[serde(deserialize_with = "required")]
     pub sub: Option<String>,
@@ -381,6 +395,12 @@ pub struct SectionView {
     pub actions: Vec<ActionView>,
     #[serde(deserialize_with = "required")]
     pub search: Option<SearchView>,
+    /// The active Developers drive, if the results are scoped to one volume.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drive: Option<char>,
+    /// Drive choices from the Developers analysis, including additional roots found in its results.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub drives: Vec<ChoiceItem>,
     #[serde(deserialize_with = "required")]
     pub dialog: Option<DialogView>,
     #[serde(deserialize_with = "required")]
@@ -426,6 +446,11 @@ pub enum StorageIntent {
     Select { target: String },
     Analyze,
     Cancel,
+    Explore { row: String },
+    SetExpanded { row: String, open: bool },
+    BrowseDrive,
+    TurnPage { row: String },
+    Up,
     OpenFolder { row: String },
     AddToDevelopers { row: String },
 }
@@ -491,20 +516,52 @@ impl From<xiox_model::RemoveMode> for RemoveModeView {
     deny_unknown_fields
 )]
 pub enum DevIntent {
-    Select { category: DevCategory },
-    Toggle { row: String },
-    SelectAll { on: bool },
-    SetInactiveDays { days: u32 },
-    SetCopyShare { percent: u32 },
-    SetRemoveMode { mode: RemoveModeView },
-    SetLayout { layout: xiox_model::ProjectLayout },
-    SetScanRoots { on: bool },
-    SelectRoot { index: Option<usize> },
+    Select {
+        category: DevCategory,
+    },
+    SetDrive {
+        letter: Option<char>,
+    },
+    Toggle {
+        row: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        drive: Option<char>,
+    },
+    SelectAll {
+        on: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        drive: Option<char>,
+    },
+    SetInactiveDays {
+        days: u32,
+    },
+    SetCopyShare {
+        percent: u32,
+    },
+    SetRemoveMode {
+        mode: RemoveModeView,
+    },
+    SetLayout {
+        layout: xiox_model::ProjectLayout,
+    },
+    SetScanRoots {
+        on: bool,
+    },
+    SelectRoot {
+        index: Option<usize>,
+    },
     RemoveRoot,
     Analyze,
-    OpenConfirm,
-    SetAck { on: bool },
-    SetRemember { on: bool },
+    OpenConfirm {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        drive: Option<char>,
+    },
+    SetAck {
+        on: bool,
+    },
+    SetRemember {
+        on: bool,
+    },
     Confirm,
     Permanent,
     CloseDialog,
@@ -519,6 +576,9 @@ pub(crate) fn blank_row(id: String, kind: RowKind) -> RowView {
         parent: None,
         check: Check::None,
         enabled: true,
+        explorable: false,
+        expanded: None,
+        storage_page: false,
         name: String::new(),
         sub: None,
         level: None,
@@ -660,21 +720,14 @@ mod tests {
 
     fn row(id: &str) -> RowView {
         RowView {
-            id: id.into(),
-            kind: RowKind::Item,
-            parent: None,
             check: Check::Mixed,
-            enabled: true,
             name: "acme".into(),
             sub: Some("D:\\Projects\\acme".into()),
             level: Some(LevelView::Caution),
             cells: vec!["2026-11-10".into()],
             bytes: Some(1024),
-            size_text: None,
-            muted: false,
-            why: None,
             detail: vec![("item".into(), "acme".into())],
-            lines: vec![],
+            ..blank_row(id.into(), RowKind::Item)
         }
     }
 
@@ -778,6 +831,8 @@ mod tests {
                 enabled: true,
                 primary: false,
             }],
+            drive: None,
+            drives: Vec::new(),
             search: Some(SearchView {
                 placeholder: "Search".into(),
                 value: String::new(),
@@ -1082,7 +1137,7 @@ mod tests {
             serde_json::from_value(json!({ "kind": "setCopyShare", "percent": 60 })).unwrap();
         assert_eq!(intent, DevIntent::SetCopyShare { percent: 60 });
         assert_eq!(
-            serde_json::to_value(DevIntent::OpenConfirm).unwrap(),
+            serde_json::to_value(DevIntent::OpenConfirm { drive: None }).unwrap(),
             json!({ "kind": "openConfirm" })
         );
         assert_eq!(

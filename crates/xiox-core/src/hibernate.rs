@@ -74,6 +74,11 @@ pub fn analyze(fs: &dyn Files) -> NativeFound {
             size_text: None,
             skipped: 0,
             items: vec![ITEM_KEY.to_string()],
+            candidates: vec![crate::native::NativeCandidate {
+                path,
+                bytes,
+                files: 1,
+            }],
         },
         FileState::Missing => NativeFound::default(),
         FileState::Reparse | FileState::Dir | FileState::Unreadable => NativeFound {

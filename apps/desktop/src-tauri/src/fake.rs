@@ -13,7 +13,7 @@ use crate::backend::Backend;
 use crate::error::CmdResult;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::Duration;
@@ -76,7 +76,7 @@ fn analyzed(s: SectionId) -> &'static [&'static str] {
 }
 
 const DEV_CATEGORIES: [&str; 4] = ["projects", "worktrees", "copies", "sessions"];
-const STORAGE_VIEWS: [&str; 2] = ["highlights", "drive"];
+const STORAGE_VIEWS: [&str; 4] = ["highlights", "drive", "drive-d", "highlight-folder"];
 
 /// The state a busy state lands on after its ticks; `None`: the state is not busy.
 fn lands(s: SectionId, state: &str) -> Option<&'static str> {
@@ -255,6 +255,8 @@ pub struct FakeModel {
     /// Where `closeDialog` and `cancel` go back to; none = Home.
     back: BTreeMap<SectionId, String>,
     ticks: BTreeMap<SectionId, u32>,
+    storage_branches: BTreeSet<String>,
+    developer_drive: Option<char>,
 }
 
 impl FakeModel {
@@ -277,6 +279,8 @@ impl FakeModel {
             revs: SECTIONS.iter().map(|s| (*s, 0)).collect(),
             back: BTreeMap::new(),
             ticks: SECTIONS.iter().map(|s| (*s, 0)).collect(),
+            storage_branches: BTreeSet::new(),
+            developer_drive: None,
         })
     }
 
@@ -426,6 +430,52 @@ impl FakeModel {
         if let Some(job) = view.job.as_mut().filter(|_| lands(s, &state).is_some()) {
             job.fraction = self.ticks[&s].min(TICKS) as f32 / TICKS as f32;
         }
+        if s == SectionId::Developers {
+            // The fixture places every project on D: and keeps the session store on C:.
+            view.drive = self.developer_drive;
+            if self
+                .developer_drive
+                .is_some_and(|drive| drive != self.fixture_developer_drive())
+                && !view.rows.is_empty()
+            {
+                view.rows.clear();
+                view.bulk = false;
+                if let Some(clean) = view.actions.iter_mut().find(|action| action.id == "clean") {
+                    clean.enabled = false;
+                }
+                view.empty = Some(EmptyView {
+                    title: view.title.clone(),
+                    text: "No results on this drive. Choose another drive or All drives.".into(),
+                });
+                view.status.text.clear();
+                view.footer = None;
+            }
+        }
+        if s == SectionId::Storage && state == "drive" {
+            let parents: BTreeSet<_> = view
+                .rows
+                .iter()
+                .filter_map(|row| row.parent.clone())
+                .collect();
+            let mut open = BTreeSet::new();
+            view.rows.retain_mut(|row| {
+                if row
+                    .parent
+                    .as_ref()
+                    .is_some_and(|parent| !open.contains(parent))
+                {
+                    return false;
+                }
+                if parents.contains(&row.id) {
+                    let expanded = self.storage_branches.contains(&row.id);
+                    row.expanded = Some(expanded);
+                    if expanded {
+                        open.insert(row.id.clone());
+                    }
+                }
+                true
+            });
+        }
         view
     }
 
@@ -459,15 +509,39 @@ impl FakeModel {
             .any(|a| a.id == id && a.enabled)
     }
 
+    fn fixture_developer_drive(&self) -> char {
+        if self.state[&SectionId::Developers] == "sessions" {
+            'C'
+        } else {
+            'D'
+        }
+    }
+
     fn apply(&mut self, s: SectionId, intent: &Value) {
         let here = self.state[&s].clone();
         let kind = intent["kind"].as_str().unwrap_or("");
+        if s == SectionId::Developers && matches!(kind, "toggle" | "selectAll" | "openConfirm") {
+            let expected = intent["drive"]
+                .as_str()
+                .and_then(|letter| letter.parse::<char>().ok());
+            if expected != self.developer_drive
+                || expected.is_some_and(|drive| drive != self.fixture_developer_drive())
+            {
+                return;
+            }
+        }
         if kind == analyze_kind(s) {
             if self.is_busy(s) || self.current(s).dialog.is_some() {
                 return; // a report does not stop it
             }
             self.back.insert(s, here);
             self.go_to(s, analyze_busy(s));
+        } else if kind == "setDrive" && s == SectionId::Developers {
+            if !self.frozen(s) {
+                self.developer_drive = intent["letter"]
+                    .as_str()
+                    .and_then(|letter| letter.parse().ok());
+            }
         } else if kind == "select" && s == SectionId::Developers {
             if self.frozen(s) {
                 return;
@@ -480,16 +554,43 @@ impl FakeModel {
             if self.frozen(s) {
                 return;
             }
-            let target = intent["target"].as_str().unwrap_or("");
-            let next = if target == "highlights" {
-                "highlights"
-            } else if target.starts_with("drive:") {
-                "drive"
-            } else {
-                ""
+            let next = match intent["target"].as_str() {
+                Some("highlights") => "highlights",
+                Some("drive:C") => "drive",
+                Some("drive:D") => "drive-d",
+                _ => return,
             };
-            if STORAGE_VIEWS.contains(&here.as_str()) && STORAGE_VIEWS.contains(&next) {
+            if STORAGE_VIEWS.contains(&here.as_str()) {
                 self.go_to(s, next);
+            }
+        } else if s == SectionId::Storage
+            && here == "highlights"
+            && kind == "explore"
+            && intent["row"] == "hl:downloads"
+        {
+            self.go_to(s, "highlight-folder");
+        } else if s == SectionId::Storage && here == "highlight-folder" && kind == "up" {
+            self.go_to(s, "highlights");
+        } else if kind == "setExpanded" && s == SectionId::Storage && here == "drive" {
+            let Some(id) = intent["row"].as_str() else {
+                return;
+            };
+            if !self
+                .current(s)
+                .rows
+                .iter()
+                .any(|row| row.parent.as_deref() == Some(id))
+            {
+                return;
+            }
+            match intent["open"].as_bool() {
+                Some(true) => {
+                    self.storage_branches.insert(id.to_owned());
+                }
+                Some(false) => {
+                    self.storage_branches.remove(id);
+                }
+                None => {}
             }
         } else if kind == "toggle" {
             if !self.frozen(s) {

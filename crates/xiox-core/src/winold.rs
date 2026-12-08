@@ -305,6 +305,11 @@ pub fn analyze(fs: &dyn Files, clock: &dyn Fn() -> Duration, cancel: &AtomicBool
         size_text: None,
         skipped: 0,
         items: vec![path.to_string_lossy().into_owned()],
+        candidates: vec![crate::native::NativeCandidate {
+            path,
+            bytes: size.bytes,
+            files: 0,
+        }],
     }
 }
 

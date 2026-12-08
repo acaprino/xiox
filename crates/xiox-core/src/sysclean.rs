@@ -578,11 +578,19 @@ pub fn analyze_shortcuts(sc: &dyn Shortcuts, env: &Env, guard: &Guard, cancel: &
             }
             let Some(target) = broken_target(sc, env, &lnk, dir.common) else { continue };
             found.count += 1;
-            found.bytes += std::fs::symlink_metadata(&lnk).map(|m| m.len()).unwrap_or(0);
+            let bytes = std::fs::symlink_metadata(&lnk)
+                .map(|m| m.len())
+                .unwrap_or(0);
+            found.bytes += bytes;
             if lines.len() < MAX_DETAIL {
                 lines.push(format!("{text} → {}", target.display()));
             }
             found.items.push(text);
+            found.candidates.push(crate::native::NativeCandidate {
+                path: lnk,
+                bytes,
+                files: 1,
+            });
         }
     }
     found.files = found.count;

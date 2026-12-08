@@ -359,6 +359,8 @@ impl RegistryState {
                 },
             ],
             search: None,
+            drive: None,
+            drives: Vec::new(),
             dialog: self.dialog_view(),
             report: None,
             footer: None,

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { formatBytes, formatDuration, ramText, formatWhen } from '../src/format.ts';
+import { formatAlertWhen, formatBytes, formatDuration, ramText, formatWhen } from '../src/format.ts';
 
 test('formatBytes matches the engine sizes in English', () => {
   assert.equal(formatBytes(0), '0 B'); assert.equal(formatBytes(512), '512 B'); assert.equal(formatBytes(1023), '1023 B');
@@ -14,4 +14,18 @@ test('ramText rounds to whole GB', () => { assert.equal(ramText(33_930_000_000),
 
 test('a moment is written as the date and the time of this PC', () => {
   assert.equal(formatWhen(new Date(2026, 10, 29, 9, 5).getTime()), '2026-11-29 09:05');
+});
+
+test('recent alerts lead with their age and keep the exact local time', () => {
+  const alert = new Date(2026, 10, 29, 9, 5).getTime();
+  const date = '2026-11-29 09:05';
+  const minute = 60_000;
+  const hour = 60 * minute;
+  const day = 24 * hour;
+  assert.equal(formatAlertWhen(alert, alert + 2_000), `Just now (${date})`);
+  assert.equal(formatAlertWhen(alert, alert + 2 * minute), `2 minutes ago (${date})`);
+  assert.equal(formatAlertWhen(alert, alert + hour), `1 hour ago (${date})`);
+  assert.equal(formatAlertWhen(alert, alert + 3 * day), `3 days ago (${date})`);
+  assert.equal(formatAlertWhen(alert, alert + 7 * day), date);
+  assert.equal(formatAlertWhen(alert, alert - minute), date);
 });

@@ -30929,7 +30929,17 @@
         "search": null,
         "dialog": null,
         "report": null,
-        "footer": "Selected in Projects: 6.80 GB · 2 folders"
+        "footer": "Selected in Projects: 6.80 GB · 2 folders",
+        "drives": [
+          {
+            "id": "C",
+            "label": "Windows (C:)"
+          },
+          {
+            "id": "D",
+            "label": "Projects (D:)"
+          }
+        ]
       },
       "worktrees": {
         "section": "developers",
@@ -31286,7 +31296,17 @@
         "search": null,
         "dialog": null,
         "report": null,
-        "footer": "Selected in Worktrees: 756.0 MB · 2 worktrees"
+        "footer": "Selected in Worktrees: 756.0 MB · 2 worktrees",
+        "drives": [
+          {
+            "id": "C",
+            "label": "Windows (C:)"
+          },
+          {
+            "id": "D",
+            "label": "Projects (D:)"
+          }
+        ]
       },
       "copies": {
         "section": "developers",
@@ -31632,7 +31652,17 @@
         "search": null,
         "dialog": null,
         "report": null,
-        "footer": null
+        "footer": null,
+        "drives": [
+          {
+            "id": "C",
+            "label": "Windows (C:)"
+          },
+          {
+            "id": "D",
+            "label": "Projects (D:)"
+          }
+        ]
       },
       "sessions": {
         "section": "developers",
@@ -32147,7 +32177,17 @@
         "search": null,
         "dialog": null,
         "report": null,
-        "footer": "Selected in Archived sessions: 100.1 MB · 2 sessions"
+        "footer": "Selected in Archived sessions: 100.1 MB · 2 sessions",
+        "drives": [
+          {
+            "id": "C",
+            "label": "Windows (C:)"
+          },
+          {
+            "id": "D",
+            "label": "Projects (D:)"
+          }
+        ]
       },
       "confirm": {
         "section": "developers",
@@ -32746,7 +32786,17 @@
           ]
         },
         "report": null,
-        "footer": "Selected in Projects: 6.80 GB · 2 folders"
+        "footer": "Selected in Projects: 6.80 GB · 2 folders",
+        "drives": [
+          {
+            "id": "C",
+            "label": "Windows (C:)"
+          },
+          {
+            "id": "D",
+            "label": "Projects (D:)"
+          }
+        ]
       },
       "shortfall": {
         "section": "developers",
@@ -33346,7 +33396,17 @@
           ]
         },
         "report": null,
-        "footer": "Selected in Projects: 6.80 GB · 2 folders"
+        "footer": "Selected in Projects: 6.80 GB · 2 folders",
+        "drives": [
+          {
+            "id": "C",
+            "label": "Windows (C:)"
+          },
+          {
+            "id": "D",
+            "label": "Projects (D:)"
+          }
+        ]
       },
       "cleaning": {
         "section": "developers",
@@ -34086,14 +34146,14 @@
           },
           {
             "id": "drive:C",
-            "name": "Drive C:",
+            "name": "Windows (C:)",
             "note": "118 GB free of 476 GB",
             "bytes": 384399589376,
             "active": false
           },
           {
             "id": "drive:D",
-            "name": "Drive D:",
+            "name": "Projects (D:)",
             "note": "420 GB free of 931 GB",
             "bytes": 548682072064,
             "active": false
@@ -34190,7 +34250,8 @@
               "Personal files are never deleted automatically by Xiox.",
               "Use “Open in Explorer” to move large videos, installers or archives to another drive or delete what you no longer need.",
               "Subfolder: recordings (8.30 GB)"
-            ]
+            ],
+            "explorable": true
           },
           {
             "id": "hl:vhdx:0",
@@ -34317,14 +34378,14 @@
           },
           {
             "id": "drive:C",
-            "name": "Drive C:",
+            "name": "Windows (C:)",
             "note": "118 GB free of 476 GB",
             "bytes": 384399589376,
             "active": true
           },
           {
             "id": "drive:D",
-            "name": "Drive D:",
+            "name": "Projects (D:)",
             "note": "420 GB free of 931 GB",
             "bytes": 548682072064,
             "active": false
@@ -34617,6 +34678,235 @@
           {
             "id": "addDev",
             "label": "Add to Developers",
+            "key": null,
+            "enabled": true,
+            "primary": false
+          }
+        ],
+        "search": null,
+        "dialog": null,
+        "report": null,
+        "footer": "Read-only view: Xiox never deletes personal or system files from Storage."
+      },
+      "drive-d": {
+        "section": "storage",
+        "rev": 1,
+        "job": null,
+        "status": {
+          "badge": "Analysis done",
+          "text": "2 drives · 4 highlights · 1.2 s · sizes from the disk MFT"
+        },
+        "nav": [
+          {
+            "id": "highlights",
+            "name": "Highlights",
+            "note": "4 items",
+            "bytes": 59559738368,
+            "active": false
+          },
+          {
+            "id": "drive:C",
+            "name": "Windows (C:)",
+            "note": "118 GB free of 476 GB",
+            "bytes": 384399589376,
+            "active": false
+          },
+          {
+            "id": "drive:D",
+            "name": "Projects (D:)",
+            "note": "420 GB free of 931 GB",
+            "bytes": 548682072064,
+            "active": true
+          }
+        ],
+        "options": [],
+        "title": "Drive D:",
+        "subtitle": "511 GB used of 931 GB · 420 GB free · read-only",
+        "columns": [
+          {
+            "title": "Folder · file",
+            "kind": "name"
+          },
+          {
+            "title": "Files",
+            "kind": "count"
+          },
+          {
+            "title": "Share",
+            "kind": "cell"
+          },
+          {
+            "title": "Size",
+            "kind": "size"
+          }
+        ],
+        "rows": [
+          {
+            "id": "dir:D:0",
+            "kind": "item",
+            "parent": null,
+            "check": "none",
+            "enabled": true,
+            "name": "Workspaces",
+            "sub": "D:\\Workspaces",
+            "level": null,
+            "cells": [
+              "2,415",
+              "4.3%"
+            ],
+            "bytes": 43000000000,
+            "sizeText": null,
+            "muted": false,
+            "why": null,
+            "detail": [
+              [
+                "path",
+                "D:\\Workspaces"
+              ]
+            ],
+            "lines": []
+          }
+        ],
+        "bulk": false,
+        "empty": null,
+        "notices": [],
+        "warnings": [],
+        "actions": [
+          {
+            "id": "analyze",
+            "label": "Analyze",
+            "key": "a",
+            "enabled": true,
+            "primary": false
+          },
+          {
+            "id": "open",
+            "label": "Open in Explorer",
+            "key": "Enter",
+            "enabled": true,
+            "primary": true
+          },
+          {
+            "id": "addDev",
+            "label": "Add to Developers",
+            "key": null,
+            "enabled": true,
+            "primary": false
+          }
+        ],
+        "search": null,
+        "dialog": null,
+        "report": null,
+        "footer": "Read-only view: Xiox never deletes personal or system files from Storage."
+      },
+      "highlight-folder": {
+        "section": "storage",
+        "rev": 1,
+        "job": null,
+        "status": {
+          "badge": "Analysis done",
+          "text": "2 drives · 4 highlights · 1.2 s · sizes from the disk MFT"
+        },
+        "nav": [
+          {
+            "id": "highlights",
+            "name": "Highlights",
+            "note": "4 items",
+            "bytes": 59559738368,
+            "active": true
+          },
+          {
+            "id": "drive:C",
+            "name": "Windows (C:)",
+            "note": "118 GB free of 476 GB",
+            "bytes": 384399589376,
+            "active": false
+          },
+          {
+            "id": "drive:D",
+            "name": "Projects (D:)",
+            "note": "420 GB free of 931 GB",
+            "bytes": 548682072064,
+            "active": false
+          }
+        ],
+        "options": [],
+        "title": "Downloads",
+        "subtitle": "C:\\Users\\alex\\Downloads · 12.5 GB on disk",
+        "columns": [
+          {
+            "title": "Folder · file",
+            "kind": "name"
+          },
+          {
+            "title": "Files",
+            "kind": "count"
+          },
+          {
+            "title": "Share",
+            "kind": "cell"
+          },
+          {
+            "title": "Size",
+            "kind": "size"
+          }
+        ],
+        "rows": [
+          {
+            "id": "dir:C:5",
+            "kind": "item",
+            "parent": null,
+            "check": "none",
+            "enabled": true,
+            "name": "recordings",
+            "sub": "C:\\Users\\alex\\Downloads\\recordings",
+            "level": null,
+            "cells": [
+              "34",
+              "1.7%"
+            ],
+            "bytes": 8912057139,
+            "sizeText": null,
+            "muted": false,
+            "why": null,
+            "detail": [
+              [
+                "path",
+                "C:\\Users\\alex\\Downloads\\recordings"
+              ]
+            ],
+            "lines": []
+          }
+        ],
+        "bulk": false,
+        "empty": null,
+        "notices": [],
+        "warnings": [],
+        "actions": [
+          {
+            "id": "analyze",
+            "label": "Analyze",
+            "key": "a",
+            "enabled": true,
+            "primary": false
+          },
+          {
+            "id": "open",
+            "label": "Open in Explorer",
+            "key": "Enter",
+            "enabled": true,
+            "primary": true
+          },
+          {
+            "id": "addDev",
+            "label": "Add to Developers",
+            "key": null,
+            "enabled": true,
+            "primary": false
+          },
+          {
+            "id": "up",
+            "label": "Up one level",
             "key": null,
             "enabled": true,
             "primary": false

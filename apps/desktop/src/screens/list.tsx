@@ -6,11 +6,11 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useMedia } from '@acaprino/sigrid';
 import { DataTable, type DataColumn, type DataSelection, type DataSort } from '@acaprino/sigrid/table';
-import { Badge, Cell, Cluster, Column, Spacer, Text } from '@acaprino/sigrid/primitives';
+import { Badge, Button, Cell, Cluster, Column, Spacer, Text } from '@acaprino/sigrid/primitives';
 import { listKey } from '../commands.ts';
 import type { Controller } from '../controller.ts';
 import { formatBytes } from '../format.ts';
-import { bulkIntent } from '../intents.ts';
+import { actionIntent, bulkIntent } from '../intents.ts';
 import { activeSort, headerBytes, rowDepths, rowParents } from '../rows.ts';
 import { bulkCheck, bulkLocked, currentFocus, foldedGroups } from '../state.ts';
 import type { ColumnView, RowView, SectionView } from '../types.ts';
@@ -24,12 +24,24 @@ function Level({ level }: { level: NonNullable<RowView['level']> }) {
 }
 
 /** The name of a row, and under it what it is: the path or the reason, or, for a blocked row, why it cannot be chosen. */
-function Name({ row, withLevel }: { row: RowView; withLevel: boolean }) {
+function Name({ c, row, withLevel, busy }: { c: Controller; row: RowView; withLevel: boolean; busy: boolean }) {
   const blocked = row.muted && !row.enabled && row.why !== null;
   const line = blocked ? row.why : row.sub;
   return (
     <Column gap="xs">
-      <Text variant={row.kind === 'header' ? 'strong' : 'body'} truncate>{row.name}</Text>
+      {row.storagePage ? (
+        <Cluster wrap={false}>
+          <Button variant="link" size="inline" disabled={busy}
+            onAction={() => c.send('storage', { kind: 'turnPage', row: row.id })}>{row.name}</Button>
+        </Cluster>
+      ) : row.explorable ? (
+        <Cluster wrap={false}>
+          <Button
+            variant="link" size="inline" aria-label={`Explore ${row.name}`} disabled={busy}
+            onAction={() => c.send('storage', actionIntent('storage', 'explore', row.id))}
+          ><Text truncate>{row.name}</Text></Button>
+        </Cluster>
+      ) : <Text variant={row.kind === 'header' ? 'strong' : 'body'} truncate>{row.name}</Text>}
       {line ? <Text variant="muted" tone={blocked ? 'warning' : undefined} truncate>{line}</Text> : null}
       {withLevel && row.level && row.kind !== 'group' ? <Cluster><Level level={row.level} /></Cluster> : null}
     </Column>
@@ -55,13 +67,13 @@ function Group({ row, note, narrow }: { row: RowView; note: string; narrow: bool
  * The columns the view says: a name, cells, a level, a size. A press on a heading asks for that order (the page puts the rows in it).
  * Where the list is narrow it keeps two (the name, with the level under it, and the size): a name needs room to be read.
  */
-function columnsOf(view: SectionView, narrow: boolean): DataColumn<RowView>[] {
+function columnsOf(c: Controller, view: SectionView, narrow: boolean): DataColumn<RowView>[] {
   let cell = 0;
   const kept = narrow ? view.columns.filter((column) => column.kind === 'name' || column.kind === 'size') : view.columns;
   return kept.map((column: ColumnView): DataColumn<RowView> => {
     const common = { id: column.title, header: column.title, label: column.title, sortValue: () => null };
     switch (column.kind) {
-      case 'name': return { ...common, grow: true, cell: (row) => <Name row={row} withLevel={narrow} /> };
+      case 'name': return { ...common, grow: true, cell: (row) => <Name c={c} row={row} withLevel={narrow} busy={view.job !== null} /> };
       case 'cell': {
         const at = cell++;
         return { ...common, cell: (row) => <Text>{row.cells[at] ?? ''}</Text> };
@@ -71,7 +83,11 @@ function columnsOf(view: SectionView, narrow: boolean): DataColumn<RowView>[] {
         return { ...common, align: 'end', cell: (row) => <Text>{row.cells[at] ?? ''}</Text> };
       }
       case 'level': return { ...common, cell: (row) => (row.level && row.kind !== 'group' ? <Level level={row.level} /> : null) };
-      case 'size': return { ...common, align: 'end', cell: (row) => <Text>{row.kind === 'header' ? bytesOfHeader(view, row) : sizeText(row)}</Text> };
+      case 'size': return {
+        ...common,
+        align: 'end',
+        cell: (row) => <Text>{row.kind === 'header' ? bytesOfHeader(view, row) : ((view.section === 'storage' ? row.sizeText : null) ?? sizeText(row))}</Text>,
+      };
     }
   });
 }
@@ -114,10 +130,10 @@ export function List({ c, view, rows }: { c: Controller; view: SectionView; rows
   const folded = foldedGroups(ui, view);
   const depths = useMemo(() => rowDepths(view.rows), [view]);
   const narrow = !useMedia('(width >= 620px)');
-  const columns = useMemo(() => columnsOf(view, narrow), [view, narrow]);
+  const columns = useMemo(() => columnsOf(c, view, narrow), [c, view, narrow]);
   const focus = currentFocus(ui, view);
   const byId = useMemo(() => new Map(view.rows.map((r) => [r.id, r])), [view]);
-  const busy = view.job !== null;
+  const busy = view.job !== null || c.drivePending(view.section);
   const check = bulkCheck(view);
   const active = activeSort(view.columns, ui.sort[view.section] ?? null);
   const sort: DataSort = active === null ? null : { column: active.column, descending: active.desc };
@@ -126,18 +142,19 @@ export function List({ c, view, rows }: { c: Controller; view: SectionView; rows
   const selection: DataSelection<RowView> = {
     isSelected: (row) => (row.check === 'none' ? null : row.check === 'on' ? true : row.check === 'mixed' ? 'mixed' : false),
     isDisabled: (row) => !row.enabled || busy,
-    onSelectedChange: (row) => c.toggleRow(row.id, view.section),
+    onSelectedChange: (row) => c.toggleRow(row.id, view),
     label: (row) => (row.kind === 'group' || row.kind === 'header' ? `${row.name}: tick or clear every item that can be ticked` : row.name),
     ...(view.bulk && bulkIntent(view.section, true) !== null
       ? {
         selectAll: check === 'on' ? true : check === 'mixed' ? ('mixed' as const) : false,
-        onSelectAll: (checked: boolean) => { void c.send(view.section, bulkIntent(view.section, checked)); },
-        selectAllDisabled: check === 'none' || bulkLocked(view),
+        onSelectAll: (checked: boolean) => { void c.send(view.section, bulkIntent(view.section, checked, view.drive)); },
+        selectAllDisabled: check === 'none' || bulkLocked(view) || c.drivePending(view.section),
       }
       : {}),
   };
 
   const open = (row: RowView): boolean | undefined => {
+    if (row.expanded !== undefined) return row.expanded;
     if (row.kind === 'group') return !folded.has(row.id);
     if (!parents.has(row.id)) return undefined;
     return row.kind === 'header' ? !folded.has(row.id) : ui.expanded.has(row.id);
@@ -196,6 +213,7 @@ export function List({ c, view, rows }: { c: Controller; view: SectionView; rows
   return (
     <DataTable
       fill
+      virtual={view.section === 'storage' && rows.some((row) => row.expanded !== undefined)}
       aria-label={view.title}
       containerRef={element}
       columns={columns}
@@ -216,13 +234,17 @@ export function List({ c, view, rows }: { c: Controller; view: SectionView; rows
       }}
       selection={selection}
       onRowKeyDown={(row, event) => {
+        if (row.explorable && event.target !== event.currentTarget) return;
         const act = listKey(event);
         if (act?.kind === 'primary') {
           event.preventDefault();
-          c.primary();
+          if (row.storagePage && !busy) void c.send('storage', { kind: 'turnPage', row: row.id });
+          else if (row.expanded !== undefined) c.setOpen(row, !row.expanded);
+          else if (row.explorable && !busy) void c.send('storage', actionIntent('storage', 'explore', row.id));
+          else c.primary(view);
         } else if (act?.kind === 'toggle') {
           event.preventDefault();
-          if (row.check !== 'none' && row.enabled && !busy) c.toggleRow(row.id, view.section);
+          if (row.check !== 'none' && row.enabled && !busy) c.toggleRow(row.id, view);
         }
       }}
     />

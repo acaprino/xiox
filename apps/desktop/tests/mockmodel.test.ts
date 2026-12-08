@@ -13,7 +13,7 @@ const STATES: Record<SectionId, string[]> = {
   cleanup: ['idle', 'analyzing', 'analyzed', 'confirm', 'cleaning', 'report', 'cancelled'],
   registry: ['idle', 'scanning', 'analyzed', 'backup', 'fixing', 'fixed'],
   developers: ['idle', 'analyzing', 'projects', 'worktrees', 'copies', 'sessions', 'confirm', 'shortfall', 'cleaning', 'report', 'cancelled'],
-  storage: ['idle', 'analyzing', 'highlights', 'drive'],
+  storage: ['idle', 'analyzing', 'highlights', 'drive', 'drive-d', 'highlight-folder'],
 };
 
 function checks(view: SectionView): Record<string, string> {
@@ -305,9 +305,18 @@ test('Storage analyzes into highlights, switches to a drive and cancels back', (
   assert.equal(model.stateOf('storage'), 'analyzing');
   for (let i = 0; i < 4; i += 1) model.tick();
   assert.equal(model.stateOf('storage'), 'highlights');
+  const folder = model.intent('storage', { kind: 'explore', row: 'hl:downloads' });
+  assert.equal(folder.title, 'Downloads');
+  assert.ok(folder.actions.some((action) => action.id === 'up'));
+  assert.equal(model.intent('storage', { kind: 'select', target: 'highlights' }).title, 'Highlights');
+
+  const data = model.intent('storage', { kind: 'select', target: 'drive:D' });
+  assert.equal(data.nav.find((n) => n.active)?.name, 'Projects (D:)');
+  assert.deepEqual(data.rows.map((r) => r.name), ['Workspaces']);
   const drive = model.intent('storage', { kind: 'select', target: 'drive:C' });
   assert.equal(model.stateOf('storage'), 'drive');
   assert.equal(drive.nav.find((n) => n.active)?.id, 'drive:C');
+  assert.ok(drive.rows.some((r) => r.name === 'Users'));
   model.intent('storage', { kind: 'analyze' });
   assert.equal(model.stateOf('storage'), 'analyzing');
   model.intent('storage', { kind: 'cancel' });

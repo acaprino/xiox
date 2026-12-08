@@ -151,6 +151,8 @@ pub struct DevScan {
     pub other_worktrees: Vec<ProjectReport>,
     /// Archived root sessions of every harness, removable or not (`blocked`).
     pub archived: Vec<ArchivedSession>,
+    /// Fixed volumes enumerated in the worker at the start of the analysis.
+    pub drives: Vec<xiox_disktree::FixedDrive>,
     pub warnings: Vec<String>,
     /// `"mft"` when the MFT index was used, `"walker"` otherwise.
     pub backend: String,
@@ -521,6 +523,7 @@ pub fn run_scan(settings: &Settings, admin: bool, step: &dyn Fn(&str, f32)) -> D
         worktrees,
         other_worktrees,
         archived: archived.items,
+        drives: fixed,
         warnings,
         backend,
         elapsed_ms: started.elapsed().as_millis() as u64,
@@ -851,7 +854,9 @@ pub fn revalidate_archived(
         let mut same = listed.iter().filter(|s| s.agent == *agent && s.id == *id);
         let still_fine = match (same.next(), same.next()) {
             (Some(s), None) => {
-                s.blocked.is_none() && s.file.as_deref().map(path_key) == old.file.as_deref().map(path_key)
+                s.blocked.is_none()
+                    && s.file.as_deref().map(path_key) == old.file.as_deref().map(path_key)
+                    && s.store.as_deref().map(path_key) == old.store.as_deref().map(path_key)
             }
             _ => false,
         };
