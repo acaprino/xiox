@@ -3,6 +3,14 @@
 One section per release, newest first: `## <version>` and what changed for whoever uses the app. The section of the
 version the files hold is the release's notes on GitHub; the pull request into main is refused without it.
 
+## 0.3.0
+
+- Browse folders directly in Storage results, expand subfolders in place, and open a folder in Explorer or add it to Developers.
+- Filter Storage and Developers by drive letter or name. Developers cleanup uses the drive shown when you start it.
+- Storage reports disk usage more accurately for sparse files and keeps locked system files visible.
+- Cleanup remembers selected items while their apps are open and shows any warnings before you confirm. On your first cleanup after updating, tick "Don't ask again for these items" to include items that were previously blocked. Xiox also explains how to unlock Claude Code cleanup when Claude in Chrome is running.
+- Cleanup reports keep skipped and failed items readable in narrow windows. Developer options show how to correct invalid numeric values, and Settings has sidebar shortcuts to each section.
+
 ## 0.2.0
 
 - The cleanup confirmation in Cleanup and Developers has a "Don't ask again for these items" option. The next cleanup skips the confirmation only when every selected item was confirmed before. Any newly selected item still asks.
