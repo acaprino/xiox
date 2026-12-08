@@ -11,16 +11,19 @@ const list = (id: string): OptionView => ({
 });
 const buttonOption = (id: string): OptionView => ({ kind: 'button', id, label: id, enabled: true, hint: null });
 
-test('drive search has its own intent scope for selection, confirmation and dismissal', () => {
-  const search = (action: object) => ({ kind: 'driveSearch', action });
-  assert.deepEqual(actionIntent('cleanup', 'openGlobal'), search({ kind: 'open' }));
-  assert.deepEqual(actionIntent('cleanup', 'cleanGlobal'), search({ kind: 'review' }));
-  assert.deepEqual(toggleIntent('cleanup', 'global:1:0'), search({ kind: 'toggle', row: 'global:1:0' }));
-  assert.deepEqual(buttonIntent('cleanup', 'confirmGlobal'), search({ kind: 'confirm' }));
-  assert.deepEqual(buttonIntent('cleanup', 'nextGlobalFiles'), search({ kind: 'reviewPage', next: true }));
-  assert.deepEqual(buttonIntent('cleanup', 'cancel', true), search({ kind: 'dismiss' }));
-  assert.deepEqual(searchIntent('cleanup', '.log', true), search({ kind: 'search', text: '.log' }));
-  assert.equal(actionIntent('storage', 'openGlobal'), null);
+test('full-disk options and file review pages map to unified Cleanup intents', () => {
+  assert.deepEqual(optionIntent('cleanup', toggle('driveScan'), true), { kind: 'setDriveScan', on: true });
+  assert.deepEqual(optionIntent('cleanup', toggle('driveScan'), false), { kind: 'setDriveScan', on: false });
+  assert.deepEqual(optionIntent('cleanup', toggle('driveTemp'), true), { kind: 'setDriveType', target: 'temporary', on: true });
+  assert.deepEqual(optionIntent('cleanup', toggle('driveLogs'), false), { kind: 'setDriveType', target: 'logs', on: false });
+  assert.deepEqual(optionIntent('cleanup', toggle('driveCaches'), true), { kind: 'setDriveType', target: 'caches', on: true });
+  assert.deepEqual(optionIntent('cleanup', toggle('driveReviewOnly'), true), { kind: 'setDriveType', target: 'reviewOnly', on: true });
+  assert.deepEqual(toggleIntent('cleanup', 'drive:1:0'), { kind: 'toggle', row: 'drive:1:0' });
+  assert.deepEqual(buttonIntent('cleanup', 'previousFiles'), { kind: 'reviewPage', next: false });
+  assert.deepEqual(buttonIntent('cleanup', 'nextFiles'), { kind: 'reviewPage', next: true });
+  assert.equal(optionIntent('storage', toggle('driveScan'), true), null);
+  assert.equal(actionIntent('cleanup', 'openGlobal'), null);
+  assert.equal(buttonIntent('cleanup', 'confirmGlobal'), null);
 });
 
 test('actions, buttons and options map to their section\'s intent', () => {

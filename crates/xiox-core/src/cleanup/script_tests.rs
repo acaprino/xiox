@@ -174,17 +174,17 @@ fn apply(st: &mut CleanupState, intent: CleanupIntent) -> Result<(), String> {
         CleanupIntent::SelectAll { on } => st.select_all(on),
         CleanupIntent::SetOnlyOld { on } => st.set_only_old(on),
         CleanupIntent::SetHideEmpty { on } => st.set_hide_empty(on),
+        CleanupIntent::SetDriveScan { on } => st.set_drive_scan(on),
+        CleanupIntent::SetDriveType { target, on } => st.set_drive_type(target, on),
         // The script's own note: a search is outside the table, the list is not filtered by the mock.
         // The filtering the real list does is tested in `intent_tests`; here it would hide the rows the
         // later steps tick.
         CleanupIntent::Search { .. } => Ok(()),
         CleanupIntent::Analyze => st.analyze(notifier()),
-        CleanupIntent::DriveSearch { .. } => {
-            Err("Drive search is not part of this fixture.".into())
-        }
         CleanupIntent::OpenConfirm => st.request_clean(),
         CleanupIntent::SetAck { on } => st.set_ack(on),
         CleanupIntent::SetRemember { on } => st.set_remember(on),
+        CleanupIntent::ReviewPage { next } => st.set_review_page(next),
         CleanupIntent::Confirm => st.confirm(notifier()),
         CleanupIntent::CloseDialog if st.confirm_clean => {
             st.close_confirm();

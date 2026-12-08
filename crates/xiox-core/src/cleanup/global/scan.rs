@@ -1,4 +1,6 @@
-use std::collections::BTreeMap;
+use crate::view::DriveScanKind;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
@@ -12,10 +14,117 @@ use xiox_rules::{preview_regular_file, Guard};
 
 use super::super::cache_files::ordinary;
 
+/// User-configured scope for full-disk discovery during Cleanup analysis.
+/// Persisted in `pref.json` so Cleanup remembers which extra types to scan;
+/// never selects any discovered file for deletion or automatic cleaning.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DriveScanPrefs {
+    pub enabled: bool,
+    pub temporary: bool,
+    pub logs: bool,
+    pub caches: bool,
+    pub review_only: bool,
+}
+
+impl Default for DriveScanPrefs {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            temporary: true,
+            logs: true,
+            caches: true,
+            review_only: false,
+        }
+    }
+}
+
+impl DriveScanPrefs {
+    #[cfg(test)]
+    pub(crate) fn all() -> Self {
+        Self {
+            enabled: true,
+            temporary: true,
+            logs: true,
+            caches: true,
+            review_only: true,
+        }
+    }
+
+    pub(crate) fn includes(self, kind: Kind) -> bool {
+        match kind {
+            Kind::Temporary => self.temporary,
+            Kind::Logs => self.logs,
+            Kind::Cache => self.caches,
+            Kind::AppData | Kind::History | Kind::WebData | Kind::Backup | Kind::Updater => {
+                self.review_only
+            }
+        }
+    }
+
+    pub(crate) fn active(self) -> bool {
+        self.enabled && (self.temporary || self.logs || self.caches || self.review_only)
+    }
+
+    pub(crate) fn set_kind(&mut self, target: DriveScanKind, on: bool) {
+        match target {
+            DriveScanKind::Temporary => self.temporary = on,
+            DriveScanKind::Logs => self.logs = on,
+            DriveScanKind::Caches => self.caches = on,
+            DriveScanKind::ReviewOnly => self.review_only = on,
+        }
+    }
+
+    pub(crate) fn active_labels(self) -> Vec<&'static str> {
+        let mut labels = Vec::new();
+        if self.temporary {
+            labels.push("Temporary");
+        }
+        if self.logs {
+            labels.push("Logs");
+        }
+        if self.caches {
+            labels.push("Caches");
+        }
+        if self.review_only {
+            labels.push("Review-only");
+        }
+        labels
+    }
+
+    pub(crate) fn short_note(self) -> String {
+        if !self.enabled {
+            return "Off".into();
+        }
+        let labels = self.active_labels();
+        if labels.is_empty() {
+            "No types selected".into()
+        } else {
+            labels.join(", ")
+        }
+    }
+}
+
+/// Normalized paths already claimed by built-in Cleanup categories, native items, or rules.
+#[derive(Default)]
+pub(crate) struct CoveredPaths {
+    paths: HashSet<String>,
+}
+
+impl CoveredPaths {
+    pub(crate) fn insert(&mut self, path: &Path) {
+        self.paths.insert(xiox_model::path_key(path));
+    }
+
+    pub(crate) fn contains(&self, path: &Path) -> bool {
+        !self.paths.is_empty() && self.paths.contains(&xiox_model::path_key(path))
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
-pub(super) enum Kind {
-    Logs,
+pub(crate) enum Kind {
     Temporary,
+    Logs,
     Cache,
     AppData,
     History,
@@ -24,8 +133,19 @@ pub(super) enum Kind {
     Updater,
 }
 
+pub(crate) const KIND_ORDER: &[Kind] = &[
+    Kind::Temporary,
+    Kind::Logs,
+    Kind::Cache,
+    Kind::AppData,
+    Kind::History,
+    Kind::WebData,
+    Kind::Backup,
+    Kind::Updater,
+];
+
 impl Kind {
-    pub(super) fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> &'static str {
         match self {
             Self::Logs => "Logs and diagnostics",
             Self::Temporary => "Temporary files",
@@ -38,7 +158,7 @@ impl Kind {
         }
     }
 
-    pub(super) fn matches(self, query: &str) -> bool {
+    pub(crate) fn matches(self, query: &str) -> bool {
         let extensions = match self {
             Self::Logs => ".log .dmp .etl",
             Self::Temporary => ".tmp .temp",
@@ -52,7 +172,7 @@ impl Kind {
         self.label().to_lowercase().contains(query) || extensions.contains(query)
     }
 
-    pub(super) fn review_only(self) -> Option<&'static str> {
+    pub(crate) fn review_only(self) -> Option<&'static str> {
         match self {
             Self::AppData => Some("Open Antigravity to manage these conversations or artifacts."),
             Self::History => Some("Manage the session history in the owning app."),
@@ -66,7 +186,8 @@ impl Kind {
     }
 }
 
-pub(super) struct Group {
+#[derive(Clone, Debug)]
+pub(crate) struct Group {
     pub folder: PathBuf,
     pub kind: Kind,
     pub count: u64,
@@ -74,23 +195,24 @@ pub(super) struct Group {
     pub files: Vec<File>,
 }
 
-pub(super) struct File {
+#[derive(Clone, Debug)]
+pub(crate) struct File {
     pub path: PathBuf,
     pub identity: String,
     pub bytes: u64,
 }
 
-#[derive(Default)]
-pub(super) struct Scan {
-    pub groups: Vec<Group>,
-    pub unreadable: u64,
-    pub unverified: u64,
-    pub limited: bool,
-    pub cancelled: bool,
+#[derive(Default, Debug)]
+pub struct Scan {
+    pub(crate) groups: Vec<Group>,
+    pub(crate) unreadable: u64,
+    pub(crate) unverified: u64,
+    pub(crate) limited: bool,
+    pub(crate) cancelled: bool,
 }
 
-#[derive(Clone, Copy)]
-pub(super) struct Limits {
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Limits {
     pub files_per_root: usize,
 }
 
@@ -346,7 +468,7 @@ fn direct_disk(letter: char) -> bool {
         .starts_with(r"\device\harddiskvolume")
 }
 
-pub(super) fn roots() -> Vec<PathBuf> {
+pub(crate) fn roots() -> Vec<PathBuf> {
     xiox_disktree::fixed_drives()
         .into_iter()
         .filter(|drive| direct_disk(drive.letter))
@@ -355,6 +477,7 @@ pub(super) fn roots() -> Vec<PathBuf> {
 }
 
 /// Keep traversal independent of the preview limit so every drive still reports its findings.
+#[cfg(test)]
 pub(super) fn scan(
     roots: &[PathBuf],
     guard: &Guard,
@@ -362,7 +485,31 @@ pub(super) fn scan(
     limits: Limits,
     progress: impl Fn(usize, &Path),
 ) -> Scan {
+    scan_filtered(
+        roots,
+        guard,
+        cancel,
+        limits,
+        DriveScanPrefs::all(),
+        &CoveredPaths::default(),
+        progress,
+    )
+}
+
+/// Walk `roots` for files matching `prefs`, skipping anything already claimed by Cleanup rules (`covered`).
+pub(crate) fn scan_filtered(
+    roots: &[PathBuf],
+    guard: &Guard,
+    cancel: &AtomicBool,
+    limits: Limits,
+    prefs: DriveScanPrefs,
+    covered: &CoveredPaths,
+    progress: impl Fn(usize, &Path),
+) -> Scan {
     let mut result = Scan::default();
+    if !prefs.active() {
+        return result;
+    }
     let mut groups = BTreeMap::<(PathBuf, Kind), Group>::new();
     for (index, root) in roots.iter().enumerate() {
         progress(index, root);
@@ -388,8 +535,18 @@ pub(super) fn scan(
             let path = entry.path();
             let leaf = name(&path);
             if file_type.is_dir() {
-                if !skip_directory(&leaf) && !(dir.path == *root && leaf == "windows") {
+                if !skip_directory(&leaf)
+                    && !(dir.path == *root && leaf == "windows")
+                    && !covered.contains(&path)
+                {
                     let scope = folder_scope(&path, dir.scope.as_ref());
+                    if scope
+                        .as_ref()
+                        .is_some_and(|s| s.kind.review_only().is_some())
+                        && !prefs.review_only
+                    {
+                        continue;
+                    }
                     match Directory::open(path, scope) {
                         Ok(child) => pending.push(child),
                         Err(error) if error.kind() == std::io::ErrorKind::InvalidInput => {}
@@ -410,6 +567,9 @@ pub(super) fn scan(
             let Some((group_folder, kind)) = classification.filter(|_| file_type.is_file()) else {
                 continue;
             };
+            if !prefs.includes(kind) || covered.contains(&path) {
+                continue;
+            }
             let Ok(metadata) = entry.metadata() else {
                 result.unreadable += 1;
                 continue;

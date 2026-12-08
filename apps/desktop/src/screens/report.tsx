@@ -52,7 +52,7 @@ function Lines({ title, lines, compact }: { title: string; lines: ReportLine[]; 
   );
 }
 
-export function Report({ c, section, report, driveSearch = false }: { c: Controller; section: SectionId; report: ReportView; driveSearch?: boolean }) {
+export function Report({ c, section, report }: { c: Controller; section: SectionId; report: ReportView }) {
   const compact = !useMedia('(width >= 860px)');
   return (
     <Panel
@@ -60,7 +60,7 @@ export function Report({ c, section, report, driveSearch = false }: { c: Control
       actions={
         <>
           {report.canSave ? <Button variant="outline" size="sm" onClick={() => { void c.saveReport(section); }}>Save as text…</Button> : null}
-          <Button size="sm" onClick={() => { void c.send(section, buttonIntent(section, 'cancel', driveSearch)); }}>Close</Button>
+          <Button size="sm" onClick={() => { void c.send(section, buttonIntent(section, 'cancel')); }}>Close</Button>
         </>
       }
     >

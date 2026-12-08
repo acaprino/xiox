@@ -1156,7 +1156,17 @@ fn a_saved_file_is_applied_over_the_defaults() {
 #[test]
 fn only_what_differs_from_the_defaults_is_written() {
     let st = defaults();
-    assert_eq!(prefs::Prefs::capture(&st.clean_sel, &st.rule_sel, &st.natives, st.only_old, st.hide_empty), prefs::Prefs::default());
+    assert_eq!(
+        prefs::Prefs::capture(
+            &st.clean_sel,
+            &st.rule_sel,
+            &st.natives,
+            st.only_old,
+            st.hide_empty,
+            st.drive_prefs,
+        ),
+        prefs::Prefs::default()
+    );
 }
 
 /// Every intent that changes a choice writes it, and the next start (whose rules have not loaded yet)

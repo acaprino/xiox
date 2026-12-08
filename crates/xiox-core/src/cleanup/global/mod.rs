@@ -1,58 +1,67 @@
-//! An explicit, independent Cleanup search. The normal rule scan and remembered selections
-//! never admit results from name-based discovery.
+//! Full-disk discovery and verified file removal for Cleanup's «All drives» category.
+//! Discovered folders stay unticked and Caution by default, are excluded from remembered
+//! selections, bulk select-all, «Don't ask again» and automatic cleaning, and delete only
+//! files whose identity was verified during the current analysis.
 
-mod scan;
+pub(crate) mod scan;
 #[cfg(test)]
 mod tests;
-mod view;
 
-use super::{BUSY, DIALOG_OPEN, NOTHING, NOTHING_TO_CANCEL, NOT_READY, NO_DIALOG};
-use crate::notify::{Outbox, SectionId, SharedNotifier};
-use crate::view::{DriveSearchIntent, JobView, NoticeView, ReportLine, ReportView, Tone};
-use std::collections::BTreeSet;
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::{channel, Receiver, TryRecvError};
-use std::sync::Arc;
-use std::time::Instant;
+use crate::sys::{fmt_count, fmt_size, plural};
+use crate::view::{Check, LevelView, RowKind, RowView};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use xiox_rules::safedelete::delete_idle_previewed_file;
 use xiox_rules::{Env, Guard};
 
-use scan::{Group, Limits, Scan};
+pub(crate) use scan::{CoveredPaths, Group, Limits, KIND_ORDER};
+pub use scan::{DriveScanPrefs, Scan};
 
-const PAGE_SIZE: usize = 100;
-const REVIEW_PAGE_SIZE: usize = 50;
-static NEXT_SCAN: AtomicU64 = AtomicU64::new(1);
+/// Maximum drive-discovered folder rows rendered at once inside Cleanup's «All drives» group.
+/// Search filters all scanned groups before this cap is applied.
+pub(crate) const MAX_SHOWN_GROUPS: usize = 200;
+/// Individual drive files shown per page in the confirmation dialog.
+pub(crate) const REVIEW_PAGE_SIZE: usize = 50;
 
-enum Message {
-    Progress(f32, Option<String>),
-    Scanned(Scan),
-    Cleaned(ReportView),
+pub(crate) struct CleanGroup {
+    pub folder: PathBuf,
+    pub kind_label: &'static str,
+    pub files: Vec<scan::File>,
 }
 
-struct Job {
-    receiver: Receiver<Message>,
-    cancel: Arc<AtomicBool>,
-    cleaning: bool,
-    progress: f32,
-    detail: Option<String>,
+pub(crate) enum DriveJob {
+    Analyze {
+        roots: Option<Vec<PathBuf>>,
+        prefs: DriveScanPrefs,
+        limits: Limits,
+    },
+    Clean {
+        groups: Vec<CleanGroup>,
+    },
 }
 
-#[derive(Default)]
-pub(super) struct Global {
-    scan_id: u64,
-    scan: Arc<Scan>,
-    selected: BTreeSet<usize>,
-    search: String,
-    visible: usize,
-    ack: Option<bool>,
-    review_page: usize,
-    report: Option<ReportView>,
-    error: Option<String>,
-    job: Option<Job>,
+#[derive(Debug, Default)]
+pub(crate) struct DriveCleanedItem {
+    pub name: String,
+    pub kind_label: &'static str,
+    pub freed: u64,
+    pub removed: u64,
+    pub failed: u64,
+    pub note: Option<String>,
 }
 
-fn guard() -> Guard {
+#[derive(Debug, Default)]
+pub struct DriveCleaned {
+    pub(crate) freed: u64,
+    pub(crate) removed: u64,
+    pub(crate) failed: Vec<(PathBuf, String)>,
+    pub(crate) unreached: u64,
+    pub(crate) items: Vec<DriveCleanedItem>,
+    pub(crate) by_kind: Vec<(String, u64)>,
+}
+
+pub(crate) fn guard() -> Guard {
     let mut env = Env::for_rules();
     let mut protected = crate::rules::own_folders(&env);
     if let Some(install) = std::env::current_exe()
@@ -65,282 +74,165 @@ fn guard() -> Guard {
     Guard::new(&env)
 }
 
-impl Global {
-    pub(super) fn start(notifier: SharedNotifier) -> Result<Self, String> {
-        let mut state = Self::default();
-        state.analyze(notifier)?;
-        Ok(state)
-    }
-
-    pub(super) fn busy(&self) -> bool {
-        self.job.is_some()
-    }
-
-    pub(super) fn cleaning(&self) -> bool {
-        self.job.as_ref().is_some_and(|job| job.cleaning)
-    }
-
-    fn start_job(
-        &mut self,
-        notifier: SharedNotifier,
-        cleaning: bool,
-        work: impl FnOnce(&AtomicBool, Outbox<Message>) + Send + 'static,
-    ) -> Result<(), String> {
-        let (sender, receiver) = channel();
-        let cancel = Arc::new(AtomicBool::new(false));
-        let signal = Arc::clone(&cancel);
-        std::thread::Builder::new()
-            .name("xiox-global-cleanup".into())
-            .spawn(move || {
-                work(&signal, Outbox::new(sender, notifier, SectionId::Cleanup));
-            })
-            .map_err(|error| error.to_string())?;
-        self.job = Some(Job {
-            receiver,
-            cancel,
-            cleaning,
-            progress: 0.0,
-            detail: None,
-        });
-        self.error = None;
-        Ok(())
-    }
-
-    fn analyze(&mut self, notifier: SharedNotifier) -> Result<(), String> {
-        self.start_job(notifier, false, |cancel, out| {
-            let roots = scan::roots();
-            let found = scan::scan(&roots, &guard(), cancel, Limits::DEFAULT, |index, root| {
-                out.send(Message::Progress(
-                    index as f32 / roots.len() as f32,
-                    Some(root.display().to_string()),
-                ));
-            });
-            out.send(Message::Scanned(found));
-        })?;
-        self.scan_id = NEXT_SCAN.fetch_add(1, Ordering::Relaxed);
-        self.scan = Arc::default();
-        self.selected.clear();
-        self.report = None;
-        self.visible = PAGE_SIZE;
-        Ok(())
-    }
-
-    pub(super) fn poll(&mut self) {
-        while let Some(job) = &mut self.job {
-            match job.receiver.try_recv() {
-                Ok(Message::Progress(progress, detail)) => {
-                    job.progress = progress;
-                    job.detail = detail;
-                }
-                Ok(Message::Scanned(scan)) => {
-                    self.scan = Arc::new(scan);
-                    self.job = None;
-                }
-                Ok(Message::Cleaned(report)) => {
-                    self.report = Some(report);
-                    self.job = None;
-                }
-                Err(TryRecvError::Empty) => break,
-                Err(TryRecvError::Disconnected) => {
-                    self.job = None;
-                    self.error = Some(
-                        "The job stopped unexpectedly. Search again to check what remains.".into(),
-                    );
-                }
-            }
-        }
-    }
-
-    pub(super) fn check_can_leave(&self) -> Result<(), String> {
-        if self.busy() {
-            return Err(BUSY.into());
-        }
-        if self.ack.is_some() {
-            return Err(DIALOG_OPEN.into());
-        }
-        Ok(())
-    }
-
-    pub(super) fn handle(
-        &mut self,
-        intent: DriveSearchIntent,
-        notifier: SharedNotifier,
-    ) -> Result<(), String> {
-        if matches!(intent, DriveSearchIntent::Cancel) {
-            let job = self.job.as_ref().ok_or(NOTHING_TO_CANCEL)?;
-            job.cancel.store(true, Ordering::Relaxed);
-            return Ok(());
-        }
-        if self.busy() {
-            return Err(BUSY.into());
-        }
-        if self.ack.is_some() {
-            match intent {
-                DriveSearchIntent::Dismiss => self.ack = None,
-                DriveSearchIntent::SetAck { on } => self.ack = Some(on),
-                DriveSearchIntent::ReviewPage { next } => {
-                    if next
-                        && (self.review_page + 1) * REVIEW_PAGE_SIZE < self.review_files().count()
-                    {
-                        self.review_page += 1;
-                    } else if !next {
-                        self.review_page = self.review_page.saturating_sub(1);
-                    }
-                }
-                DriveSearchIntent::Confirm if self.ack == Some(true) => self.clean(notifier)?,
-                DriveSearchIntent::Confirm => return Err(NOT_READY.into()),
-                _ => return Err(DIALOG_OPEN.into()),
-            }
-            return Ok(());
-        }
-        match intent {
-            DriveSearchIntent::Analyze => self.analyze(notifier),
-            DriveSearchIntent::Search { text } if self.report.is_none() => {
-                self.search = text;
-                self.visible = PAGE_SIZE;
-                Ok(())
-            }
-            DriveSearchIntent::More if self.report.is_none() => {
-                self.visible = self.visible.saturating_add(PAGE_SIZE);
-                Ok(())
-            }
-            DriveSearchIntent::Toggle { row } if self.report.is_none() => self.toggle(&row),
-            DriveSearchIntent::Review if self.report.is_none() => {
-                if self.selected.is_empty() {
-                    return Err(NOTHING.into());
-                }
-                self.ack = Some(false);
-                self.review_page = 0;
-                Ok(())
-            }
-            DriveSearchIntent::Dismiss if self.report.take().is_some() => Ok(()),
-            DriveSearchIntent::Confirm | DriveSearchIntent::Dismiss => Err(NO_DIALOG.into()),
-            _ => Err("That action is unavailable in the drive search.".into()),
-        }
-    }
-
-    fn review_files(&self) -> impl Iterator<Item = &scan::File> {
-        self.selected
-            .iter()
-            .flat_map(|&i| &self.scan.groups[i].files)
-    }
-
-    fn row_prefix(&self) -> String {
-        format!("global:{}:", self.scan_id)
-    }
-
-    fn toggle(&mut self, row: &str) -> Result<(), String> {
-        let index = row
-            .strip_prefix(&self.row_prefix())
-            .and_then(|s| s.parse::<usize>().ok())
-            .filter(|&i| self.scan.groups.get(i).is_some_and(|g| !g.files.is_empty()))
-            .ok_or("That result is unavailable. Use the rows from the current search.")?;
-        if !self.selected.remove(&index) {
-            self.selected.insert(index);
-        }
-        Ok(())
-    }
-
-    fn clean(&mut self, notifier: SharedNotifier) -> Result<(), String> {
-        let selected = self.selected.clone();
-        let scan = Arc::clone(&self.scan);
-        self.start_job(notifier, true, move |cancel, out| {
-            clean_groups(selected.iter().map(|&i| &scan.groups[i]), cancel, out);
-        })?;
-        self.ack = None;
-        self.selected.clear();
-        self.scan = Arc::default();
-        self.search.clear();
-        Ok(())
-    }
-
-    fn job_view(&self) -> Option<JobView> {
-        let job = self.job.as_ref()?;
-        Some(JobView {
-            label: if job.cancel.load(Ordering::Relaxed) {
-                "Cancelling…"
-            } else if job.cleaning {
-                "Cleaning…"
-            } else {
-                "Searching local drives…"
-            }
-            .into(),
-            fraction: job.progress,
-            detail: job.detail.clone(),
-        })
-    }
-}
-
-fn clean_groups<'a>(
-    groups: impl Iterator<Item = &'a Group> + Clone,
+pub(crate) fn clean_selected(
+    groups: &[CleanGroup],
     cancel: &AtomicBool,
-    out: Outbox<Message>,
-) {
+    progress: impl Fn(f32, &Path),
+) -> DriveCleaned {
     let guard = guard();
-    let start = Instant::now();
-    let total: usize = groups.clone().map(|g| g.files.len()).sum();
-    let mut removed = 0;
-    let mut bytes = 0u64;
-    let mut failed = Vec::new();
+    let total: usize = groups.iter().map(|g| g.files.len()).sum();
+    let mut out = DriveCleaned::default();
+    let mut by_kind = BTreeMap::<&'static str, u64>::new();
     let mut attempted = 0usize;
+
     for group in groups {
+        if cancel.load(Ordering::Relaxed) {
+            break;
+        }
+        let mut group_freed = 0u64;
+        let mut group_removed = 0u64;
+        let mut group_failed = 0u64;
+        let mut first_err: Option<String> = None;
+
         for file in &group.files {
             if cancel.load(Ordering::Relaxed) {
                 break;
             }
             match delete_idle_previewed_file(&file.path, &guard, &file.identity) {
                 Ok(size) => {
-                    removed += 1;
-                    bytes = bytes.saturating_add(size);
+                    group_removed += 1;
+                    group_freed = group_freed.saturating_add(size);
                 }
-                Err(why) if failed.len() < 50 => failed.push(ReportLine {
-                    item: group.kind.label().into(),
-                    why,
-                    path: file.path.display().to_string(),
-                }),
-                Err(_) => {}
+                Err(why) => {
+                    group_failed += 1;
+                    if first_err.is_none() {
+                        first_err = Some(why.clone());
+                    }
+                    if out.failed.len() < 50 {
+                        out.failed.push((file.path.clone(), why));
+                    }
+                }
             }
             attempted += 1;
-            if attempted.is_multiple_of(128) {
-                out.send(Message::Progress(
-                    attempted as f32 / total as f32,
-                    Some(group.folder.display().to_string()),
-                ));
+            if total > 0 && attempted.is_multiple_of(128) {
+                progress(attempted as f32 / total as f32, &group.folder);
             }
         }
-    }
-    let failures = attempted - removed;
-    let cancelled = cancel.load(Ordering::Relaxed);
-    let notes = (failures != 0 || cancelled)
-        .then(|| NoticeView {
-            tone: Tone::Warn,
-            text: format!(
-                "{failures} files could not be removed. {} selected files were not reached.",
-                total - attempted
-            ),
-            more: Vec::new(),
-        })
-        .into_iter()
-        .collect();
-    out.send(Message::Cleaned(ReportView {
-        title: if cancelled {
-            "Drive cleanup cancelled"
-        } else {
-            "Drive cleanup complete"
+
+        out.freed = out.freed.saturating_add(group_freed);
+        out.removed += group_removed;
+        if group_freed > 0 {
+            let entry = by_kind.entry(group.kind_label).or_insert(0);
+            *entry = entry.saturating_add(group_freed);
         }
-        .into(),
-        freed_bytes: bytes,
-        recycled_bytes: 0,
-        files: removed as u64,
-        dirs: 0,
-        elapsed_ms: start.elapsed().as_millis() as u64,
-        cancelled,
-        notes,
-        by_category: Vec::new(),
-        skipped: Vec::new(),
-        failed,
-        items: Vec::new(),
-        can_save: false,
-        saved: None,
-    }));
+        out.items.push(DriveCleanedItem {
+            name: group.folder.display().to_string(),
+            kind_label: group.kind_label,
+            freed: group_freed,
+            removed: group_removed,
+            failed: group_failed,
+            note: first_err,
+        });
+    }
+
+    out.unreached = total.saturating_sub(attempted) as u64;
+    out.by_kind = by_kind
+        .into_iter()
+        .map(|(label, bytes)| (format!("All drives – {label}"), bytes))
+        .collect();
+    out
+}
+
+pub(crate) fn verified_bytes(group: &Group) -> u64 {
+    group
+        .files
+        .iter()
+        .map(|file| file.bytes)
+        .fold(0u64, u64::saturating_add)
+}
+
+pub(crate) fn row(id: String, group: &Group, selected: bool, available: bool) -> RowView {
+    let in_preview = !group.files.is_empty();
+    let reason = group.kind.review_only().map(str::to_string).or_else(|| {
+        (!in_preview).then(|| {
+            "Review this folder in Explorer. Selection requires a recognized file type or cache format."
+                .into()
+        })
+    });
+    let summary = format!(
+        "{} of {} verified for removal",
+        fmt_count(group.files.len() as u64),
+        plural(group.count, "file", "files"),
+    );
+    let mut detail = vec![
+        ("folder".into(), group.folder.display().to_string()),
+        ("type".into(), group.kind.label().into()),
+        ("files".into(), summary),
+        (
+            "size".into(),
+            if in_preview && verified_bytes(group) != group.bytes {
+                format!(
+                    "{} ({} verified)",
+                    fmt_size(group.bytes),
+                    fmt_size(verified_bytes(group))
+                )
+            } else {
+                fmt_size(group.bytes)
+            },
+        ),
+        (
+            "mode".into(),
+            if in_preview {
+                "permanently".into()
+            } else {
+                "review only".into()
+            },
+        ),
+        ("automatic cleaning".into(), "Manual only".into()),
+    ];
+    let mut lines = group
+        .files
+        .iter()
+        .take(30)
+        .map(|file| file.path.display().to_string())
+        .collect::<Vec<_>>();
+    if group.files.len() > lines.len() {
+        detail.push((
+            "preview".into(),
+            format!(
+                "First {} of {}",
+                fmt_count(lines.len() as u64),
+                plural(group.files.len(), "file", "files"),
+            ),
+        ));
+    }
+    if let Some(reason) = &reason {
+        lines.push(reason.clone());
+    }
+    RowView {
+        id,
+        kind: RowKind::Item,
+        parent: None,
+        check: if !in_preview {
+            Check::None
+        } else if selected {
+            Check::On
+        } else {
+            Check::Off
+        },
+        enabled: available && in_preview,
+        explorable: false,
+        expanded: None,
+        storage_page: false,
+        name: group.folder.display().to_string(),
+        sub: Some(group.kind.label().into()),
+        level: in_preview.then_some(LevelView::Caution),
+        cells: vec![fmt_count(group.count)],
+        bytes: Some(group.bytes),
+        size_text: None,
+        muted: !in_preview,
+        why: reason,
+        detail,
+        lines,
+    }
 }

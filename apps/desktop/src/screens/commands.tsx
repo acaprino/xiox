@@ -6,7 +6,7 @@ import { useCommand } from '@acaprino/sigrid/assemblies';
 import { Icon } from '@acaprino/sigrid/primitives';
 import { actionCommandId, actionForKey, actionKeys, COMMAND } from '../commands.ts';
 import type { Controller } from '../controller.ts';
-import { actionIntent, buttonIntent, isDriveSearch } from '../intents.ts';
+import { actionIntent, buttonIntent } from '../intents.ts';
 import { panelOptions } from '../policy.ts';
 import type { ActionView, SectionView } from '../types.ts';
 
@@ -29,7 +29,7 @@ function escape(c: Controller): void {
   if (view === undefined || c.ui.settings) return;
   const active = document.activeElement;
   if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) { active.blur(); return; }
-  if (view.report !== null) { void c.send(view.section, buttonIntent(view.section, 'cancel', isDriveSearch(view))); return; }
+  if (view.report !== null) { void c.send(view.section, buttonIntent(view.section, 'cancel')); return; }
   const action = actionForKey(view, 'Esc');
   if (action !== null) void c.send(view.section, actionIntent(view.section, action.id));
 }
@@ -40,12 +40,6 @@ export function useXioxCommands(c: Controller): void {
   const listed = view !== undefined && view.dialog === null && view.report === null && !c.ui.settings;
   
   useAction(c, view, 'analyze');
-  useAction(c, view, 'openGlobal');
-  useAction(c, view, 'backGlobal');
-  useAction(c, view, 'moreGlobal');
-  useAction(c, view, 'rescanGlobal');
-  useAction(c, view, 'cleanGlobal');
-  useAction(c, view, 'cancelGlobal');
   useAction(c, view, 'scan');
   useAction(c, view, 'clean');
   useAction(c, view, 'fix');

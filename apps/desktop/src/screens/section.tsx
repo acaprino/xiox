@@ -7,7 +7,7 @@ import { Combobox, Empty, SearchField } from '@acaprino/sigrid/components';
 import { Panel } from '@acaprino/sigrid/layout';
 import { Button, Cell, Icon, Progress } from '@acaprino/sigrid/primitives';
 import type { Controller } from '../controller.ts';
-import { actionIntent, isDriveSearch, optionIntent, searchIntent } from '../intents.ts';
+import { actionIntent, optionIntent, searchIntent } from '../intents.ts';
 import { disabledReason, emptyAction, flatToggle, layoutChoice, panelOptions, storageAddDevAction } from '../policy.ts';
 import { foldedGroups, searching, shownRows } from '../state.ts';
 import type { AppInfo, SectionView } from '../types.ts';
@@ -36,7 +36,7 @@ function Search({ c, view, field }: { c: Controller; view: SectionView; field: R
       onValueChange={(next) => {
         setText(next);
         clearTimeout(timer.current);
-        timer.current = setTimeout(() => { void c.send(view.section, searchIntent(view.section, next, isDriveSearch(view))); }, SEARCH_DELAY_MS);
+        timer.current = setTimeout(() => { void c.send(view.section, searchIntent(view.section, next)); }, SEARCH_DELAY_MS);
       }}
     />
   );
@@ -85,7 +85,7 @@ export function SectionScreen({ c, app, view, field }: { c: Controller; app: App
   const addDev = blank ? null : storageAddDevAction(view);
   const up = view.section === 'storage' ? view.actions.find((a) => a.id === 'up') : undefined;
   const browse = view.section === 'storage' ? view.actions.find((a) => a.id === 'browseDrive') : undefined;
-  const location = view.section === 'storage' ? `${view.title} ${view.subtitle}` : isDriveSearch(view) ? 'drive-search' : view.section;
+  const location = view.section === 'storage' ? `${view.title} ${view.subtitle}` : view.section;
   useFocusKept(location);
   const layout = layoutChoice(view);
   // Beside Options in a wide window; under the header in a narrow one, whose row wraps (the header's does not, and would run off the page).
@@ -99,7 +99,7 @@ export function SectionScreen({ c, app, view, field }: { c: Controller; app: App
     ><Icon name="bulletList" />{toggle.label}</Button>
   ) : null;
 
-  if (view.report !== null) return <Report c={c} section={view.section} report={view.report} driveSearch={isDriveSearch(view)} />;
+  if (view.report !== null) return <Report c={c} section={view.section} report={view.report} />;
 
   const tools = (
     <>

@@ -100,9 +100,6 @@ impl CleanupState {
     /// category is in the list, one after another, each led by a `Group` row; the page scrolls to the
     /// category a `NavItem` names, so no category is "open" and `active` is never set.
     pub fn view(&self, admin: bool) -> SectionView {
-        if let Some(global) = &self.global {
-            return global.view();
-        }
         let busy = self.busy();
         let report = self.report_view();
         let rows = self.list_rows(self.shown_groups(admin), busy);
@@ -208,6 +205,32 @@ impl CleanupState {
         self.groups()
             .into_iter()
             .map(|g| {
+                if matches!(g.members, Members::DriveScan) {
+                    let answered = self.clean_view == CleanView::Analyzed && self.drive_ran;
+                    let note = if answered {
+                        format!(
+                            "{} · {} selected",
+                            sys::plural(self.drive_found.groups.len(), "folder", "folders"),
+                            sys::fmt_count(self.drive_selected.len() as u64)
+                        )
+                    } else {
+                        self.drive_prefs.short_note()
+                    };
+                    let bytes = answered.then(|| {
+                        self.drive_found
+                            .groups
+                            .iter()
+                            .map(|group| group.bytes)
+                            .fold(0u64, u64::saturating_add)
+                    });
+                    return NavItem {
+                        note: Some(note),
+                        bytes,
+                        active: false,
+                        id: g.id,
+                        name: g.name,
+                    };
+                }
                 let mut t = Tally::default();
                 match &g.members {
                     Members::Unified {
@@ -237,6 +260,7 @@ impl CleanupState {
                             }
                         }
                     }
+                    Members::DriveScan => unreachable!(),
                 }
                 let shown = self.clean_view == CleanView::Analyzed && (!self.busy() || t.answered);
                 NavItem {
@@ -252,6 +276,74 @@ impl CleanupState {
                 }
             })
             .collect()
+    }
+
+    fn drive_matches(&self) -> Vec<(usize, &global::Group)> {
+        let query = self.rule_search.trim().to_lowercase();
+        self.drive_found
+            .groups
+            .iter()
+            .enumerate()
+            .filter(|(_, group)| {
+                query.is_empty()
+                    || group
+                        .folder
+                        .to_string_lossy()
+                        .to_lowercase()
+                        .contains(&query)
+                    || group.kind.matches(&query)
+            })
+            .collect()
+    }
+
+    fn drive_status_row(&self) -> RowView {
+        let (name, sub) = if !self.drive_prefs.enabled {
+            (
+                "Full-disk scan is off",
+                "Turn on “Scan all drives for extra files” in Options to include local fixed drives."
+                    .to_string(),
+            )
+        } else if !self.drive_prefs.active() {
+            (
+                "No full-disk file types selected",
+                "Select at least one file type in Options to scan local fixed drives.".to_string(),
+            )
+        } else if self.clean_view == CleanView::Analyzed && self.drive_ran {
+            (
+                "No extra files found on local drives",
+                "Matching files are already covered by the categories above or none were found."
+                    .to_string(),
+            )
+        } else if self.busy() && self.clean_view == CleanView::Analyzed {
+            (
+                "Waiting for catalog scan",
+                format!(
+                    "Will scan local fixed drives for {}.",
+                    self.drive_prefs.short_note()
+                ),
+            )
+        } else {
+            (
+                "Ready to scan local fixed drives",
+                format!(
+                    "Included in Analyze: {} — configure in Options.",
+                    self.drive_prefs.short_note()
+                ),
+            )
+        };
+        RowView {
+            check: Check::None,
+            enabled: false,
+            muted: true,
+            name: name.into(),
+            sub: Some(sub.clone()),
+            detail: vec![
+                ("item".into(), "All drives".into()),
+                ("status".into(), sub),
+                ("automatic cleaning".into(), AUTO_MANUAL.into()),
+            ],
+            ..blank_row("drive-scan:status".into(), RowKind::Item)
+        }
     }
 
     fn tally_cleaner(&self, t: &mut Tally, i: usize) {
@@ -355,8 +447,67 @@ impl CleanupState {
                     }
                     entries
                 }
+                Members::DriveScan => {
+                    let mut entries = Vec::new();
+                    if self.clean_view == CleanView::Analyzed && self.drive_ran {
+                        let available = !self.busy() && !self.confirm_clean;
+                        let prefix = self.drive_row_prefix();
+                        let kept: Vec<(usize, &global::Group)> = self
+                            .drive_matches()
+                            .into_iter()
+                            .take(global::MAX_SHOWN_GROUPS)
+                            .collect();
+                        for &kind in global::KIND_ORDER {
+                            let kind_groups: Vec<(usize, &global::Group)> = kept
+                                .iter()
+                                .copied()
+                                .filter(|(_, group)| group.kind == kind)
+                                .collect();
+                            if kind_groups.is_empty() {
+                                continue;
+                            }
+                            entries.push(Entry {
+                                row: RowView {
+                                    name: format!(
+                                        "{} ({})",
+                                        kind.label(),
+                                        sys::fmt_count(kind_groups.len() as u64)
+                                    ),
+                                    ..blank_row(
+                                        format!("drive-kind:{}", kind.label()),
+                                        RowKind::Header,
+                                    )
+                                },
+                                files: 0,
+                            });
+                            for (index, group) in kind_groups {
+                                entries.push(Entry {
+                                    row: global::row(
+                                        format!("{prefix}{index}"),
+                                        group,
+                                        self.drive_selected.contains(&index),
+                                        available,
+                                    ),
+                                    files: group.count,
+                                });
+                            }
+                        }
+                        if entries.is_empty() && !hide_empty && needle.is_empty() {
+                            entries.push(Entry {
+                                row: self.drive_status_row(),
+                                files: 0,
+                            });
+                        }
+                    } else if !hide_empty {
+                        let row = self.drive_status_row();
+                        if keep(&row) {
+                            entries.push(Entry { row, files: 0 });
+                        }
+                    }
+                    entries
+                }
             };
-            if !matches!(g.members, Members::Winapp2) {
+            if !matches!(g.members, Members::Winapp2 | Members::DriveScan) {
                 entries.retain(|e| keep(&e.row));
                 if hide_empty {
                     entries.retain(keep_when_hiding_empty);
@@ -645,6 +796,49 @@ impl CleanupState {
                 hint: None,
             },
         ];
+        if self.global_enabled {
+            let sub_enabled = editable && self.drive_prefs.enabled;
+            v.extend([
+                OptionView::Toggle {
+                    id: "driveScan".into(),
+                    label: "Scan all drives for extra files".into(),
+                    on: self.drive_prefs.enabled,
+                    enabled: editable,
+                    hint: Some(
+                        "Searches local fixed drives during Analyze for files outside the built-in categories. Discovered folders start unticked and always ask before deleting."
+                            .into(),
+                    ),
+                },
+                OptionView::Toggle {
+                    id: "driveTemp".into(),
+                    label: "Temporary files (.tmp, .temp)".into(),
+                    on: self.drive_prefs.temporary,
+                    enabled: sub_enabled,
+                    hint: None,
+                },
+                OptionView::Toggle {
+                    id: "driveLogs".into(),
+                    label: "Logs and diagnostics (.log, .dmp, .etl)".into(),
+                    on: self.drive_prefs.logs,
+                    enabled: sub_enabled,
+                    hint: None,
+                },
+                OptionView::Toggle {
+                    id: "driveCaches".into(),
+                    label: "Generated caches (GPU, shader, code cache, __pycache__)".into(),
+                    on: self.drive_prefs.caches,
+                    enabled: sub_enabled,
+                    hint: None,
+                },
+                OptionView::Toggle {
+                    id: "driveReviewOnly".into(),
+                    label: "Review-only folders (backups, sessions, offline web data)".into(),
+                    on: self.drive_prefs.review_only,
+                    enabled: sub_enabled,
+                    hint: Some("Listed for inspection only; never selected for removal.".into()),
+                },
+            ]);
+        }
         if self.natives.iter().any(|i| i.id == browserdb::COOKIES_ID) {
             v.push(OptionView::Button {
                 id: "keepList".into(),
@@ -724,6 +918,14 @@ impl CleanupState {
                 }
             }
         }
+        if self.clean_view == CleanView::Analyzed {
+            for &i in &self.drive_selected {
+                if let Some(group) = self.drive_found.groups.get(i) {
+                    bytes = bytes.saturating_add(global::verified_bytes(group));
+                    files = files.saturating_add(group.files.len() as u64);
+                }
+            }
+        }
         (bytes, files)
     }
 
@@ -743,6 +945,7 @@ impl CleanupState {
         self.cleaned.iter().flatten().map(|c| c.freed).sum::<u64>()
             + self.native_cleaned.iter().map(|r| r.2.freed).sum::<u64>()
             + self.rule_cleaned.iter().map(|r| r.2.freed).sum::<u64>()
+            + self.drive_cleaned.as_ref().map_or(0, |d| d.freed)
     }
 
     fn status_view(&self) -> StatusView {
@@ -797,19 +1000,63 @@ impl CleanupState {
         }
     }
 
-    /// The analysis that was cut short says so; a finished one has nothing to add.
+    /// The analysis that was cut short says so; drive-scan caveats are surfaced alongside it.
     fn notices_view(&self) -> Vec<NoticeView> {
         if self.clean_view != CleanView::Analyzed || self.busy() {
             return Vec::new();
         }
-        let note = analysis_title(false, self.clean_end).1;
-        note.map(|text| NoticeView {
-            tone: Tone::Error,
-            text: text.into(),
-            more: Vec::new(),
-        })
-        .into_iter()
-        .collect()
+        let mut notices = Vec::new();
+        let mut push = |tone, text: String| {
+            notices.push(NoticeView {
+                tone,
+                text,
+                more: Vec::new(),
+            });
+        };
+        if let Some(text) = analysis_title(false, self.clean_end).1 {
+            push(Tone::Error, text.into());
+        }
+        if self.global_enabled && self.drive_ran {
+            let matched = self.drive_matches().len();
+            if matched > global::MAX_SHOWN_GROUPS {
+                push(
+                    Tone::Info,
+                    format!(
+                        "Showing the {} largest matching folders on local drives (out of {}). Use Search to narrow the list.",
+                        sys::fmt_count(global::MAX_SHOWN_GROUPS as u64),
+                        sys::fmt_count(matched as u64),
+                    ),
+                );
+            }
+            if self.drive_found.limited {
+                push(
+                    Tone::Warn,
+                    format!(
+                        "Up to {} per drive are verified for removal. Other matches are still shown.",
+                        sys::plural(global::Limits::DEFAULT.files_per_root, "file", "files")
+                    ),
+                );
+            }
+            if self.drive_found.unreadable > 0 {
+                push(
+                    Tone::Warn,
+                    format!(
+                        "{} could not be read during the full-disk scan.",
+                        sys::plural(self.drive_found.unreadable, "entry", "entries")
+                    ),
+                );
+            }
+            if self.drive_found.unverified > 0 {
+                push(
+                    Tone::Warn,
+                    format!(
+                        "Xiox could not verify the identity of {}. They are excluded from removal.",
+                        sys::plural(self.drive_found.unverified, "file", "files")
+                    ),
+                );
+            }
+        }
+        notices
     }
 
     fn empty_view(&self, nothing: bool) -> Option<EmptyView> {
@@ -836,13 +1083,14 @@ impl CleanupState {
         })
     }
 
-    /// Selected built-in categories, native items and options that will run: the number on «Clean».
+    /// Selected built-in categories, native items, options and drive folders that will run: the number on «Clean».
     fn clean_count(&self) -> usize {
         self.clean_sel.iter().filter(|b| **b).count()
             + rules::active_natives(&self.natives, &self.rule_sel, &self.processes).len()
             + self.rules.as_ref().map_or(0, |rs| {
                 rules::active_choices(&rs.cleaners, &self.rule_sel, &self.processes).len()
             })
+            + self.drive_selected.len()
     }
 
     fn actions_view(&self) -> Vec<ActionView> {
@@ -858,15 +1106,6 @@ impl CleanupState {
             primary,
         };
         let mut v = vec![action("analyze", "Analyze".into(), "a", can_analyze, false)];
-        if self.global_enabled {
-            v.push(ActionView {
-                id: "openGlobal".into(),
-                label: "Find files on all drives".into(),
-                key: None,
-                enabled: can_analyze,
-                primary: false,
-            });
-        }
         if busy {
             let cancelling = self.cancelling();
             v.push(action(
@@ -901,33 +1140,63 @@ impl CleanupState {
             enabled,
             primary,
         };
+        let has_drive = !self.confirm_drive_files.is_empty();
         let (bytes, files) = self.found_totals();
         let recycling = self
             .selected_natives()
             .filter(|item| claude_plugins::recycles(item.id))
             .count();
-        let permanent = recycling < self.confirm_rows.len();
-        let text = match (recycling > 0, permanent) {
-            (true, true) => "Claude Code plugin copies go to the Recycle Bin. Other selected files are deleted permanently. Files in use are left where they are.",
-            (true, false) => "Selected Claude Code plugin copies go to the Recycle Bin. Empty it later to reclaim the space.",
-            (false, _) => "The selected files will be deleted permanently. Files in use are left where they are.",
+        let permanent = has_drive || recycling < self.confirm_rows.len();
+        let text = match (recycling > 0, permanent, has_drive) {
+            (true, true, true) => "Claude Code plugin copies go to the Recycle Bin. Other selected files are deleted permanently. Review the files listed below; files that changed or are open for writing will be left in place.",
+            (true, true, false) => "Claude Code plugin copies go to the Recycle Bin. Other selected files are deleted permanently. Files in use are left where they are.",
+            (true, false, _) => "Selected Claude Code plugin copies go to the Recycle Bin. Empty it later to reclaim the space.",
+            (false, _, true) => "The selected files will be deleted permanently. Review the files listed below. Files that changed or are open for writing will be left in place.",
+            (false, _, false) => "The selected files will be deleted permanently. Files in use are left where they are.",
         };
         let size = if recycling > 0 {
             format!(
                 "{} selected ({})",
                 sys::fmt_size(bytes),
-                sys::plural(files as usize, "file", "files")
+                sys::plural(files, "file", "files")
             )
         } else {
             to_delete_text(bytes, files)
         };
+        let mut summary = vec![clean_label(self.clean_count()), size];
+        let mut buttons = vec![button("continue", &clean_label(self.clean_count()), ready, true)];
+        let rows = if has_drive {
+            let total = self.confirm_rows.len() + self.confirm_drive_files.len();
+            let start = self.confirm_review_page * global::REVIEW_PAGE_SIZE;
+            let end = (start + global::REVIEW_PAGE_SIZE).min(total);
+            if total > global::REVIEW_PAGE_SIZE {
+                summary.push(format!(
+                    "Reviewing {}–{} of {} entries",
+                    sys::fmt_count(start as u64 + 1),
+                    sys::fmt_count(end as u64),
+                    sys::fmt_count(total as u64),
+                ));
+                buttons.push(button("previousFiles", "Previous files", start > 0, false));
+                buttons.push(button("nextFiles", "Next files", end < total, false));
+            }
+            self.confirm_rows
+                .iter()
+                .chain(&self.confirm_drive_files)
+                .skip(start)
+                .take(global::REVIEW_PAGE_SIZE)
+                .cloned()
+                .collect()
+        } else {
+            self.confirm_rows.clone()
+        };
+        buttons.push(button("cancel", "Cancel", true, false));
         Some(DialogView {
             id: "confirm".into(),
             title: "Start cleaning?".into(),
             text: vec![text.into()],
-            summary: vec![clean_label(self.clean_count()), size],
+            summary,
             permanent,
-            rows: self.confirm_rows.clone(),
+            rows,
             warnings_title: (!self.confirm_warnings.is_empty())
                 .then(|| "Notes for the chosen items".to_string()),
             warnings: self.confirm_warnings.clone(),
@@ -939,13 +1208,10 @@ impl CleanupState {
             }),
             cautions: self.confirm_cautions.clone(),
             ack: (!self.confirm_cautions.is_empty()).then_some(self.confirm_ack),
-            remember: Some(self.confirm_remember),
+            remember: (!has_drive).then_some(self.confirm_remember),
             error: None,
             // The confirming button says what it does and to what, as the action that opened the dialog does: "Clean 8 items".
-            buttons: vec![
-                button("continue", &clean_label(self.clean_count()), ready, true),
-                button("cancel", "Cancel", true, false),
-            ],
+            buttons,
         })
     }
 
@@ -965,10 +1231,17 @@ impl CleanupState {
             c.as_ref()
                 .is_some_and(|c| c.failures.iter().any(|(p, _)| p == path))
         });
-        let item = owner.map_or_else(
-            || path.display().to_string(),
-            |(i, _)| cleaner::CATEGORIES[i].name.to_string(),
-        );
+        let from_drive = self
+            .drive_cleaned
+            .as_ref()
+            .is_some_and(|dc| dc.failed.iter().any(|(p, _)| p == path));
+        let item = if let Some((i, _)) = owner {
+            cleaner::CATEGORIES[i].name.to_string()
+        } else if from_drive {
+            "All drives".to_string()
+        } else {
+            path.display().to_string()
+        };
         ReportLine {
             item,
             why: why.into(),
@@ -1033,6 +1306,18 @@ impl CleanupState {
                 lines.first().cloned(),
                 lines,
             ));
+        }
+        if let Some(dc) = &self.drive_cleaned {
+            for entry in &dc.items {
+                items.push(item(
+                    &format!("{} ({})", entry.name, entry.kind_label),
+                    entry.freed,
+                    entry.removed,
+                    entry.failed,
+                    entry.note.clone(),
+                    Vec::new(),
+                ));
+            }
         }
         items
     }
