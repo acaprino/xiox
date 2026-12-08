@@ -11,6 +11,18 @@ const list = (id: string): OptionView => ({
 });
 const buttonOption = (id: string): OptionView => ({ kind: 'button', id, label: id, enabled: true, hint: null });
 
+test('drive search has its own intent scope for selection, confirmation and dismissal', () => {
+  const search = (action: object) => ({ kind: 'driveSearch', action });
+  assert.deepEqual(actionIntent('cleanup', 'openGlobal'), search({ kind: 'open' }));
+  assert.deepEqual(actionIntent('cleanup', 'cleanGlobal'), search({ kind: 'review' }));
+  assert.deepEqual(toggleIntent('cleanup', 'global:1:0'), search({ kind: 'toggle', row: 'global:1:0' }));
+  assert.deepEqual(buttonIntent('cleanup', 'confirmGlobal'), search({ kind: 'confirm' }));
+  assert.deepEqual(buttonIntent('cleanup', 'nextGlobalFiles'), search({ kind: 'reviewPage', next: true }));
+  assert.deepEqual(buttonIntent('cleanup', 'cancel', true), search({ kind: 'dismiss' }));
+  assert.deepEqual(searchIntent('cleanup', '.log', true), search({ kind: 'search', text: '.log' }));
+  assert.equal(actionIntent('storage', 'openGlobal'), null);
+});
+
 test('actions, buttons and options map to their section\'s intent', () => {
   // Top bar actions.
   assert.deepEqual(actionIntent('cleanup', 'analyze'), { kind: 'analyze' });

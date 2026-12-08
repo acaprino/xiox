@@ -7,7 +7,7 @@ import { Checkbox, Button, Table, TableBody, TableCell, TableRow, Text, ScrollAr
 import { Dialog, Note } from '@acaprino/sigrid/components';
 import { dialogKeySwallowed } from '../commands.ts';
 import type { Controller } from '../controller.ts';
-import { buttonIntent } from '../intents.ts';
+import { buttonIntent, driveSearch } from '../intents.ts';
 import type { ButtonView, DialogView, SectionView } from '../types.ts';
 
 /** The buttons in the order of a confirmation: Cancel first, the others as Rust wrote them, the confirming one last. */
@@ -29,7 +29,7 @@ function Body({ c, view, dialog }: { c: Controller; view: SectionView; dialog: D
             <TableBody>
               {dialog.rows.map(([label, size]) => (
                 <TableRow key={label}>
-                  <TableCell><Text truncate>{label}</Text></TableCell>
+                  <TableCell><Text truncate title={label}>{label}</Text></TableCell>
                   <TableCell align="end">{size}</TableCell>
                 </TableRow>
               ))}
@@ -44,7 +44,10 @@ function Body({ c, view, dialog }: { c: Controller; view: SectionView; dialog: D
         <Note tone="warning" title={dialog.cautionTitle ?? undefined} items={dialog.cautions.map(([label, note]) => <span key={label}><Text variant="strong">{label}</Text>: {note}</span>)} />
       )}
       {dialog.ack === null ? null : (
-        <Checkbox label="I have read the warnings" checked={dialog.ack} onCheckedChange={(on) => { void c.send(view.section, { kind: 'setAck', on: on === true }); }} />
+        <Checkbox label="I have read the warnings" checked={dialog.ack} onCheckedChange={(on) => {
+          const action = { kind: 'setAck', on: on === true } as const;
+          void c.send(view.section, dialog.id === 'globalCleanup' ? driveSearch(action) : action);
+        }} />
       )}
       {dialog.remember === null ? null : (
         <Checkbox label="Don't ask again for these items" checked={dialog.remember} onCheckedChange={(on) => { void c.send(view.section, { kind: 'setRemember', on: on === true }); }} />
@@ -75,10 +78,11 @@ export function Confirm({ c, view }: { c: Controller; view: SectionView }) {
   const shown = dialog ?? last.current;
   if (shown === null) return null;
   const permanent = shown.permanent;
+  const global = shown.id === 'globalCleanup';
   return (
     <Dialog
       open={dialog !== null}
-      onOpenChange={(open) => { if (!open) void c.send(view.section, { kind: 'closeDialog' }); }}
+      onOpenChange={(open) => { if (!open) void c.send(view.section, buttonIntent(view.section, 'cancel', global)); }}
       title={shown.title}
       width="lg"
       footer={ordered(shown.buttons).map((b) => (
@@ -90,7 +94,7 @@ export function Confirm({ c, view }: { c: Controller; view: SectionView }) {
           autoFocus={b.id === 'cancel'}
           onKeyDown={guard}
           onKeyUp={(event) => { if (event.key === ' ') guard(event); }}
-          onClick={() => { void c.send(view.section, buttonIntent(view.section, b.id)); }}
+          onClick={() => { void c.send(view.section, buttonIntent(view.section, b.id, global)); }}
         >{b.label}</Button>
       ))}
     >

@@ -3,6 +3,11 @@
 One section per release, newest first: `## <version>` and what changed for whoever uses the app. The section of the
 version the files hold is the release's notes on GitHub; the pull request into main is refused without it.
 
+## 0.4.0
+
+- Use **Cleanup → Find files on all drives** to discover logs, temporary files, crash dumps, and caches across local fixed drives, including paths outside the built-in cleanup list. Results show the folder, file count, and size.
+- Review individual file paths before choosing what to delete. Backups, Antigravity conversations, and unrecognized cache contents are shown for review only. Cleanup skips files that changed or became busy after the scan.
+
 ## 0.3.0
 
 - Browse folders directly in Storage results, expand subfolders in place, and open a folder in Explorer or add it to Developers.

@@ -425,6 +425,7 @@ pub enum CleanupIntent {
     SetHideEmpty { on: bool },
     Search { text: String },
     Analyze,
+    DriveSearch { action: DriveSearchIntent },
     OpenConfirm,
     SetAck { on: bool },
     SetRemember { on: bool },
@@ -433,6 +434,23 @@ pub enum CleanupIntent {
     Cancel,
     OpenKeepList,
     RefreshProcesses,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+pub enum DriveSearchIntent {
+    Open,
+    Back,
+    Analyze,
+    Cancel,
+    More,
+    Toggle { row: String },
+    Search { text: String },
+    Review,
+    ReviewPage { next: bool },
+    SetAck { on: bool },
+    Confirm,
+    Dismiss,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]

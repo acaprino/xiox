@@ -179,6 +179,9 @@ fn apply(st: &mut CleanupState, intent: CleanupIntent) -> Result<(), String> {
         // later steps tick.
         CleanupIntent::Search { .. } => Ok(()),
         CleanupIntent::Analyze => st.analyze(notifier()),
+        CleanupIntent::DriveSearch { .. } => {
+            Err("Drive search is not part of this fixture.".into())
+        }
         CleanupIntent::OpenConfirm => st.request_clean(),
         CleanupIntent::SetAck { on } => st.set_ack(on),
         CleanupIntent::SetRemember { on } => st.set_remember(on),

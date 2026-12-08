@@ -2,12 +2,26 @@
 // A null means the id is not one the section sends; the page then sends nothing. Whether the intent
 // is allowed right now is Rust's decision, never decided here.
 
-import type { AnyIntent, OptionView, SectionId } from './types.ts';
+import type { AnyIntent, CleanupIntent, DriveSearchIntent, OptionView, SectionId, SectionView } from './types.ts';
+
+export function driveSearch(action: DriveSearchIntent): CleanupIntent {
+  return { kind: 'driveSearch', action };
+}
+
+export function isDriveSearch(view: SectionView): boolean {
+  return view.section === 'cleanup' && view.actions.some((action) => action.id === 'backGlobal');
+}
 
 /** Top bar action ids. `focus` is the focused row id, used by Storage's read-only row actions. */
 export function actionIntent(s: SectionId, id: string, focus?: string | null, drive?: string): AnyIntent | null {
   switch (id) {
     case 'analyze': return s === 'cleanup' || s === 'developers' || s === 'storage' ? { kind: 'analyze' } : null;
+    case 'openGlobal': return s === 'cleanup' ? driveSearch({ kind: 'open' }) : null;
+    case 'backGlobal': return s === 'cleanup' ? driveSearch({ kind: 'back' }) : null;
+    case 'moreGlobal': return s === 'cleanup' ? driveSearch({ kind: 'more' }) : null;
+    case 'rescanGlobal': return s === 'cleanup' ? driveSearch({ kind: 'analyze' }) : null;
+    case 'cleanGlobal': return s === 'cleanup' ? driveSearch({ kind: 'review' }) : null;
+    case 'cancelGlobal': return s === 'cleanup' ? driveSearch({ kind: 'cancel' }) : null;
     case 'scan': return s === 'registry' ? { kind: 'scan' } : null;
     case 'clean':
       if (s === 'developers' && drive !== undefined) return { kind: 'openConfirm', drive };
@@ -24,9 +38,12 @@ export function actionIntent(s: SectionId, id: string, focus?: string | null, dr
 }
 
 /** Dialog button ids. */
-export function buttonIntent(s: SectionId, id: string): AnyIntent | null {
+export function buttonIntent(s: SectionId, id: string, global = false): AnyIntent | null {
   switch (id) {
-    case 'cancel': return { kind: 'closeDialog' };
+    case 'cancel': return global ? driveSearch({ kind: 'dismiss' }) : { kind: 'closeDialog' };
+    case 'confirmGlobal': return s === 'cleanup' ? driveSearch({ kind: 'confirm' }) : null;
+    case 'previousGlobalFiles': return s === 'cleanup' ? driveSearch({ kind: 'reviewPage', next: false }) : null;
+    case 'nextGlobalFiles': return s === 'cleanup' ? driveSearch({ kind: 'reviewPage', next: true }) : null;
     case 'continue': return s === 'cleanup' ? { kind: 'confirm' } : null;
     case 'clean': return s === 'developers' ? { kind: 'confirm' } : null;
     case 'permanent': return s === 'developers' ? { kind: 'permanent' } : null;
@@ -65,6 +82,7 @@ export function optionIntent(s: SectionId, o: OptionView, value: boolean | numbe
 }
 
 export function toggleIntent(s: SectionId, row: string, drive?: string): AnyIntent | null {
+  if (s === 'cleanup' && row.startsWith('global:')) return driveSearch({ kind: 'toggle', row });
   if (s === 'developers' && drive !== undefined) return { kind: 'toggle', row, drive };
   return s === 'storage' ? null : { kind: 'toggle', row };
 }
@@ -79,8 +97,9 @@ export function selectIntent(s: SectionId, nav: string): AnyIntent | null {
   return null;
 }
 
-export function searchIntent(s: SectionId, text: string): AnyIntent | null {
-  return s === 'cleanup' ? { kind: 'search', text } : null;
+export function searchIntent(s: SectionId, text: string, global = false): AnyIntent | null {
+  if (s !== 'cleanup') return null;
+  return global ? driveSearch({ kind: 'search', text }) : { kind: 'search', text };
 }
 
 /** The check box at the top of the list: every section with ticks has one (Rust ticks what can be ticked, and never a «caution» item). */
