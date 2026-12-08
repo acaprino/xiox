@@ -17,6 +17,10 @@ fn global_scan_groups_files_and_keeps_conversation_data_read_only() {
         ("scratch/tmp/pytest/result.txt", "test output"),
         ("workspace/.cache/engine/blob", "cache"),
         ("workspace/GPUCache/index", "browser cache"),
+        ("workspace/GPUCache/settings.bak", "backup"),
+        ("workspace/GPUCache/state_backup/blob", "retained state"),
+        ("webapp/Service Worker/CacheStorage/response", "offline content"),
+        ("MSTeams_8wekyb3d8bbwe/LocalCache/Microsoft/MSTeams/EBWebView/WV2Profile_tfw/Service Worker/CacheStorage/index", "teams cache"),
         ("workspace/.git/cache/a.tmp", "git data"),
         (
             ".gemini/antigravity/conversations/thread.db",
@@ -48,6 +52,10 @@ fn global_scan_groups_files_and_keeps_conversation_data_read_only() {
         ("scratch/tmp/pytest", Kind::Temporary),
         ("workspace/.cache/engine", Kind::Cache),
         ("workspace/GPUCache", Kind::Cache),
+        ("workspace/GPUCache", Kind::Backup),
+        ("workspace/GPUCache/state_backup", Kind::Backup),
+        ("webapp/Service Worker/CacheStorage", Kind::WebData),
+        ("MSTeams_8wekyb3d8bbwe/LocalCache/Microsoft/MSTeams/EBWebView/WV2Profile_tfw/Service Worker/CacheStorage", Kind::Cache),
         (".gemini/antigravity/conversations", Kind::AppData),
         ("app/sessions", Kind::History),
     ] {
@@ -56,14 +64,14 @@ fn global_scan_groups_files_and_keeps_conversation_data_read_only() {
             "{path}: {paths:?}"
         );
     }
-    assert_eq!(found.groups.len(), 7);
+    assert_eq!(found.groups.len(), 11);
     let admitted = found
         .groups
         .iter()
         .flat_map(|group| &group.files)
         .map(|file| file.path.file_name().unwrap().to_string_lossy())
         .collect::<Vec<_>>();
-    assert_eq!(admitted.len(), 3);
+    assert_eq!(admitted.len(), 4);
     assert!(["events.log.1", "session.tmp", "index"]
         .iter()
         .all(|wanted| admitted.iter().any(|name| name.as_ref() == *wanted)));

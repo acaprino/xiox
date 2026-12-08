@@ -19,6 +19,7 @@ pub(super) enum Kind {
     Cache,
     AppData,
     History,
+    WebData,
     Backup,
     Updater,
 }
@@ -31,7 +32,8 @@ impl Kind {
             Self::Cache => "Cache files",
             Self::AppData => "Antigravity session data",
             Self::History => "Session history",
-            Self::Backup => "Backup folders",
+            Self::WebData => "Web app offline data",
+            Self::Backup => "Backups",
             Self::Updater => "Update downloads",
         }
     }
@@ -43,7 +45,8 @@ impl Kind {
             Self::Cache => ".cache",
             Self::AppData => "conversations brain",
             Self::History => "sessions conversations history",
-            Self::Backup => "backup",
+            Self::WebData => "cachestorage service worker",
+            Self::Backup => "backup .bak .old",
             Self::Updater => "installer updater",
         };
         self.label().to_lowercase().contains(query) || extensions.contains(query)
@@ -53,6 +56,9 @@ impl Kind {
         match self {
             Self::AppData => Some("Open Antigravity to manage these conversations or artifacts."),
             Self::History => Some("Manage the session history in the owning app."),
+            Self::WebData => {
+                Some("This storage may contain data for offline use. Manage it in the owning app.")
+            }
             Self::Backup => Some("Inspect the backup before removing it."),
             Self::Updater => Some("Use the owning app to manage its updates."),
             Self::Logs | Self::Temporary | Self::Cache => None,
@@ -120,6 +126,15 @@ fn antigravity_data(path: &Path, leaf: &str) -> bool {
 }
 
 // Plain labels like "Cache" and "tmp" are discovery hints, not proof about their contents.
+fn teams_web_cache(path: &Path) -> bool {
+    let tail: Vec<_> = path.ancestors().skip(1).take(7).map(name).collect();
+    matches!(
+        tail.iter().map(String::as_str).collect::<Vec<_>>().as_slice(),
+        ["service worker", profile, "ebwebview", "msteams", "microsoft", "localcache", "msteams_8wekyb3d8bbwe"]
+            if profile.starts_with("wv2profile_") || *profile == "default"
+    )
+}
+
 fn generated_cache(path: &Path, leaf: &str) -> bool {
     matches!(
         leaf,
@@ -132,16 +147,16 @@ fn generated_cache(path: &Path, leaf: &str) -> bool {
             | "d3dscache"
             | "dxcache"
             | "glcache"
-            | "cachestorage"
             | "cacheddata"
             | "_cacache"
             | ".pytest_cache"
-    ) || path.parent().is_some_and(|p| {
-        matches!(
-            (name(p).as_str(), leaf),
-            ("cache", "cache_data") | ("cache2", "entries")
-        )
-    })
+    ) || (leaf == "cachestorage" && teams_web_cache(path))
+        || path.parent().is_some_and(|p| {
+            matches!(
+                (name(p).as_str(), leaf),
+                ("cache", "cache_data") | ("cache2", "entries")
+            )
+        })
 }
 
 fn folder_scope(path: &Path, parent: Option<&Scope>) -> Option<Scope> {
@@ -153,7 +168,13 @@ fn folder_scope(path: &Path, parent: Option<&Scope>) -> Option<Scope> {
         "sessions" | "archived_sessions" | "conversations" | "history"
     ) {
         Some(Kind::History)
-    } else if matches!(leaf.as_str(), "backup" | "backups") || leaf.ends_with("-backup") {
+    } else if leaf == "cachestorage" && !teams_web_cache(path) {
+        Some(Kind::WebData)
+    } else if matches!(leaf.as_str(), "backup" | "backups")
+        || ["-backup", "_backup", ".backup"]
+            .iter()
+            .any(|&suffix| leaf.ends_with(suffix))
+    {
         Some(Kind::Backup)
     } else if leaf.ends_with("-updater") || leaf == "crx_cache" {
         Some(Kind::Updater)
@@ -223,9 +244,14 @@ fn folder_scope(path: &Path, parent: Option<&Scope>) -> Option<Scope> {
 }
 
 fn file_kind(file: &str) -> Option<Kind> {
-    if [".log", ".log.gz", ".dmp", ".mdmp", ".etl"]
+    if [".bak", ".backup", ".bkp", ".old"]
         .iter()
-        .any(|suffix| file.ends_with(suffix))
+        .any(|&suffix| file.ends_with(suffix))
+    {
+        Some(Kind::Backup)
+    } else if [".log", ".log.gz", ".dmp", ".mdmp", ".etl"]
+        .iter()
+        .any(|&suffix| file.ends_with(suffix))
         || file
             .rsplit_once(".log.")
             .is_some_and(|(_, n)| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
@@ -376,6 +402,9 @@ pub(super) fn scan(
             let classification = dir
                 .scope
                 .as_ref()
+                .filter(|scope| {
+                    extension_kind != Some(Kind::Backup) || scope.kind.review_only().is_some()
+                })
                 .map(|scope| (&scope.folder, scope.kind))
                 .or_else(|| extension_kind.map(|kind| (&dir.path, kind)));
             let Some((group_folder, kind)) = classification.filter(|_| file_type.is_file()) else {
