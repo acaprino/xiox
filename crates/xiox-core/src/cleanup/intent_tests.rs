@@ -545,6 +545,50 @@ fn cleanup_view_confirm_lists_the_warnings_of_the_open_dialog() {
 }
 
 #[test]
+fn cleanup_remembers_selected_items_after_their_apps_close() {
+    let mut st = analyzed(QUIET);
+    st.clean_sel.fill(false);
+    st.clean_sel[0] = true;
+    st.rule_sel = ["native:env_path", "t_tool/history", "t_tool/legacy"]
+        .into_iter()
+        .map(str::to_string)
+        .collect();
+    let path_item = st.natives.iter_mut().find(|i| i.id == "env_path").unwrap();
+    path_item.running = &["blocker"];
+    let path_label = path_item.label;
+    st.rules.as_mut().unwrap().cleaners[0].running = vec!["blocker.exe".into()];
+    st.processes = vec!["blocker.exe".into()];
+
+    let dir = tempfile::tempdir().unwrap();
+    let store = xiox_app::prefs::Store::at(dir.path().join("pref.json"));
+    let mut confirmed = crate::confirmations::Confirmations::persisted(store.clone());
+    st.open_or_skip_confirm(notifier(), &confirmed).unwrap();
+    let dialog = view(&st, false).dialog.unwrap();
+    for label in [path_label, "Toolchain – History"] {
+        assert!(dialog
+            .rows
+            .iter()
+            .any(|(name, reason)| name == label && reason.starts_with("Close ")));
+        assert!(dialog.cautions.iter().any(|(name, _)| name == label));
+    }
+    st.set_remember(true).unwrap();
+    assert_eq!(err(st.confirm_and_remember(notifier())), NOT_READY);
+    st.set_ack(true).unwrap();
+    let keys = st.confirm_and_remember(notifier()).unwrap().unwrap();
+    assert!(!keys.iter().any(|key| key == "t_tool/legacy"));
+    confirmed.remember_cleanup(keys);
+    finish(&mut st);
+    st.analyze(notifier()).unwrap();
+    finish(&mut st);
+    st.processes.clear();
+
+    let confirmed = crate::confirmations::Confirmations::persisted(store);
+    st.open_or_skip_confirm(notifier(), &confirmed).unwrap();
+    assert!(st.busy() && view(&st, false).dialog.is_none());
+    finish(&mut st);
+}
+
+#[test]
 fn cleanup_view_report_and_items_after_cleaning() {
     let mut st = state();
     let (tx, rx) = std::sync::mpsc::channel();

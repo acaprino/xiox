@@ -890,12 +890,11 @@ impl CleanupState {
             primary,
         };
         let (bytes, files) = self.found_totals();
-        let natives = rules::active_natives(&self.natives, &self.rule_sel, &self.processes);
-        let recycling = natives
-            .iter()
+        let recycling = self
+            .selected_natives()
             .filter(|item| claude_plugins::recycles(item.id))
             .count();
-        let permanent = recycling < self.clean_count();
+        let permanent = recycling < self.confirm_rows.len();
         let text = match (recycling > 0, permanent) {
             (true, true) => "Claude Code plugin copies go to the Recycle Bin. Other selected files are deleted permanently. Files in use are left where they are.",
             (true, false) => "Selected Claude Code plugin copies go to the Recycle Bin. Empty it later to reclaim the space.",
