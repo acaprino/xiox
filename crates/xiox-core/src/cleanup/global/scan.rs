@@ -281,6 +281,10 @@ struct Directory {
 
 impl Directory {
     fn open(path: PathBuf, scope: Option<Scope>) -> std::io::Result<Self> {
+        let metadata = fs::symlink_metadata(&path)?;
+        if !metadata.is_dir() || !local_entry(&metadata) {
+            return Err(std::io::ErrorKind::InvalidInput.into());
+        }
         let hold = fs::OpenOptions::new()
             .access_mode(FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES)
             .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)

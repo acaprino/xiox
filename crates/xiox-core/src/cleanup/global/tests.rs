@@ -203,3 +203,35 @@ fn confirmed_cleanup_preserves_new_changed_busy_and_unselected_files() {
     }
     drop(writing);
 }
+
+#[test]
+fn all_files_in_a_large_selection_can_be_reviewed() {
+    let temp = tempfile::tempdir().unwrap();
+    for i in 0..51 {
+        fs::write(temp.path().join(format!("{i:02}.log")), "log").unwrap();
+    }
+    let preview = scan(
+        &[temp.path().to_path_buf()],
+        &Guard::new(&Env::default()),
+        &AtomicBool::new(false),
+        Limits::DEFAULT,
+        |_, _| {},
+    );
+    let mut state = Global {
+        scan_id: 1,
+        scan: Arc::new(preview),
+        visible: 10,
+        ..Global::default()
+    };
+    let notifier = Arc::new(NoNotifier);
+    let send = |state: &mut Global, intent| state.handle(intent, notifier.clone());
+    let row = state.view().rows[0].id.clone();
+    send(&mut state, DriveSearchIntent::Toggle { row }).unwrap();
+    send(&mut state, DriveSearchIntent::Review).unwrap();
+    let first = state.view().dialog.unwrap().rows;
+    assert_eq!(first.len(), 50);
+    send(&mut state, DriveSearchIntent::ReviewPage { next: true }).unwrap();
+    let last = state.view().dialog.unwrap().rows;
+    assert_eq!(last.len(), 1);
+    assert!(!first.contains(&last[0]));
+}

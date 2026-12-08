@@ -175,7 +175,11 @@ mod win {
     }
 
     fn ordinary_file_key(path: &Path, handle: &Handle, tag: &TagInfo) -> Result<(String, u64), String> {
-        if tag.attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_OFFLINE) != 0 {
+        const RECALL_ON_OPEN: u32 = 0x4_0000;
+        const RECALL_ON_DATA_ACCESS: u32 = 0x40_0000;
+        let nonlocal = FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_OFFLINE
+            | RECALL_ON_OPEN | RECALL_ON_DATA_ACCESS;
+        if tag.attributes & (FILE_ATTRIBUTE_DIRECTORY | nonlocal) != 0 {
             return Err(format!("not an ordinary file: {}", path.display()));
         }
         let read = || -> std::io::Result<(String, u64)> {
