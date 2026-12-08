@@ -353,6 +353,14 @@ try {
   {
     const page = await open(1280, 800);
     await go(page, 'developers', 'projects');
+    const drive = page.getByRole('combobox', { name: 'Filter by drive' });
+    await drive.fill('Windows');
+    await page.getByRole('option', { name: 'Windows (C:)' }).click();
+    await page.getByText('No results on this drive. Choose another drive or All drives.').waitFor();
+    expect(await page.getByRole('row', { name: /acme-api/ }).count() === 0, 'Developers shows a project from a different drive');
+    await drive.fill('projects');
+    await page.getByRole('option', { name: 'Projects (D:)' }).click();
+    await page.getByRole('row', { name: /acme-api/ }).waitFor();
     expect(await page.getByRole('row', { name: /^a:1|target/ }).count() === 0, 'a child shows under a collapsed project');
     await page.getByRole('row', { name: /acme-api/ }).getByRole('button', { name: /Open|Unfold/ }).click();
     await settle(page);
@@ -421,9 +429,10 @@ try {
     expect(await page.getByRole('row', { name: /Fixed paging file/ }).count() >= 1, 'Storage highlights do not show the paging file');
     expect(await page.getByRole('button', { name: 'Options' }).count() === 0, 'Storage hides Options when there are no options');
     await clear(page);
-    await page.getByRole('button', { name: /^Drive C:/ }).click();
+    await page.getByRole('combobox', { name: 'Filter by drive' }).fill('windows');
+    await page.getByRole('option', { name: 'Windows (C:)' }).click();
     await settle(page);
-    expect(await sent(page, 'storage', 'select', (a) => a.intent.target === 'drive:C'), 'clicking a drive sent no select');
+    expect(await sent(page, 'storage', 'select', (a) => a.intent.target === 'drive:C'), 'filtering by drive name sent no select');
     const storageRow = (name) => page.getByRole('row').filter({ has: page.getByText(name, { exact: true }) });
     const users = storageRow('Users');
     const alex = storageRow('alex');

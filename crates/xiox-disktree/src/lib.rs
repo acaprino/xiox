@@ -442,12 +442,14 @@ pub const DRIVE_REMOVABLE: u32 = 2;
 pub const DRIVE_FIXED: u32 = 3;
 
 /// A fixed (internal) drive, searched whole for projects.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FixedDrive {
     /// Upper case.
     pub letter: char,
     /// NTFS: read through its MFT; anything else (ReFS, exFAT, FAT32) is walked.
     pub ntfs: bool,
+    /// The volume label, empty if the drive has none or Windows could not read it.
+    pub label: String,
 }
 
 impl FixedDrive {
@@ -461,10 +463,13 @@ impl FixedDrive {
 /// (`GetVolumeInformationW`): `Some` only for a fixed drive. Removable, network, optical and
 /// RAM drives are never searched whole.
 #[cfg_attr(not(windows), allow(dead_code))] // only `fixed_drives` on Windows calls it
-fn classify(letter: char, drive_type: u32, fs_name: &str) -> Option<FixedDrive> {
+fn classify(letter: char, drive_type: u32, fs_name: &str, label: String) -> Option<FixedDrive> {
     let letter = letter.to_ascii_uppercase();
-    (letter.is_ascii_alphabetic() && drive_type == DRIVE_FIXED)
-        .then(|| FixedDrive { letter, ntfs: fs_name.trim().eq_ignore_ascii_case("NTFS") })
+    (letter.is_ascii_alphabetic() && drive_type == DRIVE_FIXED).then(|| FixedDrive {
+        letter,
+        ntfs: fs_name.trim().eq_ignore_ascii_case("NTFS"),
+        label,
+    })
 }
 
 /// The fixed drives of this PC, in letter order. A drive whose file system cannot be read
@@ -503,13 +508,14 @@ pub fn fixed_drives() -> Vec<FixedDrive> {
             continue;
         }
         let mut fs = [0u16; 64];
-        // SAFETY: `root` is NUL-terminated; `fs` is a writable buffer of the length passed;
-        // the other out-pointers are null, which the API allows.
+        let mut label = [0u16; 261];
+        // SAFETY: `root` is NUL-terminated; `fs` and `label` are writable buffers of the lengths
+        // passed. The other out-pointers are null, which the API allows.
         let ok = unsafe {
             GetVolumeInformationW(
                 root.as_ptr(),
-                std::ptr::null_mut(),
-                0,
+                label.as_mut_ptr(),
+                label.len() as u32,
                 std::ptr::null_mut(),
                 std::ptr::null_mut(),
                 std::ptr::null_mut(),
@@ -517,13 +523,14 @@ pub fn fixed_drives() -> Vec<FixedDrive> {
                 fs.len() as u32,
             )
         };
-        let name = if ok != 0 {
-            let n = fs.iter().position(|&c| c == 0).unwrap_or(fs.len());
-            String::from_utf16_lossy(&fs[..n])
-        } else {
-            String::new()
+        let read = |buf: &[u16]| {
+            if ok == 0 {
+                return String::new();
+            }
+            let n = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+            String::from_utf16_lossy(&buf[..n])
         };
-        out.extend(classify(letter, ty, &name));
+        out.extend(classify(letter, ty, &read(&fs), read(&label)));
     }
     out
 }
@@ -680,14 +687,25 @@ mod tests {
 
     #[test]
     fn classify_keeps_fixed_drives_only() {
-        assert_eq!(classify('C', DRIVE_FIXED, "NTFS"), Some(FixedDrive { letter: 'C', ntfs: true }));
-        assert_eq!(classify('E', DRIVE_REMOVABLE, "FAT32"), None);
-        assert_eq!(classify('E', DRIVE_REMOVABLE, "NTFS"), None);
-        assert_eq!(classify('D', DRIVE_FIXED, "ReFS"), Some(FixedDrive { letter: 'D', ntfs: false }));
-        assert_eq!(classify('f', DRIVE_FIXED, "ntfs"), Some(FixedDrive { letter: 'F', ntfs: true }));
-        assert_eq!(classify('G', DRIVE_FIXED, ""), Some(FixedDrive { letter: 'G', ntfs: false }));
-        assert_eq!(classify('Z', 4, "NTFS"), None, "network drive");
-        assert_eq!(FixedDrive { letter: 'C', ntfs: true }.root(), PathBuf::from(r"C:\"));
+        for (letter, fs, ntfs, label) in [
+            ('C', "NTFS", true, "Windows"),
+            ('D', "ReFS", false, ""),
+            ('f', "ntfs", true, "Progetti"),
+            ('G', "", false, ""),
+        ] {
+            let drive = classify(letter, DRIVE_FIXED, fs, label.into()).unwrap();
+            assert_eq!(drive.letter, letter.to_ascii_uppercase());
+            assert_eq!(drive.ntfs, ntfs);
+            assert_eq!(drive.label, label);
+            assert_eq!(drive.root(), PathBuf::from(format!("{}:\\", drive.letter)));
+        }
+        assert_eq!(classify('E', DRIVE_REMOVABLE, "FAT32", String::new()), None);
+        assert_eq!(classify('E', DRIVE_REMOVABLE, "NTFS", String::new()), None);
+        assert_eq!(
+            classify('Z', 4, "NTFS", String::new()),
+            None,
+            "network drive"
+        );
     }
 
     #[test]

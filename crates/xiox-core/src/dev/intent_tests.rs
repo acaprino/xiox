@@ -708,6 +708,65 @@ fn select_all_and_category_need_an_analysis_and_act_on_the_visible_list() {
 }
 
 #[test]
+fn drive_filter_scopes_project_selection_and_the_confirmation_plan() {
+    let c = report("local", ProjectStatus::Inactive, true, 250);
+    let mut c = ProjectReport {
+        root: PathBuf::from(r"C:\work\local"),
+        ..c
+    };
+    c.artifacts[0].path = c.root.join("target");
+    c.artifacts[0].id = path_key(&c.artifacts[0].path);
+    let c_id = c.artifacts[0].id.clone();
+    let d = report("data", ProjectStatus::Inactive, true, 100);
+    let mut st = with_scan(DevScan {
+        projects: vec![c, d],
+        scanned_at_ms: xiox_app::now_ms(),
+        ..Default::default()
+    });
+
+    st.set_drive(Some('d')).unwrap();
+    let view = st.view(false);
+    assert_eq!(view.drive, Some('D'));
+    assert!(view.rows.iter().any(|r| r.id == "p:data"));
+    assert!(!view.rows.iter().any(|r| r.id == "p:local"));
+    assert!(st.toggle("p:local").is_err());
+
+    st.select_all(false).unwrap();
+    assert_eq!(st.sel_artifacts, HashSet::from([c_id]));
+    assert_eq!(st.selection(), (0, 1, 0));
+    st.select_all(true).unwrap();
+    assert_eq!(st.selection(), (1, 1, 100));
+
+    st.open_confirm_with(xiox_app::now_ms(), |_| Vec::new());
+    let confirmation = st.confirm.as_ref().unwrap();
+    assert_eq!(confirmation.sel.artifacts, vec![tid("data")]);
+    assert_eq!(confirmation.selected, 1);
+    assert!(st.set_drive(Some('C')).is_err());
+
+    st.close_confirm();
+    st.set_drive(None).unwrap();
+    assert_eq!(st.selection(), (2, 2, 350));
+}
+
+#[test]
+fn drive_filter_follows_the_worktree_and_the_session_file() {
+    let mut st = scanned();
+    st.select_category(DevCategory::Worktrees).unwrap();
+    st.set_drive(Some('C')).unwrap();
+    assert!(st.view(false).rows.is_empty());
+    st.set_drive(Some('D')).unwrap();
+    assert!(st.view(false).rows.iter().any(|r| r.id == "w:w"));
+
+    st.select_category(DevCategory::Sessions).unwrap();
+    assert!(st.view(false).rows.is_empty());
+    st.set_drive(Some('C')).unwrap();
+    assert!(st.view(false).rows.iter().any(|r| r.id == "s:codex:2"));
+    st.select_all(true).unwrap();
+    assert_eq!(st.sel_sessions, vec![false, true]);
+    assert_eq!(st.selection(), (1, 1, 4));
+}
+
+#[test]
 fn nothing_changes_while_busy_or_with_the_dialog_open() {
     let mut st = scanned();
     let snapshot = |st: &DevState| {
@@ -1815,6 +1874,7 @@ fn script_state(name: &str) -> DevState {
 fn apply(st: &mut DevState, intent: DevIntent) -> Result<(), String> {
     match intent {
         DevIntent::Select { category } => st.select_category(category),
+        DevIntent::SetDrive { letter } => st.set_drive(letter),
         DevIntent::Toggle { row } => st.toggle(&row),
         DevIntent::SelectAll { on } => st.select_all(on),
         DevIntent::SetInactiveDays { days } => st.set_inactive_days(days),

@@ -359,6 +359,7 @@ impl RegistryState {
                 },
             ],
             search: None,
+            drive: None,
             dialog: self.dialog_view(),
             report: None,
             footer: None,

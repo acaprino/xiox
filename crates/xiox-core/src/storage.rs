@@ -662,6 +662,7 @@ impl StorageState {
             warnings: self.warnings_view(),
             actions: self.actions_view(has_targets),
             search: None,
+            drive: None,
             dialog: None,
             report: None,
             footer: self.footer(),

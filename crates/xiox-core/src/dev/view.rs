@@ -37,6 +37,7 @@ impl DevState {
             warnings: self.warnings_view(),
             actions: self.actions_view(selected),
             search: None,
+            drive: self.drive.0,
             dialog: self.dialog_view(),
             report: self.report_view(),
             footer: self.footer(selected, bytes),
@@ -91,7 +92,7 @@ impl DevState {
                 let found: Vec<&xiox_project::Item> = self
                     .copies()
                     .flat_map(|s| s.items.iter())
-                    .filter(|i| self.copy_item(i))
+                    .filter(|i| self.copy_on_drive(i))
                     .collect();
                 let size = found.iter().filter_map(|i| i.bytes).sum();
                 (
@@ -149,17 +150,33 @@ impl DevState {
                     &self.sel_artifacts,
                     &self.sel_worktrees,
                     &self.sel_sessions,
+                    self.drive,
                 )
                 .0
             });
             let bytes = self.scan.as_ref().map(|scan| match s {
-                Section::Projects => scan.projects.iter().map(|r| r.reclaimable_bytes).sum(),
-                Section::Worktrees => scan.worktrees.iter().map(|r| r.reclaimable_bytes).sum(),
-                Section::Sessions => scan.archived.iter().map(|a| a.bytes).sum(),
+                Section::Projects => scan
+                    .projects
+                    .iter()
+                    .filter(|r| self.drive.includes(&r.root))
+                    .map(|r| r.reclaimable_bytes)
+                    .sum(),
+                Section::Worktrees => scan
+                    .worktrees
+                    .iter()
+                    .filter(|r| self.drive.includes(&r.root))
+                    .map(|r| r.reclaimable_bytes)
+                    .sum(),
+                Section::Sessions => scan
+                    .archived
+                    .iter()
+                    .filter(|a| self.drive.includes_session(a))
+                    .map(|a| a.bytes)
+                    .sum(),
                 Section::Copies => self
                     .copies()
                     .flat_map(|s| s.items.iter())
-                    .filter(|i| self.copy_item(i))
+                    .filter(|i| self.copy_on_drive(i))
                     .filter_map(|i| i.bytes)
                     .sum(),
             });
@@ -286,7 +303,12 @@ impl DevState {
         if self.settings.layout == ProjectLayout::Flat {
             let none: Vec<Vec<usize>> = vec![Vec::new(); scan.projects.len()];
             let mut rows = Vec::new();
-            for (i, r) in scan.projects.iter().enumerate() {
+            for (i, r) in scan
+                .projects
+                .iter()
+                .enumerate()
+                .filter(|(_, r)| self.drive.includes(&r.root))
+            {
                 self.push_project(&mut rows, scan, &none, i, None, r.name.clone());
             }
             return rows;
@@ -298,7 +320,7 @@ impl DevState {
                 inside[up].push(i);
             }
         }
-        let (loose, tree) = folder_tree(&scan.projects, &parents);
+        let (loose, tree) = folder_tree(&scan.projects, &parents, self.drive);
         let mut rows = Vec::new();
         for i in loose {
             self.push_project(
@@ -497,11 +519,20 @@ impl DevState {
     }
 
     /// The copies under their project, largest first; no boxes (look only).
+    fn copy_on_drive(&self, item: &xiox_project::Item) -> bool {
+        self.copy_item(item)
+            && (self.drive.0.is_none()
+                || item
+                    .path
+                    .as_deref()
+                    .is_some_and(|path| self.drive.includes(path)))
+    }
+
     fn copy_rows(&self) -> Vec<RowView> {
         let mut rows = Vec::new();
         let mut scans: Vec<&xiox_project::ProjectScan> = self
             .copies()
-            .filter(|s| s.items.iter().any(|i| self.copy_item(i)))
+            .filter(|s| s.items.iter().any(|i| self.copy_on_drive(i)))
             .collect();
         scans.sort_by_key(|s| path_key(&s.project.root));
         for scan in scans {
@@ -511,7 +542,7 @@ impl DevState {
                 sub: scan.project.origin.clone(),
                 ..blank_row(head.clone(), RowKind::Header)
             });
-            for item in scan.items.iter().filter(|i| self.copy_item(i)) {
+            for item in scan.items.iter().filter(|i| self.copy_on_drive(i)) {
                 let Some(path) = &item.path else { continue };
                 let state = copy_state(&item.why);
                 let size = item.bytes.map_or_else(|| "—".to_string(), sys::fmt_size);
@@ -563,7 +594,12 @@ impl DevState {
                 .map_or_else(|| "—".to_string(), folder_name)
         };
         let mut managed = Vec::new();
-        for (i, r) in scan.worktrees.iter().enumerate() {
+        for (i, r) in scan
+            .worktrees
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| self.drive.includes(&r.root))
+        {
             let on = selectable(r);
             let nothing = nothing_to_remove(r);
             // Why the box is off: nothing to take out, or the worktree is in use / blocked.
@@ -611,12 +647,17 @@ impl DevState {
                 plural(n, "worktree", "worktrees")
             )
         });
-        if !scan.other_worktrees.is_empty() {
+        let mut others = scan
+            .other_worktrees
+            .iter()
+            .filter(|r| self.drive.includes(&r.root))
+            .peekable();
+        if others.peek().is_some() {
             rows.push(RowView {
                 name: "Other worktrees (created by hand, not removed from here)".into(),
                 ..blank_row("h:others".into(), RowKind::Header)
             });
-            for r in &scan.other_worktrees {
+            for r in others {
                 rows.push(RowView {
                     name: r.name.clone(),
                     sub: Some(r.root.display().to_string()),
@@ -642,6 +683,7 @@ impl DevState {
             .archived
             .iter()
             .enumerate()
+            .filter(|(_, s)| self.drive.includes_session(s))
             .map(|(i, s)| {
                 let free = s.blocked.is_none();
                 let (bytes, size_text) = if s.file.is_some() {
@@ -708,7 +750,13 @@ impl DevState {
                 let failed = self.scan.as_ref().is_some_and(|s| analysis_failed(s));
                 // «None found» is said only of a search that looked everywhere.
                 let cut_short = self.section == Section::Copies && self.relations.as_ref().is_some_and(|r| !r.complete);
-                let text = if cut_short { COPIES_CUT_SHORT } else { empty_text(self.section, failed) };
+                let text = if cut_short {
+                    COPIES_CUT_SHORT
+                } else if !failed && self.drive.0.is_some() {
+                    "No results on this drive. Choose another drive or All drives."
+                } else {
+                    empty_text(self.section, failed)
+                };
                 Some(EmptyView { title: self.section.name().into(), text: text.into() })
             }
             _ => None,
@@ -1113,12 +1161,16 @@ fn path_below(root: &Path, up: &Path) -> String {
 /// The projects as a tree of the folders they sit in, the folders in the order of their first project: the projects with
 /// no folder above them, and the top folders, compacted ([`Folder::compact`]). A project inside another one (`parents`)
 /// is not in it: it sits under that project.
-fn folder_tree(projects: &[ProjectReport], parents: &[Option<usize>]) -> (Vec<usize>, Vec<Folder>) {
+fn folder_tree(
+    projects: &[ProjectReport],
+    parents: &[Option<usize>],
+    drive: DriveFilter,
+) -> (Vec<usize>, Vec<Folder>) {
     let mut top = Folder::default();
     for (i, r) in projects
         .iter()
         .enumerate()
-        .filter(|(i, _)| parents[*i].is_none())
+        .filter(|(i, r)| parents[*i].is_none() && drive.includes(&r.root))
     {
         let mut at = &mut top;
         let mut path = PathBuf::new();

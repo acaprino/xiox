@@ -256,6 +256,7 @@ pub struct FakeModel {
     back: BTreeMap<SectionId, String>,
     ticks: BTreeMap<SectionId, u32>,
     storage_branches: BTreeSet<String>,
+    developer_drive: Option<char>,
 }
 
 impl FakeModel {
@@ -279,6 +280,7 @@ impl FakeModel {
             back: BTreeMap::new(),
             ticks: SECTIONS.iter().map(|s| (*s, 0)).collect(),
             storage_branches: BTreeSet::new(),
+            developer_drive: None,
         })
     }
 
@@ -428,6 +430,28 @@ impl FakeModel {
         if let Some(job) = view.job.as_mut().filter(|_| lands(s, &state).is_some()) {
             job.fraction = self.ticks[&s].min(TICKS) as f32 / TICKS as f32;
         }
+        if s == SectionId::Developers {
+            // The fixture places every project on D: and keeps the session store on C:.
+            let fixture_drive = if state == "sessions" { 'C' } else { 'D' };
+            view.drive = self.developer_drive;
+            if self
+                .developer_drive
+                .is_some_and(|drive| drive != fixture_drive)
+                && !view.rows.is_empty()
+            {
+                view.rows.clear();
+                view.bulk = false;
+                if let Some(clean) = view.actions.iter_mut().find(|action| action.id == "clean") {
+                    clean.enabled = false;
+                }
+                view.empty = Some(EmptyView {
+                    title: view.title.clone(),
+                    text: "No results on this drive. Choose another drive or All drives.".into(),
+                });
+                view.status.text.clear();
+                view.footer = None;
+            }
+        }
         if s == SectionId::Storage && state == "drive" {
             let parents: BTreeSet<_> = view
                 .rows
@@ -495,6 +519,12 @@ impl FakeModel {
             }
             self.back.insert(s, here);
             self.go_to(s, analyze_busy(s));
+        } else if kind == "setDrive" && s == SectionId::Developers {
+            if !self.frozen(s) {
+                self.developer_drive = intent["letter"]
+                    .as_str()
+                    .and_then(|letter| letter.parse().ok());
+            }
         } else if kind == "select" && s == SectionId::Developers {
             if self.frozen(s) {
                 return;

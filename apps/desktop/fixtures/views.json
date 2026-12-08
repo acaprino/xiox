@@ -4,7 +4,11 @@
     "admin": true,
     "ramTotalBytes": 33930000000,
     "profileMismatch": null,
-    "fake": true
+    "fake": true,
+    "drives": [
+      { "id": "C", "label": "Windows (C:)" },
+      { "id": "D", "label": "Projects (D:)" }
+    ]
   },
   "about": {
     "version": "0.1.0",

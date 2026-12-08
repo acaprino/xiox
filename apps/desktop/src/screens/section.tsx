@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type Ref } from 'react';
 import { useFocusKept } from '@acaprino/imago';
 import { useMedia } from '@acaprino/sigrid';
-import { Empty, SearchField } from '@acaprino/sigrid/components';
+import { Combobox, Empty, SearchField } from '@acaprino/sigrid/components';
 import { Panel } from '@acaprino/sigrid/layout';
 import { Button, Cell, Icon, Progress } from '@acaprino/sigrid/primitives';
 import type { Controller } from '../controller.ts';
@@ -42,6 +42,40 @@ function Search({ c, view, field }: { c: Controller; view: SectionView; field: R
   );
 }
 
+function DrivePicker({ c, app, view }: { c: Controller; app: AppInfo | null; view: SectionView }) {
+  const drives = app?.drives ?? [];
+  const storage = view.section === 'storage';
+  if (!storage && view.section !== 'developers') return null;
+
+  const options = storage
+    ? view.nav.filter((item) => item.id.startsWith('drive:')).map((item) => ({
+        value: item.id,
+        label: drives.find((drive) => item.id === `drive:${drive.id}`)?.label ?? item.name,
+      }))
+    : drives.map((drive) => ({ value: drive.id, label: drive.label }));
+  if (options.length === 0) return null;
+
+  const all = storage ? 'highlights' : 'all';
+  const active = storage ? view.nav.find((item) => item.active)?.id : view.drive;
+  return (
+    <Cell grow>
+      <Combobox
+        aria-label="Filter by drive"
+        placeholder="All drives"
+        options={[{ value: all, label: 'All drives' }, ...options]}
+        value={active ?? all}
+        disabled={view.job !== null || view.dialog !== null}
+        onValueChange={(next) => {
+          const value = next ?? all;
+          if (value === (active ?? all)) return;
+          if (storage) void c.send('storage', { kind: 'select', target: value });
+          else void c.send('developers', { kind: 'setDrive', letter: value === all ? null : value });
+        }}
+      />
+    </Cell>
+  );
+}
+
 export function SectionScreen({ c, app, view, field }: { c: Controller; app: AppInfo | null; view: SectionView; field: Ref<HTMLInputElement> }) {
   const ui = c.ui;
   const rows = useMemo(() => shownRows(ui, view), [ui, view, c.layout]);
@@ -74,6 +108,7 @@ export function SectionScreen({ c, app, view, field }: { c: Controller; app: App
     <>
       {app?.profileMismatch ? <ProfileNote text={app.profileMismatch} /> : null}
       {view.notices.map((notice, at) => <Notice key={`${at}:${notice.text}`} notice={notice} />)}
+      <DrivePicker c={c} app={app} view={view} />
       {browse ? (
         <Button variant="outline" size="sm" disabled={!browse.enabled}
           onAction={() => c.send('storage', actionIntent('storage', browse.id))}>{browse.label}</Button>

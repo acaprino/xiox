@@ -136,6 +136,18 @@ impl Core {
                 format!("Xiox is cleaning the profile of “{p}”, not that of “{s}”, who opened this Windows session.")
             }),
             fake,
+            drives: xiox_disktree::fixed_drives()
+                .into_iter()
+                .map(|drive| {
+                    let letter = drive.letter;
+                    let label = if drive.label.trim().is_empty() {
+                        format!("Drive {letter}:")
+                    } else {
+                        format!("{} ({letter}:)", drive.label)
+                    };
+                    ChoiceItem { id: letter.to_string(), label }
+                })
+                .collect(),
         }
     }
 
@@ -329,6 +341,7 @@ impl Core {
         let confirmed = &mut self.confirmations;
         match i {
             DevIntent::Select { category } => st.select_category(category),
+            DevIntent::SetDrive { letter } => st.set_drive(letter),
             DevIntent::Toggle { row } => st.toggle(&row),
             DevIntent::SelectAll { on } => st.select_all(on),
             DevIntent::SetInactiveDays { days } => st.set_inactive_days(days),

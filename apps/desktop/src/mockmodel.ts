@@ -204,6 +204,7 @@ export class MockModel {
   private readonly back: Partial<Record<SectionId, string>> = {};
   private readonly ticks: Record<SectionId, number> = { cleanup: 0, registry: 0, developers: 0, storage: 0 };
   private readonly storageBranches = new Set<string>();
+  private developerDrive: string | null = null;
 
   constructor(fixture: Fixture) {
     this.tray = structuredClone(fixture.sentinel);
@@ -310,6 +311,17 @@ export class MockModel {
     if (view.job && LANDS[s][this.state[s]] !== undefined) {
       view.job = { ...view.job, fraction: Math.min(this.ticks[s], TICKS) / TICKS };
     }
+    if (s === 'developers' && this.developerDrive !== null) {
+      view.drive = this.developerDrive;
+      if (this.developerDrive !== this.fixtureDeveloperDrive() && view.rows.length > 0) {
+        view.rows = [];
+        view.bulk = false;
+        view.actions = view.actions.map((action) => action.id === 'clean' ? { ...action, enabled: false } : action);
+        view.empty = { title: view.title, text: 'No results on this drive. Choose another drive or All drives.' };
+        view.status.text = '';
+        view.footer = null;
+      }
+    }
     if (s === 'storage' && this.state[s] === 'drive') {
       const parents = new Set(view.rows.map((row) => row.parent));
       const open = new Set<string>();
@@ -352,6 +364,11 @@ export class MockModel {
     return this.current(s).actions.find((a) => a.id === id)?.enabled === true;
   }
 
+  /** The fixture places every project on D: and keeps the session store on C:. */
+  private fixtureDeveloperDrive(): string {
+    return this.state.developers === 'sessions' ? 'C' : 'D';
+  }
+
   private apply(s: SectionId, intent: AnyIntent): void {
     const here = this.state[s];
     const kind = intent.kind;
@@ -359,6 +376,8 @@ export class MockModel {
       if (this.isBusy(s) || this.current(s).dialog !== null) return; // a report does not stop it
       this.back[s] = here;
       this.goTo(s, ANALYZE_BUSY[s]);
+    } else if (kind === 'setDrive' && s === 'developers') {
+      if (!this.frozen(s)) this.developerDrive = intent.letter;
     } else if (kind === 'select' && s === 'developers') {
       if (this.frozen(s)) return;
       const category = (intent as { category: string }).category;

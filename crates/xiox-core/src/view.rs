@@ -88,6 +88,8 @@ pub struct AppInfo {
     #[serde(deserialize_with = "required")]
     pub profile_mismatch: Option<String>,
     pub fake: bool,
+    #[serde(default)]
+    pub drives: Vec<ChoiceItem>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -387,6 +389,9 @@ pub struct SectionView {
     pub actions: Vec<ActionView>,
     #[serde(deserialize_with = "required")]
     pub search: Option<SearchView>,
+    /// The active Developers drive, if the results are scoped to one volume.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drive: Option<char>,
     #[serde(deserialize_with = "required")]
     pub dialog: Option<DialogView>,
     #[serde(deserialize_with = "required")]
@@ -503,6 +508,7 @@ impl From<xiox_model::RemoveMode> for RemoveModeView {
 )]
 pub enum DevIntent {
     Select { category: DevCategory },
+    SetDrive { letter: Option<char> },
     Toggle { row: String },
     SelectAll { on: bool },
     SetInactiveDays { days: u32 },
@@ -785,6 +791,7 @@ mod tests {
                 enabled: true,
                 primary: false,
             }],
+            drive: None,
             search: Some(SearchView {
                 placeholder: "Search".into(),
                 value: String::new(),
