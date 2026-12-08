@@ -39,7 +39,7 @@ pub fn delete_checked(path: &Path, env: &Env) -> Result<u64, String> {
 /// Come [`delete_checked`], con un `Guard` costruito una volta per pulizia.
 #[cfg(windows)]
 pub fn delete_checked_with(path: &Path, guard: &Guard) -> Result<u64, String> {
-    win::delete_checked(path, guard, None)
+    win::delete_checked(path, guard, None, false)
 }
 
 /// Read the identity and size of an ordinary file for a cleanup preview.
@@ -51,7 +51,13 @@ pub fn preview_regular_file(path: &Path, guard: &Guard) -> Result<(String, u64),
 /// Verify the preview identity on the same handle used to delete the file.
 #[cfg(windows)]
 pub fn delete_previewed_file(path: &Path, guard: &Guard, expected: &str) -> Result<u64, String> {
-    win::delete_checked(path, guard, Some(expected))
+    win::delete_checked(path, guard, Some(expected), false)
+}
+
+/// Delete a previewed file only when it can be opened without sharing writes or deletes.
+#[cfg(windows)]
+pub fn delete_idle_previewed_file(path: &Path, guard: &Guard, expected: &str) -> Result<u64, String> {
+    win::delete_checked(path, guard, Some(expected), true)
 }
 
 /// Deletes an ordinary file only if both its timestamps on the deleting handle
@@ -108,7 +114,7 @@ fn prot(path: &Path, guard: &Guard, is_dir: bool) -> Option<&'static str> {
 
 #[cfg(windows)]
 mod win {
-    use std::os::windows::ffi::OsStrExt;
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
     use std::path::{Path, PathBuf};
 
     use windows_sys::Win32::Foundation::{
@@ -116,7 +122,7 @@ mod win {
     };
     use windows_sys::Win32::Storage::FileSystem::{
         CreateFileW, DELETE, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_NORMAL,
-        FILE_ATTRIBUTE_READONLY, FILE_ATTRIBUTE_REPARSE_POINT, FILE_BASIC_INFO,
+        FILE_ATTRIBUTE_OFFLINE, FILE_ATTRIBUTE_READONLY, FILE_ATTRIBUTE_REPARSE_POINT, FILE_BASIC_INFO,
         FILE_DISPOSITION_FLAG_DELETE, FILE_DISPOSITION_FLAG_IGNORE_READONLY_ATTRIBUTE,
         FILE_DISPOSITION_FLAG_POSIX_SEMANTICS, FILE_DISPOSITION_INFO, FILE_DISPOSITION_INFO_EX, FILE_ID_INFO,
         FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_NAME_NORMALIZED,
@@ -148,15 +154,15 @@ mod win {
         if let Some(why) = prot(path, guard, false) {
             return Err(format!("protected path: {shown} ({why})"));
         }
-        let text = path.to_string_lossy();
-        if super::comparable(&text).is_none() {
+        let text = path.to_str().ok_or_else(|| format!("path has invalid Unicode: {shown}"))?;
+        if super::comparable(text).is_none() {
             return Err(format!("path not absolute or not valid: {shown}"));
         }
         let handle = open(path, access, share).map_err(|e| format!("cannot open {shown}: {e}"))?;
         let tag = attribute_tag(&handle).map_err(|e| format!("attributes of {shown}: {e}"))?;
         let is_dir = tag.attributes & FILE_ATTRIBUTE_DIRECTORY != 0;
         let actual = final_path(&handle).map_err(|e| format!("real path of {shown}: {e}"))?;
-        if !same_path(&text, &actual.to_string_lossy()) {
+        if !actual.to_str().is_some_and(|resolved| same_path(text, resolved)) {
             return Err(format!(
                 "link not followed: {shown} leads to {}",
                 actual.display()
@@ -169,14 +175,14 @@ mod win {
     }
 
     fn ordinary_file_key(path: &Path, handle: &Handle, tag: &TagInfo) -> Result<(String, u64), String> {
-        if tag.attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
+        if tag.attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_OFFLINE) != 0 {
             return Err(format!("not an ordinary file: {}", path.display()));
         }
         let read = || -> std::io::Result<(String, u64)> {
             let id: FILE_ID_INFO = info(handle, FileIdInfo)?;
             let basic: FILE_BASIC_INFO = info(handle, FileBasicInfo)?;
             let bytes = u64::try_from(standard_info(handle)?.end_of_file).unwrap_or_default();
-            let key = format!("{}:{:02x?}:{}:{}:{bytes}", id.VolumeSerialNumber, id.FileId.Identifier, basic.CreationTime, basic.LastWriteTime);
+            let key = format!("{}:{:02x?}:{}:{}:{}:{bytes}", id.VolumeSerialNumber, id.FileId.Identifier, basic.CreationTime, basic.LastWriteTime, basic.ChangeTime);
             Ok((key, bytes))
         };
         read().map_err(|e| format!("identity of {}: {e}", path.display()))
@@ -187,9 +193,10 @@ mod win {
         ordinary_file_key(path, &handle, &tag)
     }
 
-    pub(super) fn delete_checked(path: &Path, guard: &Guard, expected: Option<&str>) -> Result<u64, String> {
+    pub(super) fn delete_checked(path: &Path, guard: &Guard, expected: Option<&str>, idle: bool) -> Result<u64, String> {
         let shown = path.display();
-        let (handle, tag) = checked_handle(path, guard, DELETE_ACCESS, SHARE_ALL)?;
+        let share = if idle { FILE_SHARE_READ } else { SHARE_ALL };
+        let (handle, tag) = checked_handle(path, guard, DELETE_ACCESS, share)?;
         let size = if let Some(expected) = expected {
             let (key, bytes) = ordinary_file_key(path, &handle, &tag)?;
             if key != expected {
@@ -334,7 +341,7 @@ mod win {
                 return Err(std::io::Error::last_os_error());
             }
             if n < buf.len() {
-                return Ok(PathBuf::from(String::from_utf16_lossy(&buf[..n])));
+                return Ok(PathBuf::from(std::ffi::OsString::from_wide(&buf[..n])));
             }
             buf.resize(n + 1, 0);
         }

@@ -7,6 +7,7 @@ import { Button, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, 
 import { Panel } from '@acaprino/sigrid/layout';
 import type { Controller } from '../controller.ts';
 import { formatBytes, formatDuration } from '../format.ts';
+import { buttonIntent } from '../intents.ts';
 import type { ReportLine, ReportView, SectionId } from '../types.ts';
 import { Notice, noteTone } from './notices.tsx';
 
@@ -51,7 +52,7 @@ function Lines({ title, lines, compact }: { title: string; lines: ReportLine[]; 
   );
 }
 
-export function Report({ c, section, report }: { c: Controller; section: SectionId; report: ReportView }) {
+export function Report({ c, section, report, driveSearch = false }: { c: Controller; section: SectionId; report: ReportView; driveSearch?: boolean }) {
   const compact = !useMedia('(width >= 860px)');
   return (
     <Panel
@@ -59,7 +60,7 @@ export function Report({ c, section, report }: { c: Controller; section: Section
       actions={
         <>
           {report.canSave ? <Button variant="outline" size="sm" onClick={() => { void c.saveReport(section); }}>Save as text…</Button> : null}
-          <Button size="sm" onClick={() => { void c.send(section, { kind: 'closeDialog' }); }}>Close</Button>
+          <Button size="sm" onClick={() => { void c.send(section, buttonIntent(section, 'cancel', driveSearch)); }}>Close</Button>
         </>
       }
     >

@@ -100,6 +100,9 @@ impl CleanupState {
     /// category is in the list, one after another, each led by a `Group` row; the page scrolls to the
     /// category a `NavItem` names, so no category is "open" and `active` is never set.
     pub fn view(&self, admin: bool) -> SectionView {
+        if let Some(global) = &self.global {
+            return global.view();
+        }
         let busy = self.busy();
         let report = self.report_view();
         let rows = self.list_rows(self.shown_groups(admin), busy);
@@ -855,6 +858,15 @@ impl CleanupState {
             primary,
         };
         let mut v = vec![action("analyze", "Analyze".into(), "a", can_analyze, false)];
+        if self.global_enabled {
+            v.push(ActionView {
+                id: "openGlobal".into(),
+                label: "Find files on all drives".into(),
+                key: None,
+                enabled: can_analyze,
+                primary: false,
+            });
+        }
         if busy {
             let cancelling = self.cancelling();
             v.push(action(

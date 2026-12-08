@@ -66,7 +66,7 @@ impl Core {
         } else {
             let store = xiox_app::prefs::Store::beside_exe();
             (
-                CleanupState::new().persisted(store.clone()),
+                CleanupState::new().persisted(store.clone()).enable_global_search(),
                 Confirmations::persisted(store),
             )
         };
@@ -190,7 +190,7 @@ impl Core {
         match s {
             SectionId::Cleanup => {
                 let active = self.cleanup.busy();
-                let cleaning = self.cleanup.clean_view == CleanView::Cleaned;
+                let cleaning = self.cleanup.cleaning();
                 self.cleanup.poll();
                 if active && !self.cleanup.busy() {
                     self.storage_preview = None;
@@ -255,6 +255,9 @@ impl Core {
         let st = &mut self.cleanup;
         let confirmed = &mut self.confirmations;
         match i {
+            CleanupIntent::DriveSearch { action } => st.global_intent(action, n),
+            CleanupIntent::RefreshProcesses if st.global_active() => Ok(()),
+            _ if st.global_active() => Err("Return to Cleanup to use its regular actions.".into()),
             CleanupIntent::Toggle { row } => st.toggle(&row),
             CleanupIntent::SelectAll { on } => st.select_all(on),
             CleanupIntent::SetOnlyOld { on } => st.set_only_old(on),

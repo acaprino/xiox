@@ -18,6 +18,7 @@ use std::time::Instant;
 
 pub(crate) mod cache_files;
 pub(crate) mod claude_plugins;
+mod global;
 pub(crate) mod python_bytecode;
 
 #[cfg(test)]
@@ -172,6 +173,8 @@ pub struct CleanupState {
     store: Option<xiox_app::prefs::Store>,
     /// Why the last write of the choices failed, shown under the options.
     store_err: Option<String>,
+    global_enabled: bool,
+    global: Option<global::Global>,
 }
 
 /// Tutto ciò che il thread di analisi e pulizia riceve: la scelta fatta all'avvio e i segnali di
@@ -261,6 +264,8 @@ impl CleanupState {
             workers,
             store: None,
             store_err: None,
+            global_enabled: false,
+            global: None,
         }
     }
 
@@ -493,7 +498,47 @@ impl CleanupState {
 
     /// Un lavoro di pulizia o di analisi è in corso.
     pub fn busy(&self) -> bool {
-        self.clean_job.is_some()
+        self.clean_job.is_some() || self.global.as_ref().is_some_and(global::Global::busy)
+    }
+
+    pub(crate) fn cleaning(&self) -> bool {
+        self.global.as_ref().map_or(self.clean_view == CleanView::Cleaned, global::Global::cleaning)
+    }
+
+    pub(crate) fn enable_global_search(mut self) -> Self {
+        self.global_enabled = true;
+        self
+    }
+
+    pub(crate) fn global_active(&self) -> bool {
+        self.global.is_some()
+    }
+
+    fn open_global_search(&mut self, notifier: SharedNotifier) -> Result<(), String> {
+        self.unlocked()?;
+        if !self.global_enabled || self.global_active() {
+            return Err("Drive search is unavailable in this window.".into());
+        }
+        self.global = Some(global::Global::start(notifier)?);
+        Ok(())
+    }
+
+    pub(crate) fn global_intent(
+        &mut self,
+        intent: crate::view::DriveSearchIntent,
+        notifier: SharedNotifier,
+    ) -> Result<(), String> {
+        use crate::view::DriveSearchIntent;
+        if matches!(intent, DriveSearchIntent::Open) {
+            return self.open_global_search(notifier);
+        }
+        let search = self.global.as_mut().ok_or("Open the drive search first.")?;
+        if matches!(intent, DriveSearchIntent::Back) {
+            search.check_can_leave()?;
+            self.global = None;
+            return Ok(());
+        }
+        search.handle(intent, notifier)
     }
 
     /// Cleanup candidates inside a Storage folder, from the last completed preview.
@@ -599,6 +644,13 @@ impl CleanupState {
 
     /// Raccoglie ciò che i thread di lavoro hanno mandato (le regole e la pulizia).
     pub fn poll(&mut self) {
+        if let Some(global) = &mut self.global {
+            let cleaning = global.cleaning();
+            global.poll();
+            if cleaning && !global.busy() {
+                self.release();
+            }
+        }
         if let Some(rx) = &self.rules_rx {
             let mut ended = false;
             loop {

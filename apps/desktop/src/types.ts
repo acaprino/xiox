@@ -70,8 +70,13 @@ export interface CmdError { kind: 'refused' | 'failed'; message: string }
 export type CleanupIntent =
   | { kind: 'toggle'; row: string } | { kind: 'selectAll'; on: boolean } | { kind: 'setOnlyOld'; on: boolean }
   | { kind: 'setHideEmpty'; on: boolean } | { kind: 'search'; text: string } | { kind: 'analyze' }
+  | { kind: 'driveSearch'; action: DriveSearchIntent }
   | { kind: 'openConfirm' } | { kind: 'setAck'; on: boolean } | { kind: 'setRemember'; on: boolean } | { kind: 'confirm' }
   | { kind: 'closeDialog' } | { kind: 'cancel' } | { kind: 'openKeepList' } | { kind: 'refreshProcesses' };
+export type DriveSearchIntent =
+  | { kind: 'open' | 'back' | 'analyze' | 'cancel' | 'more' | 'review' | 'confirm' | 'dismiss' }
+  | { kind: 'toggle'; row: string } | { kind: 'search'; text: string }
+  | { kind: 'reviewPage'; next: boolean } | { kind: 'setAck'; on: boolean };
 export type RegistryIntent =
   | { kind: 'toggleCategory'; index: number } | { kind: 'toggle'; row: string } | { kind: 'selectAll'; on: boolean }
   | { kind: 'scan' } | { kind: 'openFix' } | { kind: 'fix'; backup: boolean } | { kind: 'closeDialog' };
