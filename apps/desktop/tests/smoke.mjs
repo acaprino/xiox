@@ -354,8 +354,11 @@ try {
     const page = await open(1280, 800);
     await go(page, 'developers', 'projects');
     const drive = page.getByRole('combobox', { name: 'Filter by drive' });
+    await page.evaluate(() => window.__xioxMock.holdCommand('developers'));
     await drive.fill('Windows');
     await page.getByRole('option', { name: 'Windows (C:)' }).click();
+    await page.getByRole('button', { name: /^Clean \d/, disabled: true }).waitFor();
+    await page.evaluate(() => window.__xioxMock.releaseCommand());
     await page.getByText('No results on this drive. Choose another drive or All drives.').waitFor();
     expect(await page.getByRole('row', { name: /acme-api/ }).count() === 0, 'Developers shows a project from a different drive');
     await drive.fill('projects');
@@ -426,10 +429,24 @@ try {
   {
     const page = await open(1280, 800);
     await go(page, 'storage', 'highlights');
-    expect(await page.getByRole('row', { name: /Fixed paging file/ }).count() >= 1, 'Storage highlights do not show the paging file');
+    const paging = page.getByRole('row', { name: /Fixed paging file/ });
+    expect(await paging.count() >= 1, 'Storage highlights do not show the paging file');
     expect(await page.getByRole('button', { name: 'Options' }).count() === 0, 'Storage hides Options when there are no options');
+    const drive = page.getByRole('combobox', { name: 'Filter by drive' });
+    await page.getByRole('button', { name: 'Explore Downloads folder' }).click();
+    await page.getByRole('row', { name: /recordings/ }).waitFor();
+    await drive.fill('all drives');
+    await page.getByRole('option', { name: 'All drives' }).click();
+    await paging.waitFor();
+
+    await drive.fill('projects');
+    await page.getByRole('option', { name: 'Projects (D:)' }).click();
+    await page.getByRole('row', { name: /Workspaces/ }).waitFor();
+    expect(await drive.inputValue() === 'Projects (D:)', 'Storage did not select the D: volume');
+    expect(await page.getByRole('row', { name: /pagefile\.sys/ }).count() === 0, 'Storage shows C: data on D:');
+
     await clear(page);
-    await page.getByRole('combobox', { name: 'Filter by drive' }).fill('windows');
+    await drive.fill('windows');
     await page.getByRole('option', { name: 'Windows (C:)' }).click();
     await settle(page);
     expect(await sent(page, 'storage', 'select', (a) => a.intent.target === 'drive:C'), 'filtering by drive name sent no select');

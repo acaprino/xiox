@@ -33,6 +33,7 @@ export class Controller {
   private readonly opening = createGate();
   /** The intents waiting for Rust's answer: a repeat of one of them (a double click) is not sent. */
   private readonly inflight = createInflight();
+  private readonly changingDrive = new Set<SectionId>();
   private listening = false;
 
   subscribe = (listener: () => void): (() => void) => {
@@ -156,15 +157,25 @@ export class Controller {
 
   /** Sends an intent to a section's command and takes the view that answers; a null intent (an id the section does not send) is ignored. */
   async send(section: SectionId, intent: AnyIntent | null): Promise<void> {
-    if (intent === null || !this.inflight.begin(section, intent)) return;
+    if (intent === null || this.drivePending(section) || !this.inflight.begin(section, intent)) return;
+    const changesDrive = intent.kind === 'setDrive' || (section === 'storage' && intent.kind === 'select');
+    if (changesDrive) {
+      this.changingDrive.add(section);
+      this.changed();
+    }
     try {
       acceptView(this.ui, await api.intent(section, intent));
     } catch (failure) {
       this.fail(errorText(failure));
     } finally {
+      if (changesDrive) this.changingDrive.delete(section);
       this.inflight.end(section, intent);
     }
     this.changed();
+  }
+
+  drivePending(section: SectionId): boolean {
+    return this.changingDrive.has(section);
   }
 
   /** Runs one top-bar action of `view`, passing the focused row for Storage's read-only row actions. */
@@ -174,7 +185,7 @@ export class Controller {
       this.fail('Select a folder or file first.');
       return;
     }
-    void this.send(view.section, actionIntent(view.section, id, focus));
+    void this.send(view.section, actionIntent(view.section, id, focus, view.drive));
   }
 
   /** Refreshes the running-process snapshot on Cleanup when the window regains focus. */
@@ -186,10 +197,9 @@ export class Controller {
   }
 
   /** The primary action (Enter on the list), the one Rust gave the key Enter. */
-  primary(): void {
-    const view = this.view;
-    const action = view === undefined ? null : actionForKey(view, 'Enter');
-    if (view !== undefined && action !== null) this.runAction(view, action.id);
+  primary(view: SectionView): void {
+    const action = actionForKey(view, 'Enter');
+    if (action !== null) this.runAction(view, action.id);
   }
 
   /** The row the selection is on: the details follow it. */
@@ -200,9 +210,10 @@ export class Controller {
   }
 
   /** The check of a row was pressed: the row takes the focus and its tick is asked for (a category's id ticks the whole category). */
-  toggleRow(id: string, section: SectionId): void {
-    this.ui.focus[section] = id;
-    void this.send(section, toggleIntent(section, id));
+  toggleRow(id: string, view: SectionView): void {
+    if (this.drivePending(view.section)) return;
+    this.ui.focus[view.section] = id;
+    void this.send(view.section, toggleIntent(view.section, id, view.drive));
   }
 
   /** The caret of a row, or Left and Right on it: a category and a folder fold, a parent row opens its rows. */

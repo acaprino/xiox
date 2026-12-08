@@ -80,6 +80,7 @@ impl RootFile {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DriveInfo {
     pub letter: char,
+    pub label: String,
     pub total_bytes: u64,
     pub free_bytes: u64,
     pub used_bytes: u64,
@@ -663,6 +664,7 @@ impl StorageState {
             actions: self.actions_view(has_targets),
             search: None,
             drive: None,
+            drives: Vec::new(),
             dialog: None,
             report: None,
             footer: self.footer(),
@@ -766,7 +768,7 @@ impl StorageState {
             for d in &scan.drives {
                 let id = drive_target(d.letter);
                 nav.push(NavItem {
-                    name: format!("Drive {}:", d.letter),
+                    name: drive_label(d.letter, &d.label),
                     note: Some(format!("{} free of {}", sys::fmt_size(d.free_bytes), sys::fmt_size(d.total_bytes))),
                     bytes: Some(d.used_bytes),
                     active: self.target == id,
@@ -1862,6 +1864,7 @@ fn real_scan(
         };
         drives.push(DriveInfo {
             letter: d.letter,
+            label: d.label.clone(),
             total_bytes,
             free_bytes,
             used_bytes,
@@ -1910,6 +1913,7 @@ mod tests {
         StorageScan {
             drives: vec![DriveInfo {
                 letter: 'C',
+                label: String::new(),
                 total_bytes: 500_000_000_000,
                 free_bytes: 100_000_000_000,
                 used_bytes: 400_000_000_000,
@@ -1977,6 +1981,19 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
         assert!(!state.busy());
+    }
+
+    #[test]
+    fn storage_drive_names_follow_the_latest_scan() {
+        let mut state = StorageState::new();
+        for label in ["System", "Windows"] {
+            let mut scan = sample_scan();
+            scan.drives[0].label = label.into();
+            state.set_scan(scan, None);
+            let shown = state.view(false);
+            assert_eq!(shown.nav[1].id, "drive:C");
+            assert_eq!(shown.nav[1].name, format!("{label} (C:)"));
+        }
     }
 
     #[test]

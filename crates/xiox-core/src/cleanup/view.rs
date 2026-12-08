@@ -151,6 +151,7 @@ impl CleanupState {
             warnings: Vec::new(),
             actions: self.actions_view(),
             drive: None,
+            drives: Vec::new(),
             search: (!busy && report.is_none()).then(|| SearchView {
                 placeholder: "Search all categories".into(),
                 value: self.rule_search.clone(),

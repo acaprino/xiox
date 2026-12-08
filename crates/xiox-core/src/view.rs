@@ -88,8 +88,6 @@ pub struct AppInfo {
     #[serde(deserialize_with = "required")]
     pub profile_mismatch: Option<String>,
     pub fake: bool,
-    #[serde(default)]
-    pub drives: Vec<ChoiceItem>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -154,6 +152,14 @@ pub struct NavItem {
 pub struct ChoiceItem {
     pub id: String,
     pub label: String,
+}
+
+pub(crate) fn drive_label(letter: char, label: &str) -> String {
+    if label.trim().is_empty() {
+        format!("Drive {letter}:")
+    } else {
+        format!("{label} ({letter}:)")
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -392,6 +398,9 @@ pub struct SectionView {
     /// The active Developers drive, if the results are scoped to one volume.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drive: Option<char>,
+    /// Drive choices from the Developers analysis, including additional roots found in its results.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub drives: Vec<ChoiceItem>,
     #[serde(deserialize_with = "required")]
     pub dialog: Option<DialogView>,
     #[serde(deserialize_with = "required")]
@@ -507,21 +516,52 @@ impl From<xiox_model::RemoveMode> for RemoveModeView {
     deny_unknown_fields
 )]
 pub enum DevIntent {
-    Select { category: DevCategory },
-    SetDrive { letter: Option<char> },
-    Toggle { row: String },
-    SelectAll { on: bool },
-    SetInactiveDays { days: u32 },
-    SetCopyShare { percent: u32 },
-    SetRemoveMode { mode: RemoveModeView },
-    SetLayout { layout: xiox_model::ProjectLayout },
-    SetScanRoots { on: bool },
-    SelectRoot { index: Option<usize> },
+    Select {
+        category: DevCategory,
+    },
+    SetDrive {
+        letter: Option<char>,
+    },
+    Toggle {
+        row: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        drive: Option<char>,
+    },
+    SelectAll {
+        on: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        drive: Option<char>,
+    },
+    SetInactiveDays {
+        days: u32,
+    },
+    SetCopyShare {
+        percent: u32,
+    },
+    SetRemoveMode {
+        mode: RemoveModeView,
+    },
+    SetLayout {
+        layout: xiox_model::ProjectLayout,
+    },
+    SetScanRoots {
+        on: bool,
+    },
+    SelectRoot {
+        index: Option<usize>,
+    },
     RemoveRoot,
     Analyze,
-    OpenConfirm,
-    SetAck { on: bool },
-    SetRemember { on: bool },
+    OpenConfirm {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        drive: Option<char>,
+    },
+    SetAck {
+        on: bool,
+    },
+    SetRemember {
+        on: bool,
+    },
     Confirm,
     Permanent,
     CloseDialog,
@@ -792,6 +832,7 @@ mod tests {
                 primary: false,
             }],
             drive: None,
+            drives: Vec::new(),
             search: Some(SearchView {
                 placeholder: "Search".into(),
                 value: String::new(),
@@ -1096,7 +1137,7 @@ mod tests {
             serde_json::from_value(json!({ "kind": "setCopyShare", "percent": 60 })).unwrap();
         assert_eq!(intent, DevIntent::SetCopyShare { percent: 60 });
         assert_eq!(
-            serde_json::to_value(DevIntent::OpenConfirm).unwrap(),
+            serde_json::to_value(DevIntent::OpenConfirm { drive: None }).unwrap(),
             json!({ "kind": "openConfirm" })
         );
         assert_eq!(

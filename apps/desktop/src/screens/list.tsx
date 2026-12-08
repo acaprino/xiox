@@ -133,7 +133,7 @@ export function List({ c, view, rows }: { c: Controller; view: SectionView; rows
   const columns = useMemo(() => columnsOf(c, view, narrow), [c, view, narrow]);
   const focus = currentFocus(ui, view);
   const byId = useMemo(() => new Map(view.rows.map((r) => [r.id, r])), [view]);
-  const busy = view.job !== null;
+  const busy = view.job !== null || c.drivePending(view.section);
   const check = bulkCheck(view);
   const active = activeSort(view.columns, ui.sort[view.section] ?? null);
   const sort: DataSort = active === null ? null : { column: active.column, descending: active.desc };
@@ -142,13 +142,13 @@ export function List({ c, view, rows }: { c: Controller; view: SectionView; rows
   const selection: DataSelection<RowView> = {
     isSelected: (row) => (row.check === 'none' ? null : row.check === 'on' ? true : row.check === 'mixed' ? 'mixed' : false),
     isDisabled: (row) => !row.enabled || busy,
-    onSelectedChange: (row) => c.toggleRow(row.id, view.section),
+    onSelectedChange: (row) => c.toggleRow(row.id, view),
     label: (row) => (row.kind === 'group' || row.kind === 'header' ? `${row.name}: tick or clear every item that can be ticked` : row.name),
     ...(view.bulk && bulkIntent(view.section, true) !== null
       ? {
         selectAll: check === 'on' ? true : check === 'mixed' ? ('mixed' as const) : false,
-        onSelectAll: (checked: boolean) => { void c.send(view.section, bulkIntent(view.section, checked)); },
-        selectAllDisabled: check === 'none' || bulkLocked(view),
+        onSelectAll: (checked: boolean) => { void c.send(view.section, bulkIntent(view.section, checked, view.drive)); },
+        selectAllDisabled: check === 'none' || bulkLocked(view) || c.drivePending(view.section),
       }
       : {}),
   };
@@ -241,10 +241,10 @@ export function List({ c, view, rows }: { c: Controller; view: SectionView; rows
           if (row.storagePage && !busy) void c.send('storage', { kind: 'turnPage', row: row.id });
           else if (row.expanded !== undefined) c.setOpen(row, !row.expanded);
           else if (row.explorable && !busy) void c.send('storage', actionIntent('storage', 'explore', row.id));
-          else c.primary();
+          else c.primary(view);
         } else if (act?.kind === 'toggle') {
           event.preventDefault();
-          if (row.check !== 'none' && row.enabled && !busy) c.toggleRow(row.id, view.section);
+          if (row.check !== 'none' && row.enabled && !busy) c.toggleRow(row.id, view);
         }
       }}
     />

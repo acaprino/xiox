@@ -110,5 +110,5 @@ test('the list is a tree with a choice: Sigrid\'s DataTable in the order the pag
   const list = file('src/screens/list.tsx');
   for (const prop of ['rowLevel=', 'rowOpen=', 'onRowOpenChange=', 'isGroupRow=', 'groupCell=', 'selection=', 'onRowKeyDown=', 'containerRef=', 'fill']) assert.ok(list.includes(prop), `DataTable ${prop}`);
   assert.doesNotMatch(list, /onRowPress=\{[^}]*primary/, 'Enter is the primary action through onRowKeyDown, never through the press of a row');
-  assert.match(list, /act\?\.kind === 'primary'[\s\S]*?c\.primary\(\)/);
+  assert.match(list, /act\?\.kind === 'primary'[\s\S]*?c\.primary\(view\)/);
 });

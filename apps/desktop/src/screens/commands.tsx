@@ -18,7 +18,7 @@ function useAction(c: Controller, view: SectionView | undefined, id: string): vo
     label: action?.label ?? id,
     group: 'Section',
     keys: action === undefined ? undefined : actionKeys(action),
-    when: action !== undefined && action.enabled && view?.dialog === null && !c.ui.settings,
+    when: action !== undefined && action.enabled && view?.dialog === null && !c.ui.settings && !c.drivePending(view.section),
     run: () => { if (view !== undefined && action !== undefined) c.runAction(view, action.id); },
   });
 }

@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::view::*;
+use std::collections::BTreeMap;
 use xiox_model::LEAST_COPY_SHARE;
 
 const CHOSEN: &str = "to the Recycle Bin";
@@ -38,10 +39,52 @@ impl DevState {
             actions: self.actions_view(selected),
             search: None,
             drive: self.drive.0,
+            drives: self.drive_choices(),
             dialog: self.dialog_view(),
             report: self.report_view(),
             footer: self.footer(selected, bytes),
         }
+    }
+
+    fn drive_choices(&self) -> Vec<ChoiceItem> {
+        let Some(scan) = &self.scan else {
+            return Vec::new();
+        };
+        let mut choices: BTreeMap<char, &str> = scan
+            .drives
+            .iter()
+            .map(|drive| (drive.letter, drive.label.as_str()))
+            .collect();
+        let report_paths = scan
+            .projects
+            .iter()
+            .chain(&scan.worktrees)
+            .chain(&scan.other_worktrees)
+            .map(|report| report.root.as_path());
+        let session_paths = scan
+            .archived
+            .iter()
+            .filter_map(ArchivedSession::storage_path);
+        let copy_paths = self
+            .copies()
+            .flat_map(|scan| &scan.items)
+            .filter(|item| self.copy_item(item))
+            .filter_map(|item| item.path.as_deref());
+        for letter in report_paths
+            .chain(session_paths)
+            .chain(copy_paths)
+            .filter_map(drive_letter)
+            .chain(self.drive.0)
+        {
+            choices.entry(letter).or_default();
+        }
+        choices
+            .into_iter()
+            .map(|(letter, label)| ChoiceItem {
+                id: letter.to_string(),
+                label: drive_label(letter, label),
+            })
+            .collect()
     }
 
     fn mode_text(&self) -> &'static str {

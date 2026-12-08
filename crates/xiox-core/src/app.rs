@@ -136,18 +136,6 @@ impl Core {
                 format!("Xiox is cleaning the profile of “{p}”, not that of “{s}”, who opened this Windows session.")
             }),
             fake,
-            drives: xiox_disktree::fixed_drives()
-                .into_iter()
-                .map(|drive| {
-                    let letter = drive.letter;
-                    let label = if drive.label.trim().is_empty() {
-                        format!("Drive {letter}:")
-                    } else {
-                        format!("{} ({letter}:)", drive.label)
-                    };
-                    ChoiceItem { id: letter.to_string(), label }
-                })
-                .collect(),
         }
     }
 
@@ -342,8 +330,12 @@ impl Core {
         match i {
             DevIntent::Select { category } => st.select_category(category),
             DevIntent::SetDrive { letter } => st.set_drive(letter),
-            DevIntent::Toggle { row } => st.toggle(&row),
-            DevIntent::SelectAll { on } => st.select_all(on),
+            DevIntent::Toggle { row, drive } => {
+                st.require_drive(drive).and_then(|()| st.toggle(&row))
+            }
+            DevIntent::SelectAll { on, drive } => {
+                st.require_drive(drive).and_then(|()| st.select_all(on))
+            }
             DevIntent::SetInactiveDays { days } => st.set_inactive_days(days),
             DevIntent::SetCopyShare { percent } => st.set_copy_share(percent),
             DevIntent::SetRemoveMode { mode } => st.set_remove_mode(mode.into()),
@@ -352,7 +344,9 @@ impl Core {
             DevIntent::SelectRoot { index } => st.select_root(index),
             DevIntent::RemoveRoot => st.remove_root(),
             DevIntent::Analyze => st.analyze(n, admin),
-            DevIntent::OpenConfirm => st.open_or_skip_confirm(n, confirmed),
+            DevIntent::OpenConfirm { drive } => st
+                .require_drive(drive)
+                .and_then(|()| st.open_or_skip_confirm(n, confirmed)),
             DevIntent::SetAck { on } => st.set_ack(on),
             DevIntent::SetRemember { on } => st.set_remember(on),
             DevIntent::Confirm => {
@@ -886,12 +880,13 @@ version = \"0.1.0\"
         });
         if row.check != Check::On {
             c.developers(DevIntent::Toggle {
+                drive: None,
                 row: row.id.clone(),
             })
             .unwrap();
         }
         let v = c
-            .developers(DevIntent::OpenConfirm)
+            .developers(DevIntent::OpenConfirm { drive: None })
             .expect("Clean opens its confirmation");
         let dialog = v.dialog.expect("the confirmation is open");
         if dialog.ack.is_some() {
@@ -1033,7 +1028,9 @@ version = \"0.1.0\"
 
         // First run (Recycle Bin, project `a` only): opens dialog, remember, confirm.
         load_scan(&mut c, false);
-        let v = c.developers(DevIntent::OpenConfirm).unwrap();
+        let v = c
+            .developers(DevIntent::OpenConfirm { drive: None })
+            .unwrap();
         assert_eq!(v.dialog.as_ref().and_then(|d| d.remember), Some(false));
         let v = c.developers(DevIntent::SetRemember { on: true }).unwrap();
         assert_eq!(v.dialog.as_ref().and_then(|d| d.remember), Some(true));
@@ -1044,7 +1041,9 @@ version = \"0.1.0\"
 
         // Same artifact and same mode (Recycle Bin): skips confirmation.
         load_scan(&mut c, false);
-        let v = c.developers(DevIntent::OpenConfirm).unwrap();
+        let v = c
+            .developers(DevIntent::OpenConfirm { drive: None })
+            .unwrap();
         assert!(
             v.dialog.is_none(),
             "known artifact in same mode skips confirmation"
@@ -1055,7 +1054,9 @@ version = \"0.1.0\"
 
         // Newly selected artifact `b`: opens confirmation again.
         load_scan(&mut c, true);
-        let v = c.developers(DevIntent::OpenConfirm).unwrap();
+        let v = c
+            .developers(DevIntent::OpenConfirm { drive: None })
+            .unwrap();
         assert_eq!(
             v.dialog.as_ref().and_then(|d| d.remember),
             Some(false),
@@ -1069,7 +1070,9 @@ version = \"0.1.0\"
             mode: RemoveModeView::Permanent,
         })
         .unwrap();
-        let v = c.developers(DevIntent::OpenConfirm).unwrap();
+        let v = c
+            .developers(DevIntent::OpenConfirm { drive: None })
+            .unwrap();
         assert!(
             v.dialog.is_some(),
             "switching from Recycle Bin to Permanent asks again"
@@ -1085,7 +1088,9 @@ version = \"0.1.0\"
             c.reset_confirmations().unwrap(),
             ConfirmationsView { remembered: 0 }
         );
-        let v = c.developers(DevIntent::OpenConfirm).unwrap();
+        let v = c
+            .developers(DevIntent::OpenConfirm { drive: None })
+            .unwrap();
         assert!(v.dialog.is_some(), "reset restores confirmation");
     }
 

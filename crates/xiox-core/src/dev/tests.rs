@@ -58,6 +58,7 @@ fn session(id: &str, blocked: Option<&str>, file: bool, bytes: u64) -> ArchivedS
         cwd: Some(PathBuf::from(r"D:\Projects\demo")),
         updated_ms: None,
         file: file.then(|| PathBuf::from(format!(r"C:\s\{id}.jsonl"))),
+        store: None,
         bytes,
         blocked: blocked.map(str::to_string),
     }

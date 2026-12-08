@@ -114,3 +114,9 @@ test('rows, categories, search and bulk selection map to their section\'s intent
   assert.deepEqual(bulkIntent('cleanup', true), { kind: 'selectAll', on: true });
   assert.equal(bulkIntent('storage', true), null);
 });
+
+test('developer actions carry the drive shown when the action was chosen', () => {
+  assert.deepEqual(actionIntent('developers', 'clean', null, 'D'), { kind: 'openConfirm', drive: 'D' });
+  assert.deepEqual(bulkIntent('developers', false, 'D'), { kind: 'selectAll', on: false, drive: 'D' });
+  assert.deepEqual(toggleIntent('developers', 'p:1', 'D'), { kind: 'toggle', row: 'p:1', drive: 'D' });
+});

@@ -35,9 +35,11 @@ const calls: { command: string; args: unknown }[] = [];
 
 /** The next call of these commands fails, once, with this message (the smoke script drives the page's error handling with it). */
 const failing = new Map<string, string>();
+let held: { command: string; wait: Promise<void>; release: () => void } | null = null;
 
 export async function answer(command: string, args?: Args): Promise<unknown> {
   calls.push({ command, args: structuredClone(args ?? null) });
+  if (held?.command === command) await held.wait;
   const refusal = failing.get(command);
   if (refusal !== undefined) {
     failing.delete(command);
@@ -71,6 +73,17 @@ setInterval(() => { if (!paused) for (const view of model.tick()) emit(view); },
   clearCalls(): void { calls.length = 0; },
   /** The next call of `command` fails once with `message`. */
   failNext(command: string, message: string): void { failing.set(command, message); },
+  /** Hold a command response until the smoke test releases it. */
+  holdCommand(command: string): void {
+    held?.release();
+    let release = (): void => {};
+    const wait = new Promise<void>((resolve) => { release = () => resolve(); });
+    held = { command, wait, release };
+  },
+  releaseCommand(): void {
+    held?.release();
+    held = null;
+  },
   /** The smoke script holds the timer while it inspects a busy state. */
   pause(on: boolean): void { paused = on; },
   /** The next app info (the next page load) carries this profile warning; `null` removes it. */

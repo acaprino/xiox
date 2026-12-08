@@ -194,24 +194,27 @@ struct DriveFilter(Option<char>);
 
 impl DriveFilter {
     fn includes(self, path: &Path) -> bool {
-        let Some(letter) = self.0 else { return true };
-        let Some(Component::Prefix(prefix)) = path.components().next() else {
-            return false;
-        };
-        match prefix.kind() {
-            Prefix::Disk(disk) | Prefix::VerbatimDisk(disk) => {
-                path.is_absolute() && char::from(disk).eq_ignore_ascii_case(&letter)
-            }
-            _ => false,
-        }
+        self.0
+            .is_none_or(|letter| drive_letter(path) == Some(letter))
     }
 
     fn includes_session(self, session: &ArchivedSession) -> bool {
         self.0.is_none()
             || session
-                .file
-                .as_deref()
+                .storage_path()
                 .is_some_and(|path| self.includes(path))
+    }
+}
+
+fn drive_letter(path: &Path) -> Option<char> {
+    let Some(Component::Prefix(prefix)) = path.components().next() else {
+        return None;
+    };
+    match prefix.kind() {
+        Prefix::Disk(disk) | Prefix::VerbatimDisk(disk) if path.is_absolute() => {
+            Some(char::from(disk).to_ascii_uppercase())
+        }
+        _ => None,
     }
 }
 
@@ -260,6 +263,7 @@ pub const DIALOG_OPEN: &str = "Close the confirmation first.";
 pub const NO_DIALOG: &str = "No confirmation is open.";
 pub const NOT_READY: &str = "Read the warnings and tick “I have read the warnings” first.";
 pub const NO_ANALYSIS: &str = "Analyze first: there is nothing to choose from yet.";
+pub const DRIVE_CHANGED: &str = "The drive changed. Use the controls for the drive shown now.";
 pub const NOTHING_SELECTED: &str = "Nothing is selected in this list.";
 pub const NOTHING_TO_CANCEL: &str = "Nothing can be cancelled right now.";
 pub const NO_ROOT_SELECTED: &str = "Pick a folder in the list first.";
@@ -846,6 +850,14 @@ impl DevState {
         self.drive = DriveFilter(letter.map(|letter| letter.to_ascii_uppercase()));
         self.notice = None;
         Ok(())
+    }
+
+    pub(crate) fn require_drive(&self, expected: Option<char>) -> Result<(), String> {
+        if self.drive.0 == expected {
+            Ok(())
+        } else {
+            Err(DRIVE_CHANGED.into())
+        }
     }
 
     pub fn set_inactive_days(&mut self, days: u32) -> Result<(), String> {

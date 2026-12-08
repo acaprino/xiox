@@ -5,11 +5,13 @@
 import type { AnyIntent, OptionView, SectionId } from './types.ts';
 
 /** Top bar action ids. `focus` is the focused row id, used by Storage's read-only row actions. */
-export function actionIntent(s: SectionId, id: string, focus?: string | null): AnyIntent | null {
+export function actionIntent(s: SectionId, id: string, focus?: string | null, drive?: string): AnyIntent | null {
   switch (id) {
     case 'analyze': return s === 'cleanup' || s === 'developers' || s === 'storage' ? { kind: 'analyze' } : null;
     case 'scan': return s === 'registry' ? { kind: 'scan' } : null;
-    case 'clean': return s === 'cleanup' || s === 'developers' ? { kind: 'openConfirm' } : null;
+    case 'clean':
+      if (s === 'developers' && drive !== undefined) return { kind: 'openConfirm', drive };
+      return s === 'cleanup' || s === 'developers' ? { kind: 'openConfirm' } : null;
     case 'fix': return s === 'registry' ? { kind: 'openFix' } : null;
     case 'cancel': return s === 'cleanup' || s === 'developers' || s === 'storage' ? { kind: 'cancel' } : null;
     case 'explore': return s === 'storage' && focus ? { kind: 'explore', row: focus } : null;
@@ -62,7 +64,8 @@ export function optionIntent(s: SectionId, o: OptionView, value: boolean | numbe
   return null;
 }
 
-export function toggleIntent(s: SectionId, row: string): AnyIntent | null {
+export function toggleIntent(s: SectionId, row: string, drive?: string): AnyIntent | null {
+  if (s === 'developers' && drive !== undefined) return { kind: 'toggle', row, drive };
   return s === 'storage' ? null : { kind: 'toggle', row };
 }
 
@@ -81,6 +84,7 @@ export function searchIntent(s: SectionId, text: string): AnyIntent | null {
 }
 
 /** The check box at the top of the list: every section with ticks has one (Rust ticks what can be ticked, and never a «caution» item). */
-export function bulkIntent(s: SectionId, on: boolean): AnyIntent | null {
+export function bulkIntent(s: SectionId, on: boolean, drive?: string): AnyIntent | null {
+  if (s === 'developers' && drive !== undefined) return { kind: 'selectAll', on, drive };
   return s === 'storage' ? null : { kind: 'selectAll', on };
 }

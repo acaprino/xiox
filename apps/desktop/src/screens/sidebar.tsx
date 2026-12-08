@@ -34,7 +34,7 @@ function Categories({ c, view, state }: { c: Controller; view: SectionView; stat
             current={menu ? spy === item.id : item.active}
             description={item.note ?? undefined}
             end={size(item)}
-            disabled={menu && group === undefined}
+            disabled={c.drivePending(view.section) || (menu && group === undefined)}
             title={menu ? (group === undefined ? 'Nothing in this category matches the search' : `Go to ${item.name}: ${ticked}`) : undefined}
             onClick={() => {
               state.onOpenChange(false);

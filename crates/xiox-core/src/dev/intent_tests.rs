@@ -62,6 +62,7 @@ fn session(id: &str, blocked: Option<&str>, file: bool, bytes: u64) -> ArchivedS
         cwd: Some(PathBuf::from(r"D:\Projects\demo")),
         updated_ms: None,
         file: file.then(|| PathBuf::from(format!(r"C:\s\{id}.jsonl"))),
+        store: None,
         bytes,
         blocked: blocked.map(str::to_string),
     }
@@ -749,6 +750,29 @@ fn drive_filter_scopes_project_selection_and_the_confirmation_plan() {
 }
 
 #[test]
+fn actions_from_the_previous_drive_are_refused() {
+    let mut st = scanned();
+    st.set_drive(Some('D')).unwrap();
+    for intent in [
+        DevIntent::OpenConfirm { drive: None },
+        DevIntent::SelectAll {
+            on: false,
+            drive: None,
+        },
+        DevIntent::Toggle {
+            row: "p:a".into(),
+            drive: None,
+        },
+    ] {
+        assert_eq!(err(apply(&mut st, intent)), DRIVE_CHANGED);
+    }
+    assert!(st.confirm.is_none());
+    assert_eq!(st.sel_artifacts, ids(&["a"]));
+    apply(&mut st, DevIntent::OpenConfirm { drive: Some('D') }).unwrap();
+    assert!(st.confirm.is_some());
+}
+
+#[test]
 fn drive_filter_follows_the_worktree_and_the_session_file() {
     let mut st = scanned();
     st.select_category(DevCategory::Worktrees).unwrap();
@@ -764,6 +788,37 @@ fn drive_filter_follows_the_worktree_and_the_session_file() {
     st.select_all(true).unwrap();
     assert_eq!(st.sel_sessions, vec![false, true]);
     assert_eq!(st.selection(), (1, 1, 4));
+}
+
+#[test]
+fn a_database_session_matches_the_store_drive_and_supplies_a_drive_choice() {
+    let mut archived = session("db", None, false, 0);
+    archived.agent = Agent::Opencode;
+    archived.store = Some(PathBuf::from(r"E:\OpenCode\opencode.db"));
+    let mut st = with_scan(DevScan {
+        archived: vec![archived],
+        drives: vec![xiox_disktree::FixedDrive {
+            letter: 'C',
+            ntfs: true,
+            label: "System".into(),
+        }],
+        ..Default::default()
+    });
+    st.select_category(DevCategory::Sessions).unwrap();
+    st.set_drive(Some('C')).unwrap();
+    assert!(st.view(false).rows.is_empty());
+    st.set_drive(Some('E')).unwrap();
+    let view = st.view(false);
+    assert!(view.rows.iter().any(|row| row.id == "s:opencode:db"));
+    assert_eq!(
+        view.drives
+            .iter()
+            .map(|choice| choice.label.as_str())
+            .collect::<Vec<_>>(),
+        ["System (C:)", "Drive E:"]
+    );
+    st.select_all(true).unwrap();
+    assert_eq!(st.sel_sessions, vec![true]);
 }
 
 #[test]
@@ -1875,8 +1930,10 @@ fn apply(st: &mut DevState, intent: DevIntent) -> Result<(), String> {
     match intent {
         DevIntent::Select { category } => st.select_category(category),
         DevIntent::SetDrive { letter } => st.set_drive(letter),
-        DevIntent::Toggle { row } => st.toggle(&row),
-        DevIntent::SelectAll { on } => st.select_all(on),
+        DevIntent::Toggle { row, drive } => st.require_drive(drive).and_then(|()| st.toggle(&row)),
+        DevIntent::SelectAll { on, drive } => {
+            st.require_drive(drive).and_then(|()| st.select_all(on))
+        }
         DevIntent::SetInactiveDays { days } => st.set_inactive_days(days),
         DevIntent::SetCopyShare { percent } => st.set_copy_share(percent),
         DevIntent::SetRemoveMode { mode } => st.set_remove_mode(mode.into()),
@@ -1885,7 +1942,9 @@ fn apply(st: &mut DevState, intent: DevIntent) -> Result<(), String> {
         DevIntent::SelectRoot { index } => st.select_root(index),
         DevIntent::RemoveRoot => st.remove_root(),
         DevIntent::Analyze => st.analyze(notifier(), false),
-        DevIntent::OpenConfirm => st.request_clean(),
+        DevIntent::OpenConfirm { drive } => {
+            st.require_drive(drive).and_then(|()| st.request_clean())
+        }
         DevIntent::SetAck { on } => st.set_ack(on),
         DevIntent::SetRemember { on } => st.set_remember(on),
         DevIntent::Confirm => st.confirm(notifier(), false),

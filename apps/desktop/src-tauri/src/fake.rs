@@ -76,7 +76,7 @@ fn analyzed(s: SectionId) -> &'static [&'static str] {
 }
 
 const DEV_CATEGORIES: [&str; 4] = ["projects", "worktrees", "copies", "sessions"];
-const STORAGE_VIEWS: [&str; 2] = ["highlights", "drive"];
+const STORAGE_VIEWS: [&str; 4] = ["highlights", "drive", "drive-d", "highlight-folder"];
 
 /// The state a busy state lands on after its ticks; `None`: the state is not busy.
 fn lands(s: SectionId, state: &str) -> Option<&'static str> {
@@ -432,11 +432,10 @@ impl FakeModel {
         }
         if s == SectionId::Developers {
             // The fixture places every project on D: and keeps the session store on C:.
-            let fixture_drive = if state == "sessions" { 'C' } else { 'D' };
             view.drive = self.developer_drive;
             if self
                 .developer_drive
-                .is_some_and(|drive| drive != fixture_drive)
+                .is_some_and(|drive| drive != self.fixture_developer_drive())
                 && !view.rows.is_empty()
             {
                 view.rows.clear();
@@ -510,9 +509,27 @@ impl FakeModel {
             .any(|a| a.id == id && a.enabled)
     }
 
+    fn fixture_developer_drive(&self) -> char {
+        if self.state[&SectionId::Developers] == "sessions" {
+            'C'
+        } else {
+            'D'
+        }
+    }
+
     fn apply(&mut self, s: SectionId, intent: &Value) {
         let here = self.state[&s].clone();
         let kind = intent["kind"].as_str().unwrap_or("");
+        if s == SectionId::Developers && matches!(kind, "toggle" | "selectAll" | "openConfirm") {
+            let expected = intent["drive"]
+                .as_str()
+                .and_then(|letter| letter.parse::<char>().ok());
+            if expected != self.developer_drive
+                || expected.is_some_and(|drive| drive != self.fixture_developer_drive())
+            {
+                return;
+            }
+        }
         if kind == analyze_kind(s) {
             if self.is_busy(s) || self.current(s).dialog.is_some() {
                 return; // a report does not stop it
@@ -537,17 +554,23 @@ impl FakeModel {
             if self.frozen(s) {
                 return;
             }
-            let target = intent["target"].as_str().unwrap_or("");
-            let next = if target == "highlights" {
-                "highlights"
-            } else if target.starts_with("drive:") {
-                "drive"
-            } else {
-                ""
+            let next = match intent["target"].as_str() {
+                Some("highlights") => "highlights",
+                Some("drive:C") => "drive",
+                Some("drive:D") => "drive-d",
+                _ => return,
             };
-            if STORAGE_VIEWS.contains(&here.as_str()) && STORAGE_VIEWS.contains(&next) {
+            if STORAGE_VIEWS.contains(&here.as_str()) {
                 self.go_to(s, next);
             }
+        } else if s == SectionId::Storage
+            && here == "highlights"
+            && kind == "explore"
+            && intent["row"] == "hl:downloads"
+        {
+            self.go_to(s, "highlight-folder");
+        } else if s == SectionId::Storage && here == "highlight-folder" && kind == "up" {
+            self.go_to(s, "highlights");
         } else if kind == "setExpanded" && s == SectionId::Storage && here == "drive" {
             let Some(id) = intent["row"].as_str() else {
                 return;

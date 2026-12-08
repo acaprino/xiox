@@ -9,7 +9,7 @@ export type Check = 'on' | 'off' | 'mixed' | 'none';
 export type RowKind = 'item' | 'header' | 'child' | 'group';
 export type ColumnKind = 'name' | 'cell' | 'count' | 'level' | 'size';
 
-export interface AppInfo { version: string; admin: boolean; ramTotalBytes: number; profileMismatch: string | null; fake: boolean; drives: ChoiceItem[] }
+export interface AppInfo { version: string; admin: boolean; ramTotalBytes: number; profileMismatch: string | null; fake: boolean }
 export interface AboutView { version: string; winapp2: string; attribution: string }
 export interface ConfirmationsView { remembered: number }
 /** The tray program's switches; `available` is false in a window that must not touch it (`--only-root`). */
@@ -62,6 +62,7 @@ export interface SectionView {
   columns: ColumnView[]; rows: RowView[]; bulk: boolean; empty: EmptyView | null;
   notices: NoticeView[]; warnings: string[]; actions: ActionView[]; search: SearchView | null;
   drive?: string;
+  drives?: ChoiceItem[];
   dialog: DialogView | null; report: ReportView | null; footer: string | null;
 }
 export interface CmdError { kind: 'refused' | 'failed'; message: string }
@@ -75,11 +76,11 @@ export type RegistryIntent =
   | { kind: 'toggleCategory'; index: number } | { kind: 'toggle'; row: string } | { kind: 'selectAll'; on: boolean }
   | { kind: 'scan' } | { kind: 'openFix' } | { kind: 'fix'; backup: boolean } | { kind: 'closeDialog' };
 export type DevIntent =
-  | { kind: 'select'; category: 'projects' | 'worktrees' | 'copies' | 'sessions' } | { kind: 'toggle'; row: string } | { kind: 'selectAll'; on: boolean }
+  | { kind: 'select'; category: 'projects' | 'worktrees' | 'copies' | 'sessions' } | { kind: 'toggle'; row: string; drive?: string } | { kind: 'selectAll'; on: boolean; drive?: string }
   | { kind: 'setDrive'; letter: string | null }
   | { kind: 'setInactiveDays'; days: number } | { kind: 'setCopyShare'; percent: number } | { kind: 'setRemoveMode'; mode: 'recycle' | 'permanent' } | { kind: 'setLayout'; layout: 'tree' | 'flat' }
   | { kind: 'setScanRoots'; on: boolean }
-  | { kind: 'selectRoot'; index: number | null } | { kind: 'removeRoot' } | { kind: 'analyze' } | { kind: 'openConfirm' }
+  | { kind: 'selectRoot'; index: number | null } | { kind: 'removeRoot' } | { kind: 'analyze' } | { kind: 'openConfirm'; drive?: string }
   | { kind: 'setAck'; on: boolean } | { kind: 'setRemember'; on: boolean } | { kind: 'confirm' } | { kind: 'permanent' } | { kind: 'closeDialog' } | { kind: 'cancel' };
 export type StorageIntent =
   | { kind: 'select'; target: string } | { kind: 'analyze' } | { kind: 'cancel' }

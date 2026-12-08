@@ -21,6 +21,7 @@ fn archived(agent: Agent, id: &str, cwd: Option<&std::path::Path>, blocked: bool
         cwd: cwd.map(|p| p.to_path_buf()),
         updated_ms: Some(1),
         file: None,
+        store: None,
         bytes: 1234,
         blocked: blocked.then(|| "bloccata".to_string()),
     }

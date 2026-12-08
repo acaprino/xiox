@@ -42,32 +42,29 @@ function Search({ c, view, field }: { c: Controller; view: SectionView; field: R
   );
 }
 
-function DrivePicker({ c, app, view }: { c: Controller; app: AppInfo | null; view: SectionView }) {
-  const drives = app?.drives ?? [];
+function DrivePicker({ c, view, insideFolder }: { c: Controller; view: SectionView; insideFolder: boolean }) {
   const storage = view.section === 'storage';
   if (!storage && view.section !== 'developers') return null;
 
   const options = storage
-    ? view.nav.filter((item) => item.id.startsWith('drive:')).map((item) => ({
-        value: item.id,
-        label: drives.find((drive) => item.id === `drive:${drive.id}`)?.label ?? item.name,
-      }))
-    : drives.map((drive) => ({ value: drive.id, label: drive.label }));
+    ? view.nav.filter((item) => item.id.startsWith('drive:')).map((item) => ({ value: item.id, label: item.name }))
+    : (view.drives ?? []).map((drive) => ({ value: drive.id, label: drive.label }));
   if (options.length === 0) return null;
 
   const all = storage ? 'highlights' : 'all';
   const active = storage ? view.nav.find((item) => item.active)?.id : view.drive;
+  const chosen = insideFolder ? null : active ?? all;
   return (
     <Cell grow>
       <Combobox
         aria-label="Filter by drive"
-        placeholder="All drives"
+        placeholder={insideFolder ? 'Choose a drive' : 'All drives'}
         options={[{ value: all, label: 'All drives' }, ...options]}
-        value={active ?? all}
-        disabled={view.job !== null || view.dialog !== null}
+        value={chosen}
+        disabled={view.job !== null || view.dialog !== null || c.drivePending(view.section)}
         onValueChange={(next) => {
           const value = next ?? all;
-          if (value === (active ?? all)) return;
+          if (value === chosen) return;
           if (storage) void c.send('storage', { kind: 'select', target: value });
           else void c.send('developers', { kind: 'setDrive', letter: value === all ? null : value });
         }}
@@ -108,14 +105,14 @@ export function SectionScreen({ c, app, view, field }: { c: Controller; app: App
     <>
       {app?.profileMismatch ? <ProfileNote text={app.profileMismatch} /> : null}
       {view.notices.map((notice, at) => <Notice key={`${at}:${notice.text}`} notice={notice} />)}
-      <DrivePicker c={c} app={app} view={view} />
+      <DrivePicker c={c} view={view} insideFolder={up !== undefined} />
       {browse ? (
-        <Button variant="outline" size="sm" disabled={!browse.enabled}
+        <Button variant="outline" size="sm" disabled={!browse.enabled || c.drivePending(view.section)}
           onAction={() => c.send('storage', actionIntent('storage', browse.id))}>{browse.label}</Button>
       ) : null}
       {up ? (
         <>
-          <Button variant="outline" size="sm" disabled={!up.enabled} onAction={() => c.send('storage', actionIntent('storage', up.id))}>{up.label}</Button>
+          <Button variant="outline" size="sm" disabled={!up.enabled || c.drivePending(view.section)} onAction={() => c.send('storage', actionIntent('storage', up.id))}>{up.label}</Button>
           <Button variant="ghost" size="sm" onAction={() => c.show('cleanup')}>Open Cleanup for all locations</Button>
         </>
       ) : null}
@@ -125,7 +122,7 @@ export function SectionScreen({ c, app, view, field }: { c: Controller; app: App
       ) : null}
       {addDev ? (
         <Button
-          variant="outline" size="sm" disabled={!addDev.enabled}
+          variant="outline" size="sm" disabled={!addDev.enabled || c.drivePending(view.section)}
           title={disabledReason(view, addDev) ?? 'Add the selected folder to Developers search roots'}
           onClick={() => { c.runAction(view, addDev.id); }}
         >{addDev.label}</Button>

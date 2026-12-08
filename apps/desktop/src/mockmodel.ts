@@ -151,7 +151,7 @@ const CANCEL_TO: Partial<Record<SectionId, Record<string, string | null>>> = {
 const OPEN_KIND: Record<SectionId, string> = { cleanup: 'openConfirm', registry: 'openFix', developers: 'openConfirm', storage: '' };
 const DIALOG: Record<SectionId, string> = { cleanup: 'confirm', registry: 'backup', developers: 'confirm', storage: '' };
 const DEV_CATEGORIES = ['projects', 'worktrees', 'copies', 'sessions'];
-const STORAGE_VIEWS = ['highlights', 'drive'];
+const STORAGE_VIEWS = ['highlights', 'drive', 'drive-d', 'highlight-folder'];
 const TICKS = 3;
 
 /** What it takes to run: the dialog state, the dialog button and the busy state it starts; null when the intent is not a run. */
@@ -372,6 +372,10 @@ export class MockModel {
   private apply(s: SectionId, intent: AnyIntent): void {
     const here = this.state[s];
     const kind = intent.kind;
+    if (s === 'developers' && (kind === 'toggle' || kind === 'selectAll' || kind === 'openConfirm')) {
+      const expected = 'drive' in intent ? intent.drive ?? null : null;
+      if (expected !== this.developerDrive || (expected !== null && expected !== this.fixtureDeveloperDrive())) return;
+    }
     if (kind === ANALYZE_KIND[s]) {
       if (this.isBusy(s) || this.current(s).dialog !== null) return; // a report does not stop it
       this.back[s] = here;
@@ -385,8 +389,12 @@ export class MockModel {
     } else if (kind === 'select' && s === 'storage') {
       if (this.frozen(s)) return;
       const target = (intent as { target: string }).target;
-      const next = target === 'highlights' ? 'highlights' : target.startsWith('drive:') ? 'drive' : '';
-      if (STORAGE_VIEWS.includes(here) && STORAGE_VIEWS.includes(next)) this.goTo(s, next);
+      const next = target === 'highlights' ? 'highlights' : target === 'drive:C' ? 'drive' : target === 'drive:D' ? 'drive-d' : null;
+      if (next !== null && STORAGE_VIEWS.includes(here)) this.goTo(s, next);
+    } else if (s === 'storage' && here === 'highlights' && kind === 'explore' && intent.row === 'hl:downloads') {
+      this.goTo(s, 'highlight-folder');
+    } else if (s === 'storage' && here === 'highlight-folder' && kind === 'up') {
+      this.goTo(s, 'highlights');
     } else if (kind === 'setExpanded' && s === 'storage' && here === 'drive') {
       if (!this.current(s).rows.some((row) => row.parent === intent.row)) return;
       if (intent.open) this.storageBranches.add(intent.row);

@@ -103,7 +103,7 @@ function Window() {
               <Button
                 key={action.id}
                 variant={action.primary && view.report === null ? 'default' : 'outline'}
-                disabled={!action.enabled}
+                disabled={!action.enabled || c.drivePending(view.section)}
                 title={reason ?? undefined}
                 aria-describedby={reason === null ? undefined : `why-${action.id}`}
                 onClick={() => { c.runAction(view, action.id); }}
