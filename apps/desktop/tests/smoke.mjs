@@ -385,7 +385,7 @@ try {
     expect(await sent(page, 'developers', 'select', (a) => a.intent.category === 'worktrees'), 'a category of Developers sent no select');
     // The options open in the inspector, a form that saves itself.
     await go(page, 'developers', 'projects');
-    await page.getByRole('button', { name: 'Options' }).click();
+    await page.getByRole('button', { name: 'Options', exact: true }).click();
     const inactivity = page.getByLabel('Days of inactivity');
     await inactivity.waitFor();
     expect(await page.getByRole('radiogroup', { name: 'Deletion' }).getByRole('radio').count() === 2, 'the deletion choices are missing their group name');
@@ -431,7 +431,7 @@ try {
     await go(page, 'storage', 'highlights');
     const paging = page.getByRole('row', { name: /Fixed paging file/ });
     expect(await paging.count() >= 1, 'Storage highlights do not show the paging file');
-    expect(await page.getByRole('button', { name: 'Options' }).count() === 0, 'Storage hides Options when there are no options');
+    expect(await page.getByRole('button', { name: 'Options', exact: true }).count() === 0, 'Storage hides Options when there are no options');
     const drive = page.getByRole('combobox', { name: 'Filter by drive' });
     await page.getByRole('button', { name: 'Explore Downloads folder' }).click();
     await page.getByRole('row', { name: /recordings/ }).waitFor();
