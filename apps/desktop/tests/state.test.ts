@@ -170,6 +170,8 @@ test('the check box at the top of the list sums the categories, or the rows of a
   assert.equal(bulkCheck(view('cleanup', 1, [group('a', 'mixed'), group('b', 'off')])), 'mixed');
   assert.equal(bulkCheck(view('cleanup', 1, [group('a', 'off'), group('b', 'off')])), 'off');
   assert.equal(bulkCheck(view('cleanup', 1, [group('a', 'none'), group('b', 'on', { enabled: false })])), 'none', 'a category with nothing to tick does not count');
+  assert.equal(bulkCheck(view('cleanup', 1, [group('all-drives', 'none', { enabled: false }), row('drive:1:0', { check: 'on', level: 'caution' })])), 'on', 'a ticked Caution item can still be cleared when no group box is active');
+  assert.equal(bulkCheck(view('cleanup', 1, [group('group:Windows', 'off'), group('all-drives', 'none', { enabled: false }), row('drive:1:0', { check: 'on', level: 'caution' })])), 'mixed', 'a ticked Caution item makes an otherwise unchecked grouped list mixed');
   assert.equal(bulkCheck(view('registry', 1, [row('i:0', { check: 'on' }), row('i:1', { check: 'on' })])), 'on');
   assert.equal(bulkCheck(view('registry', 1, [row('i:0', { check: 'on' }), row('i:1', { check: 'off' })])), 'mixed');
   assert.equal(bulkCheck(view('developers', 1, [row('p', { check: 'mixed' }), row('c', { kind: 'child', parent: 'p', check: 'off' })])), 'mixed', 'children do not count');

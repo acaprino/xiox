@@ -1,9 +1,17 @@
-use super::scan::{scan, scan_filtered, CoveredPaths, DriveScanPrefs, Kind, Limits};
-use super::{clean_selected, guard, DriveJob};
-use crate::cleanup::{CleanJob, CleanMsg, CleanupState, CleanupWorkers, DRIVE_SCAN_GROUP};
+use super::scan::{
+    scan, scan_filtered, CoveredPaths, DriveScanPrefs, File, Group, Kind, Limits, Scan,
+};
+use super::{
+    clean_selected, guard, row as drive_row, DriveCleaned, DriveCleanedItem, DriveJob,
+    MAX_SHOWN_GROUPS,
+};
+use crate::cleanup::{
+    apply_drive_cleaned, CleanEnd, CleanJob, CleanMsg, CleanView, CleanupState, CleanupWorkers,
+    DRIVE_SCAN_GROUP,
+};
 use crate::confirmations::Confirmations;
 use crate::notify::{NoNotifier, Outbox};
-use crate::view::{Check, DriveScanKind, OptionView};
+use crate::view::{Check, DriveScanKind, OptionView, RowKind, Tone};
 use std::fs;
 use std::path::PathBuf;
 use std::sync::{atomic::AtomicBool, Arc};
@@ -419,4 +427,416 @@ fn drive_scan_options_persist_while_drive_row_selections_do_not() {
     state.toggle(&row).unwrap();
     let raw = fs::read_to_string(&pref_path).unwrap();
     assert!(!raw.contains("drive:"));
+}
+
+#[test]
+fn deselected_extensions_inside_matching_folders_are_excluded() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    for (name, contents) in [
+        ("app/tmp/sub/server.log", "log inside tmp"),
+        ("app/tmp/sub/work.tmp", "tmp inside tmp"),
+        ("app/GPUCache/app.log", "log inside cache"),
+        ("app/GPUCache/index", "cache blob"),
+        ("app/GPUCache/scratch.tmp", "tmp inside cache"),
+    ] {
+        let path = root.join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, contents).unwrap();
+    }
+
+    let guard = Guard::new(&Env::default());
+    let no_logs = DriveScanPrefs {
+        enabled: true,
+        temporary: true,
+        logs: false,
+        caches: true,
+        review_only: false,
+    };
+    let found = scan_filtered(
+        &[root.to_path_buf()],
+        &guard,
+        &AtomicBool::new(false),
+        Limits::DEFAULT,
+        no_logs,
+        &CoveredPaths::default(),
+        |_, _| {},
+    );
+    let names: Vec<String> = found
+        .groups
+        .iter()
+        .flat_map(|g| &g.files)
+        .map(|f| f.path.file_name().unwrap().to_string_lossy().to_string())
+        .collect();
+    assert!(names.contains(&"work.tmp".to_string()), "{names:?}");
+    assert!(names.contains(&"index".to_string()), "{names:?}");
+    assert!(
+        !names.iter().any(|n| n.ends_with(".log")),
+        "logs were disabled in Options: {names:?}"
+    );
+
+    let only_caches = DriveScanPrefs {
+        enabled: true,
+        temporary: false,
+        logs: false,
+        caches: true,
+        review_only: false,
+    };
+    let cache_found = scan_filtered(
+        &[root.to_path_buf()],
+        &guard,
+        &AtomicBool::new(false),
+        Limits::DEFAULT,
+        only_caches,
+        &CoveredPaths::default(),
+        |_, _| {},
+    );
+    let cache_names: Vec<String> = cache_found
+        .groups
+        .iter()
+        .flat_map(|g| &g.files)
+        .map(|f| f.path.file_name().unwrap().to_string_lossy().to_string())
+        .collect();
+    assert_eq!(cache_names, vec!["index".to_string()]);
+}
+
+#[test]
+fn unselectable_groups_are_filtered_when_review_only_is_off_and_show_accurate_reasons_when_on() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    for (name, contents) in [
+        ("game/Cache/big.pak", "unrecognized cache blob"),
+        ("pkg/__pycache__/mod.pyc", "bytecode"),
+        ("app/ok.tmp", "removable"),
+    ] {
+        let path = root.join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, contents).unwrap();
+    }
+
+    let guard = Guard::new(&Env::default());
+    let without_review = scan_filtered(
+        &[root.to_path_buf()],
+        &guard,
+        &AtomicBool::new(false),
+        Limits::DEFAULT,
+        DriveScanPrefs::default(),
+        &CoveredPaths::default(),
+        |_, _| {},
+    );
+    assert_eq!(without_review.groups.len(), 1);
+    assert_eq!(without_review.groups[0].kind, Kind::Temporary);
+
+    let with_review = scan_filtered(
+        &[root.to_path_buf()],
+        &guard,
+        &AtomicBool::new(false),
+        Limits::DEFAULT,
+        DriveScanPrefs::all(),
+        &CoveredPaths::default(),
+        |_, _| {},
+    );
+    assert_eq!(with_review.groups.len(), 3);
+
+    // Accurate reason for system-area vs unverified groups, and no duplicate reason inside `lines`.
+    let sys_group = Group {
+        folder: PathBuf::from(r"C:\ProgramData\Vendor"),
+        kind: Kind::Logs,
+        count: 2,
+        bytes: 100,
+        files: Vec::new(),
+        system_area: true,
+        unverified: 0,
+    };
+    let sys_row = drive_row("drive:1:0".into(), &sys_group, false, true);
+    assert!(sys_row
+        .why
+        .as_deref()
+        .unwrap()
+        .contains("Protected system location"));
+    assert!(sys_row.lines.is_empty());
+
+    let unverified_group = Group {
+        folder: PathBuf::from(r"D:\Locked\Logs"),
+        kind: Kind::Logs,
+        count: 1,
+        bytes: 50,
+        files: Vec::new(),
+        system_area: false,
+        unverified: 1,
+    };
+    let unverified_row = drive_row("drive:1:1".into(), &unverified_group, false, true);
+    assert!(unverified_row
+        .why
+        .as_deref()
+        .unwrap()
+        .contains("could not verify"));
+    assert!(unverified_row.lines.is_empty());
+}
+
+#[test]
+fn covered_paths_canonicalizes_and_skips_covered_temp_trees() {
+    let temp = tempfile::tempdir().unwrap();
+    let user_temp = temp.path().join("Temp");
+    let other = temp.path().join("Other");
+    fs::create_dir_all(&user_temp).unwrap();
+    fs::create_dir_all(&other).unwrap();
+    fs::write(user_temp.join("recent.tmp"), "fresh").unwrap();
+    fs::write(other.join("extra.tmp"), "outside temp").unwrap();
+
+    let mut covered = CoveredPaths::default();
+    covered.insert_dir(&user_temp);
+    assert!(covered.contains(&user_temp));
+
+    let found = scan_filtered(
+        &[temp.path().to_path_buf()],
+        &Guard::new(&Env::default()),
+        &AtomicBool::new(false),
+        Limits::DEFAULT,
+        DriveScanPrefs::default(),
+        &covered,
+        |_, _| {},
+    );
+    assert_eq!(found.groups.len(), 1);
+    assert_eq!(found.groups[0].folder, other);
+}
+
+#[test]
+fn selected_drive_rows_beyond_200_cap_stay_visible_and_clear_on_select_all_false() {
+    let total_groups = MAX_SHOWN_GROUPS + 5;
+    let mut state = state_for(PathBuf::from(r"D:\Empty"));
+    state.clean_view = CleanView::Analyzed;
+    state.drive_scan_id = 1;
+    state.drive_ran = true;
+    state.drive_found = Scan {
+        groups: (0..total_groups)
+            .map(|i| {
+                let bytes = (total_groups - i) as u64 * 10;
+                let folder = PathBuf::from(format!(r"D:\Folders\dir_{i:03}"));
+                let path = folder.join("a.tmp");
+                Group {
+                    folder,
+                    kind: Kind::Temporary,
+                    count: 1,
+                    bytes,
+                    files: vec![File {
+                        path,
+                        identity: format!("id-{i}"),
+                        bytes,
+                    }],
+                    system_area: false,
+                    unverified: 0,
+                }
+            })
+            .collect(),
+        ..Scan::default()
+    };
+
+    // Search for the smallest folder (ranked beyond 200), tick it, then clear Search.
+    let target_index = total_groups - 1;
+    let target_id = format!("drive:1:{target_index}");
+    state.set_search(&format!("dir_{target_index:03}"));
+    assert!(state.view(false).rows.iter().any(|r| r.id == target_id));
+    state.toggle(&target_id).unwrap();
+    state.set_search("");
+
+    let view = state.view(false);
+    assert!(
+        view.rows
+            .iter()
+            .any(|r| r.id == target_id && r.check == Check::On),
+        "selected row beyond the 200 cap must stay visible after clearing search"
+    );
+    let nav_bytes = view
+        .nav
+        .iter()
+        .find(|n| n.id == DRIVE_SCAN_GROUP)
+        .unwrap()
+        .bytes;
+    let group_bytes = view
+        .rows
+        .iter()
+        .find(|r| r.id == DRIVE_SCAN_GROUP)
+        .unwrap()
+        .bytes;
+    assert_eq!(nav_bytes, group_bytes);
+
+    state.select_all(false).unwrap();
+    assert!(state.drive_selected.is_empty());
+}
+
+#[test]
+fn mixed_confirmation_shows_drive_files_on_page_one_before_catalog_rows() {
+    let mut state = state_for(PathBuf::from(r"D:\Empty"));
+    state.clean_view = CleanView::Analyzed;
+    state.drive_scan_id = 1;
+    state.drive_ran = true;
+    state.drive_found = Scan {
+        groups: vec![Group {
+            folder: PathBuf::from(r"D:\App"),
+            kind: Kind::Logs,
+            count: 1,
+            bytes: 42,
+            files: vec![File {
+                path: PathBuf::from(r"D:\App\crash.log"),
+                identity: "id".into(),
+                bytes: 42,
+            }],
+            system_area: false,
+            unverified: 0,
+        }],
+        ..Scan::default()
+    };
+    state.toggle("drive:1:0").unwrap();
+    state.request_clean().unwrap();
+    state.confirm_rows = (0..55)
+        .map(|i| (format!("Catalog item {i}"), "1 KB".into()))
+        .collect();
+
+    let dialog = state.view(false).dialog.unwrap();
+    assert_eq!(dialog.rows.len(), 50);
+    assert_eq!(dialog.rows[0].0, r"D:\App\crash.log");
+}
+
+#[test]
+fn disabling_drive_options_prunes_selections_and_hides_rows() {
+    let mut state = state_for(PathBuf::from(r"D:\Empty"));
+    state.clean_view = CleanView::Analyzed;
+    state.drive_scan_id = 1;
+    state.drive_ran = true;
+    state.drive_found = Scan {
+        groups: vec![
+            Group {
+                folder: PathBuf::from(r"D:\Logs"),
+                kind: Kind::Logs,
+                count: 1,
+                bytes: 10,
+                files: vec![File {
+                    path: PathBuf::from(r"D:\Logs\a.log"),
+                    identity: "a".into(),
+                    bytes: 10,
+                }],
+                system_area: false,
+                unverified: 0,
+            },
+            Group {
+                folder: PathBuf::from(r"D:\Temp"),
+                kind: Kind::Temporary,
+                count: 1,
+                bytes: 10,
+                files: vec![File {
+                    path: PathBuf::from(r"D:\Temp\b.tmp"),
+                    identity: "b".into(),
+                    bytes: 10,
+                }],
+                system_area: false,
+                unverified: 0,
+            },
+        ],
+        ..Scan::default()
+    };
+    state.toggle("drive:1:0").unwrap();
+    state.toggle("drive:1:1").unwrap();
+
+    state.set_drive_type(DriveScanKind::Logs, false).unwrap();
+    assert!(!state.drive_selected.contains(&0));
+    assert!(state.drive_selected.contains(&1));
+    assert!(!state.view(false).rows.iter().any(|r| r.id == "drive:1:0"));
+
+    state.set_drive_scan(false).unwrap();
+    assert!(state.drive_selected.is_empty());
+    assert!(!state
+        .view(false)
+        .rows
+        .iter()
+        .any(|r| r.id.starts_with("drive:")));
+}
+
+#[test]
+fn cancelled_scan_panic_report_overflow_failures_and_corrupt_prefs_surface_honestly() {
+    let mut state = state_for(PathBuf::from(r"D:\Empty"));
+    state.hide_empty = false;
+    state.clean_view = CleanView::Analyzed;
+    state.drive_ran = true;
+    state.drive_found = Scan {
+        cancelled: true,
+        ..Scan::default()
+    };
+    let cancelled_view = state.view(false);
+    let status_row = cancelled_view
+        .rows
+        .iter()
+        .find(|r| r.id == "drive-scan:status")
+        .unwrap();
+    assert_eq!(status_row.name, "Full-disk scan stopped early");
+    // Cancelling before the drive scan starts also shows the stopped-early status.
+    state.drive_ran = false;
+    state.drive_found = Scan::default();
+    state.clean_end = Some(CleanEnd::Cancelled);
+    assert_eq!(
+        state
+            .view(false)
+            .rows
+            .iter()
+            .find(|r| r.id == "drive-scan:status")
+            .unwrap()
+            .name,
+        "Full-disk scan stopped early"
+    );
+    // Status row is excluded from the subtitle item count.
+    let real_items = cancelled_view
+        .rows
+        .iter()
+        .filter(|r| matches!(r.kind, RowKind::Item | RowKind::Child) && r.id != "drive-scan:status")
+        .count();
+    assert!(cancelled_view
+        .subtitle
+        .starts_with(&format!("{real_items} ")));
+
+    // Worker panic before DriveCleaned reports chosen drive folders under skipped.
+    let mut panic_state = state_for(PathBuf::from(r"D:\Empty"));
+    panic_state.clean_view = CleanView::Cleaned;
+    panic_state.clean_chosen.drive = vec![r"D:\App (Logs and diagnostics)".into()];
+    panic_state.finish(true);
+    let panic_report = panic_state.view(false).report.unwrap();
+    assert!(panic_report
+        .skipped
+        .iter()
+        .any(|line| line.item == r"D:\App (Logs and diagnostics)"
+            && line.why.contains("internal error")));
+
+    // >50 failed files include a summary line for the omitted count.
+    let mut report = xiox_model::CleanReport::default();
+    let dc = DriveCleaned {
+        freed: 0,
+        removed: 0,
+        failed: (0..50)
+            .map(|i| (PathBuf::from(format!(r"D:\App\{i}.log")), "in use".into()))
+            .collect(),
+        unreached: 0,
+        items: vec![DriveCleanedItem {
+            name: r"D:\App".into(),
+            kind_label: "Logs and diagnostics",
+            freed: 0,
+            removed: 0,
+            failed: 55,
+            note: Some("in use".into()),
+        }],
+        by_kind: Vec::new(),
+    };
+    apply_drive_cleaned(&mut report, &dc);
+    assert_eq!(report.failed.len(), 51);
+    assert!(report.failed[50].1.contains("5 files not listed above"));
+
+    // Corrupted pref.json falls back to defaults and surfaces an error notice in Options.
+    let tmp = tempfile::tempdir().unwrap();
+    let bad = tmp.path().join("pref.json");
+    fs::write(&bad, "{ broken").unwrap();
+    let loaded = state_for(tmp.path().to_path_buf()).persisted(Store::at(bad));
+    assert!(loaded.drive_prefs.enabled);
+    assert!(loaded
+        .view(false)
+        .options
+        .iter()
+        .any(|o| matches!(o, OptionView::Text { text, tone: Tone::Error, .. } if text.starts_with("Saved choices could not be loaded:"))));
 }

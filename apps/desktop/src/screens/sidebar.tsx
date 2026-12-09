@@ -9,6 +9,7 @@ import { NavItem, Sidebar, SidebarGroup, SidebarRow } from '@acaprino/sigrid/lay
 import type { Controller } from '../controller.ts';
 import { formatBytes } from '../format.ts';
 import { optionIntent, selectIntent } from '../intents.ts';
+import { searching } from '../state.ts';
 import type { NavItem as Nav, OptionView, SectionView } from '../types.ts';
 
 const TICK_WORDS: Record<string, string> = { on: 'all ticked', mixed: 'some ticked', off: 'none ticked', none: 'nothing to tick' };
@@ -35,7 +36,7 @@ function Categories({ c, view, state }: { c: Controller; view: SectionView; stat
             description={item.note ?? undefined}
             end={size(item)}
             disabled={c.drivePending(view.section) || (menu && group === undefined)}
-            title={menu ? (group === undefined ? 'Nothing in this category matches the search' : `Go to ${item.name}: ${ticked}`) : undefined}
+            title={menu ? (group === undefined ? (searching(view) ? 'Nothing in this category matches the search' : 'Nothing to show in this category') : `Go to ${item.name}: ${ticked}`) : undefined}
             onClick={() => {
               state.onOpenChange(false);
               if (menu) c.goToGroup(item.id); else void c.send(view.section, selectIntent(view.section, item.id));

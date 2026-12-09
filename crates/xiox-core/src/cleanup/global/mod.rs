@@ -155,8 +155,15 @@ pub(crate) fn row(id: String, group: &Group, selected: bool, available: bool) ->
     let in_preview = !group.files.is_empty();
     let reason = group.kind.review_only().map(str::to_string).or_else(|| {
         (!in_preview).then(|| {
-            "Review this folder in Explorer. Selection requires a recognized file type or cache format."
-                .into()
+            if group.system_area {
+                "Protected system location. Review this folder in Explorer.".into()
+            } else if group.unverified > 0 {
+                "Xiox could not verify these files during the scan. Review this folder in Explorer."
+                    .into()
+            } else {
+                "Review this folder in Explorer. Selection requires a recognized file type or cache format."
+                    .into()
+            }
         })
     });
     let summary = format!(
@@ -190,7 +197,7 @@ pub(crate) fn row(id: String, group: &Group, selected: bool, available: bool) ->
         ),
         ("automatic cleaning".into(), "Manual only".into()),
     ];
-    let mut lines = group
+    let lines = group
         .files
         .iter()
         .take(30)
@@ -205,9 +212,6 @@ pub(crate) fn row(id: String, group: &Group, selected: bool, available: bool) ->
                 plural(group.files.len(), "file", "files"),
             ),
         ));
-    }
-    if let Some(reason) = &reason {
-        lines.push(reason.clone());
     }
     RowView {
         id,

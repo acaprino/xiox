@@ -1,6 +1,6 @@
 use crate::view::DriveScanKind;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
@@ -109,11 +109,49 @@ impl DriveScanPrefs {
 #[derive(Default)]
 pub(crate) struct CoveredPaths {
     paths: HashSet<String>,
+    canonical_dirs: HashMap<PathBuf, PathBuf>,
 }
 
 impl CoveredPaths {
     pub(crate) fn insert(&mut self, path: &Path) {
         self.paths.insert(xiox_model::path_key(path));
+    }
+
+    /// Inserts both the lexical path and its canonicalized (8.3-expanded) counterpart, caching
+    /// parent directory lookups so thousands of sibling files cost a single canonicalize.
+    pub(crate) fn insert_canonical(&mut self, path: &Path) {
+        self.insert(path);
+        if let (Some(parent), Some(name)) = (path.parent(), path.file_name()) {
+            if name.to_string_lossy().contains('~') {
+                if let Ok(canonical) = fs::canonicalize(path) {
+                    self.insert(&canonical);
+                    return;
+                }
+            }
+            let canonical_parent = self
+                .canonical_dirs
+                .entry(parent.to_path_buf())
+                .or_insert_with(|| {
+                    fs::canonicalize(parent).unwrap_or_else(|_| parent.to_path_buf())
+                });
+            self.paths
+                .insert(xiox_model::path_key(&canonical_parent.join(name)));
+        } else if let Ok(canonical) = fs::canonicalize(path) {
+            self.insert(&canonical);
+        }
+    }
+
+    /// Inserts a directory (both lexical and canonical) so `scan_filtered` skips its subtree.
+    pub(crate) fn insert_dir(&mut self, dir: &Path) {
+        if dir.as_os_str().is_empty() {
+            return;
+        }
+        self.insert(dir);
+        let canonical = self
+            .canonical_dirs
+            .entry(dir.to_path_buf())
+            .or_insert_with(|| fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf()));
+        self.paths.insert(xiox_model::path_key(canonical));
     }
 
     pub(crate) fn contains(&self, path: &Path) -> bool {
@@ -193,6 +231,8 @@ pub(crate) struct Group {
     pub count: u64,
     pub bytes: u64,
     pub files: Vec<File>,
+    pub system_area: bool,
+    pub unverified: u64,
 }
 
 #[derive(Clone, Debug)]
@@ -567,7 +607,10 @@ pub(crate) fn scan_filtered(
             let Some((group_folder, kind)) = classification.filter(|_| file_type.is_file()) else {
                 continue;
             };
-            if !prefs.includes(kind) || covered.contains(&path) {
+            if !prefs.includes(kind)
+                || extension_kind.is_some_and(|ext| !prefs.includes(ext))
+                || covered.contains(&path)
+            {
                 continue;
             }
             let Ok(metadata) = entry.metadata() else {
@@ -589,6 +632,8 @@ pub(crate) fn scan_filtered(
                     count: 0,
                     bytes: 0,
                     files: Vec::new(),
+                    system_area: false,
+                    unverified: 0,
                 });
             group.count += 1;
             group.bytes = group.bytes.saturating_add(metadata.len());
@@ -598,11 +643,10 @@ pub(crate) fn scan_filtered(
                         .scope
                         .as_ref()
                         .is_some_and(|scope| scope.generated_cache));
-            if removable_name
-                && kind.review_only().is_none()
-                && !xiox_cleaner::guard::in_system_area(&path)
-            {
-                if previews_left == 0 {
+            if removable_name && kind.review_only().is_none() {
+                if xiox_cleaner::guard::in_system_area(&path) {
+                    group.system_area = true;
+                } else if previews_left == 0 {
                     result.limited = true;
                 } else {
                     match preview_regular_file(&path, guard) {
@@ -614,7 +658,10 @@ pub(crate) fn scan_filtered(
                                 bytes,
                             });
                         }
-                        Err(_) => result.unverified += 1,
+                        Err(_) => {
+                            result.unverified += 1;
+                            group.unverified += 1;
+                        }
                     }
                 }
             }
@@ -625,6 +672,9 @@ pub(crate) fn scan_filtered(
         }
     }
     result.groups = groups.into_values().collect();
+    if !prefs.review_only {
+        result.groups.retain(|group| !group.files.is_empty());
+    }
     result.groups.sort_by(|a, b| {
         b.bytes
             .cmp(&a.bytes)

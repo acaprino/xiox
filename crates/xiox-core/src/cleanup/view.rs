@@ -57,6 +57,7 @@ pub(super) use crate::view::eligible;
 
 /// The id of a sub-heading of Winapp2 (a section of its rules): `section:<name>`. Its box ticks the section's rows.
 pub(super) const SECTION_ROW: &str = "section:";
+const DRIVE_STATUS_ROW: &str = "drive-scan:status";
 
 /// The label of the clean action and the first line of its confirmation: «Clean 8 items».
 fn clean_label(items: usize) -> String {
@@ -105,7 +106,7 @@ impl CleanupState {
         let rows = self.list_rows(self.shown_groups(admin), busy);
         let items = rows
             .iter()
-            .filter(|r| matches!(r.kind, RowKind::Item | RowKind::Child))
+            .filter(|r| matches!(r.kind, RowKind::Item | RowKind::Child) && r.id != DRIVE_STATUS_ROW)
             .count();
         let selected = rows
             .iter()
@@ -206,19 +207,32 @@ impl CleanupState {
             .into_iter()
             .map(|g| {
                 if matches!(g.members, Members::DriveScan) {
-                    let answered = self.clean_view == CleanView::Analyzed && self.drive_ran;
+                    let answered = self.clean_view == CleanView::Analyzed
+                        && self.drive_ran
+                        && self.drive_prefs.enabled;
+                    let active_groups: Vec<&global::Group> = if answered {
+                        self.drive_found
+                            .groups
+                            .iter()
+                            .filter(|group| {
+                                self.drive_prefs.includes(group.kind)
+                                    && (self.drive_prefs.review_only || !group.files.is_empty())
+                            })
+                            .collect()
+                    } else {
+                        Vec::new()
+                    };
                     let note = if answered {
                         format!(
                             "{} · {} selected",
-                            sys::plural(self.drive_found.groups.len(), "folder", "folders"),
+                            sys::plural(active_groups.len(), "folder", "folders"),
                             sys::fmt_count(self.drive_selected.len() as u64)
                         )
                     } else {
                         self.drive_prefs.short_note()
                     };
                     let bytes = answered.then(|| {
-                        self.drive_found
-                            .groups
+                        active_groups
                             .iter()
                             .map(|group| group.bytes)
                             .fold(0u64, u64::saturating_add)
@@ -279,21 +293,52 @@ impl CleanupState {
     }
 
     fn drive_matches(&self) -> Vec<(usize, &global::Group)> {
+        if !self.drive_prefs.enabled {
+            return Vec::new();
+        }
         let query = self.rule_search.trim().to_lowercase();
         self.drive_found
             .groups
             .iter()
             .enumerate()
             .filter(|(_, group)| {
-                query.is_empty()
-                    || group
-                        .folder
-                        .to_string_lossy()
-                        .to_lowercase()
-                        .contains(&query)
-                    || group.kind.matches(&query)
+                self.drive_prefs.includes(group.kind)
+                    && (self.drive_prefs.review_only || !group.files.is_empty())
+                    && (query.is_empty()
+                        || group
+                            .folder
+                            .to_string_lossy()
+                            .to_lowercase()
+                            .contains(&query)
+                        || group.kind.matches(&query))
             })
             .collect()
+    }
+
+    /// Up to `MAX_SHOWN_GROUPS` largest matching folders, always retaining every selected matching
+    /// folder so ticked rows never disappear when a search is cleared.
+    fn visible_drive_matches(&self) -> (Vec<(usize, &global::Group)>, usize) {
+        let all = self.drive_matches();
+        let total = all.len();
+        let selected_count = all
+            .iter()
+            .filter(|(i, _)| self.drive_selected.contains(i))
+            .count();
+        let mut unselected_left = global::MAX_SHOWN_GROUPS.saturating_sub(selected_count);
+        let kept = all
+            .into_iter()
+            .filter(|(i, _)| {
+                if self.drive_selected.contains(i) {
+                    true
+                } else if unselected_left > 0 {
+                    unselected_left -= 1;
+                    true
+                } else {
+                    false
+                }
+            })
+            .collect();
+        (kept, total)
     }
 
     fn drive_status_row(&self) -> RowView {
@@ -308,19 +353,31 @@ impl CleanupState {
                 "No full-disk file types selected",
                 "Select at least one file type in Options to scan local fixed drives.".to_string(),
             )
+        } else if self.busy() && self.clean_view == CleanView::Analyzed {
+            if self.clean_text.starts_with("Scanning ") {
+                ("Scanning local fixed drives", self.clean_text.clone())
+            } else {
+                (
+                    "Waiting for catalog scan",
+                    format!(
+                        "Will scan local fixed drives for {}.",
+                        self.drive_prefs.short_note()
+                    ),
+                )
+            }
+        } else if self.clean_view == CleanView::Analyzed
+            && (self.drive_found.cancelled
+                || matches!(self.clean_end, Some(CleanEnd::Cancelled | CleanEnd::Died)))
+        {
+            (
+                "Full-disk scan stopped early",
+                "Run Analyze again to scan the remaining drives.".to_string(),
+            )
         } else if self.clean_view == CleanView::Analyzed && self.drive_ran {
             (
                 "No extra files found on local drives",
                 "Matching files are already covered by the categories above or none were found."
                     .to_string(),
-            )
-        } else if self.busy() && self.clean_view == CleanView::Analyzed {
-            (
-                "Waiting for catalog scan",
-                format!(
-                    "Will scan local fixed drives for {}.",
-                    self.drive_prefs.short_note()
-                ),
             )
         } else {
             (
@@ -342,7 +399,7 @@ impl CleanupState {
                 ("status".into(), sub),
                 ("automatic cleaning".into(), AUTO_MANUAL.into()),
             ],
-            ..blank_row("drive-scan:status".into(), RowKind::Item)
+            ..blank_row(DRIVE_STATUS_ROW.into(), RowKind::Item)
         }
     }
 
@@ -449,14 +506,13 @@ impl CleanupState {
                 }
                 Members::DriveScan => {
                     let mut entries = Vec::new();
-                    if self.clean_view == CleanView::Analyzed && self.drive_ran {
+                    if self.clean_view == CleanView::Analyzed
+                        && self.drive_ran
+                        && self.drive_prefs.enabled
+                    {
                         let available = !self.busy() && !self.confirm_clean;
                         let prefix = self.drive_row_prefix();
-                        let kept: Vec<(usize, &global::Group)> = self
-                            .drive_matches()
-                            .into_iter()
-                            .take(global::MAX_SHOWN_GROUPS)
-                            .collect();
+                        let (kept, _) = self.visible_drive_matches();
                         for &kind in global::KIND_ORDER {
                             let kind_groups: Vec<(usize, &global::Group)> = kept
                                 .iter()
@@ -555,16 +611,38 @@ impl CleanupState {
             .entries
             .iter()
             .any(|e| e.row.kind == RowKind::Item && e.row.level == Some(LevelView::Caution));
+        let (cells, bytes) = if analysed
+            && g.id == DRIVE_SCAN_GROUP
+            && self.clean_view == CleanView::Analyzed
+            && self.drive_ran
+            && self.drive_prefs.enabled
+        {
+            let matched = self.drive_matches();
+            let total_files: u64 = matched
+                .iter()
+                .map(|(_, group)| group.count)
+                .fold(0u64, u64::saturating_add);
+            let total_bytes: u64 = matched
+                .iter()
+                .map(|(_, group)| group.bytes)
+                .fold(0u64, u64::saturating_add);
+            (vec![sys::fmt_count(total_files)], Some(total_bytes))
+        } else {
+            (
+                if analysed {
+                    vec![sys::fmt_count(g.entries.iter().map(|e| e.files).sum())]
+                } else {
+                    Vec::new()
+                },
+                analysed.then(|| g.entries.iter().filter_map(|e| e.row.bytes).sum()),
+            )
+        };
         RowView {
             check,
             enabled: check != Check::None && !busy,
             name: g.name.clone(),
-            cells: if analysed {
-                vec![sys::fmt_count(g.entries.iter().map(|e| e.files).sum())]
-            } else {
-                Vec::new()
-            },
-            bytes: analysed.then(|| g.entries.iter().filter_map(|e| e.row.bytes).sum()),
+            cells,
+            bytes,
             why: caution.then(|| CAUTION_BOX.to_string()),
             ..blank_row(g.id.clone(), RowKind::Group)
         }
@@ -825,7 +903,7 @@ impl CleanupState {
                 },
                 OptionView::Toggle {
                     id: "driveCaches".into(),
-                    label: "Generated caches (GPU, shader, code cache, __pycache__)".into(),
+                    label: "Generated caches (GPU, shader, code cache, npm)".into(),
                     on: self.drive_prefs.caches,
                     enabled: sub_enabled,
                     hint: None,
@@ -863,7 +941,7 @@ impl CleanupState {
         }
         if let Some(e) = &self.store_err {
             v.push(OptionView::Text {
-                text: format!("Choices not saved: {e}"),
+                text: e.clone(),
                 tone: Tone::Error,
                 hint: None,
             });
@@ -1016,14 +1094,14 @@ impl CleanupState {
         if let Some(text) = analysis_title(false, self.clean_end).1 {
             push(Tone::Error, text.into());
         }
-        if self.global_enabled && self.drive_ran {
-            let matched = self.drive_matches().len();
-            if matched > global::MAX_SHOWN_GROUPS {
+        if self.global_enabled && self.drive_ran && self.drive_prefs.enabled {
+            let (kept, matched) = self.visible_drive_matches();
+            if matched > kept.len() {
                 push(
                     Tone::Info,
                     format!(
-                        "Showing the {} largest matching folders on local drives (out of {}). Use Search to narrow the list.",
-                        sys::fmt_count(global::MAX_SHOWN_GROUPS as u64),
+                        "Showing the {} largest matching folders on local drives (out of {}). Selected folders stay visible. Use Search to narrow the list.",
+                        sys::fmt_count(kept.len() as u64),
                         sys::fmt_count(matched as u64),
                     ),
                 );
@@ -1179,9 +1257,9 @@ impl CleanupState {
                 buttons.push(button("previousFiles", "Previous files", start > 0, false));
                 buttons.push(button("nextFiles", "Next files", end < total, false));
             }
-            self.confirm_rows
+            self.confirm_drive_files
                 .iter()
-                .chain(&self.confirm_drive_files)
+                .chain(&self.confirm_rows)
                 .skip(start)
                 .take(global::REVIEW_PAGE_SIZE)
                 .cloned()

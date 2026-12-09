@@ -101,9 +101,10 @@ export function bulkCheck(view: SectionView): Check {
   const grouped = view.rows.some((r) => r.kind === 'group');
   // An item is a top row, or a project in its folder; a child (a project's folder to clean) is not one of the boxes.
   const boxes = view.rows.filter((r) => (grouped ? r.kind === 'group' : r.kind === 'item') && r.check !== 'none' && r.enabled);
-  if (boxes.length === 0) return 'none';
+  const anyTicked = grouped && view.rows.some((r) => r.kind === 'item' && r.enabled && r.check === 'on');
+  if (boxes.length === 0) return anyTicked ? 'on' : 'none';
   if (boxes.every((r) => r.check === 'on')) return 'on';
-  return boxes.every((r) => r.check === 'off') ? 'off' : 'mixed';
+  return boxes.every((r) => r.check === 'off') ? (anyTicked ? 'mixed' : 'off') : 'mixed';
 }
 
 export interface Gate {
