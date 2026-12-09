@@ -595,7 +595,7 @@ fn cleanup_view_report_and_items_after_cleaning() {
     st.clean_job = Some(rx);
     st.clean_view = CleanView::Cleaned;
     st.clean_cancel = Some((xiox_cleaner::Cancel::default(), Arc::new(AtomicBool::new(false))));
-    st.clean_chosen = Chosen { cats: vec![1, 3], others: vec![("native:clipboard".into(), "Clipboard".into()), ("t_tool/history".into(), "Toolchain – History".into())] };
+    st.clean_chosen = Chosen { cats: vec![1, 3], others: vec![("native:clipboard".into(), "Clipboard".into()), ("t_tool/history".into(), "Toolchain – History".into())], ..Default::default() };
     let locked = PathBuf::from(r"C:\t\a.tmp");
     tx.send(CleanMsg::Progress("Cleaning – Recycle Bin".into(), 0.5)).unwrap();
     let cat = cleaner::Cleaned { freed: 100, removed: 4, failed: 1, dirs: 2, failures: vec![(locked.clone(), "in uso".into())], cancelled: false };
@@ -655,7 +655,7 @@ fn cleanup_view_report_and_items_after_cleaning() {
     let (tx, rx) = std::sync::mpsc::channel();
     st.clean_job = Some(rx);
     st.clean_view = CleanView::Cleaned;
-    st.clean_chosen = Chosen { cats: vec![1], others: vec![] };
+    st.clean_chosen = Chosen { cats: vec![1], others: vec![], ..Default::default() };
     st.clean_cancel = Some((xiox_cleaner::Cancel::default(), Arc::new(AtomicBool::new(false))));
     st.cancel_job().unwrap();
     assert_eq!(view(&st, false).status.badge, "Cancelling");
@@ -1156,7 +1156,17 @@ fn a_saved_file_is_applied_over_the_defaults() {
 #[test]
 fn only_what_differs_from_the_defaults_is_written() {
     let st = defaults();
-    assert_eq!(prefs::Prefs::capture(&st.clean_sel, &st.rule_sel, &st.natives, st.only_old, st.hide_empty), prefs::Prefs::default());
+    assert_eq!(
+        prefs::Prefs::capture(
+            &st.clean_sel,
+            &st.rule_sel,
+            &st.natives,
+            st.only_old,
+            st.hide_empty,
+            st.drive_prefs,
+        ),
+        prefs::Prefs::default()
+    );
 }
 
 /// Every intent that changes a choice writes it, and the next start (whose rules have not loaded yet)

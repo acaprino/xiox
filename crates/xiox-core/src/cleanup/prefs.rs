@@ -3,6 +3,7 @@
 //! item that a later version adds starts at its own default, and the options of rules that have not
 //! loaded yet (Winapp2 arrives after the window) keep their keys as they are.
 
+use crate::cleanup::global::DriveScanPrefs;
 use crate::{cleaner, native, rules};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
@@ -20,11 +21,18 @@ pub struct Prefs {
     pub items: BTreeMap<String, bool>,
     pub only_old: bool,
     pub hide_empty: bool,
+    pub drive_scan: DriveScanPrefs,
 }
 
 impl Default for Prefs {
     fn default() -> Self {
-        Prefs { categories: BTreeMap::new(), items: BTreeMap::new(), only_old: true, hide_empty: true }
+        Prefs {
+            categories: BTreeMap::new(),
+            items: BTreeMap::new(),
+            only_old: true,
+            hide_empty: true,
+            drive_scan: DriveScanPrefs::default(),
+        }
     }
 }
 
@@ -52,6 +60,7 @@ impl Prefs {
         natives: &[native::NativeItem],
         only_old: bool,
         hide_empty: bool,
+        drive_scan: DriveScanPrefs,
     ) -> Prefs {
         let categories = cleaner::CATEGORIES
             .iter()
@@ -62,12 +71,25 @@ impl Prefs {
         let defaults = rules::native_defaults(natives);
         let on = chosen.difference(&defaults).map(|k| (k.clone(), true));
         let off = defaults.difference(chosen).map(|k| (k.clone(), false));
-        Prefs { categories, items: on.chain(off).collect(), only_old, hide_empty }
+        Prefs {
+            categories,
+            items: on.chain(off).collect(),
+            only_old,
+            hide_empty,
+            drive_scan,
+        }
     }
 
     /// Applies the choices over the defaults. A category name `CATEGORIES` no longer has is ignored; an
     /// unknown item key is harmless in `chosen`, as only the rows the list shows are read from it.
-    pub fn apply(&self, sel: &mut [bool], chosen: &mut HashSet<String>, only_old: &mut bool, hide_empty: &mut bool) {
+    pub fn apply(
+        &self,
+        sel: &mut [bool],
+        chosen: &mut HashSet<String>,
+        only_old: &mut bool,
+        hide_empty: &mut bool,
+        drive_scan: &mut DriveScanPrefs,
+    ) {
         for (c, on) in cleaner::CATEGORIES.iter().zip(sel.iter_mut()) {
             *on = self.category_selected(c);
         }
@@ -80,5 +102,6 @@ impl Prefs {
         }
         *only_old = self.only_old;
         *hide_empty = self.hide_empty;
+        *drive_scan = self.drive_scan;
     }
 }

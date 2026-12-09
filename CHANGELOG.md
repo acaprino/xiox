@@ -3,6 +3,12 @@
 One section per release, newest first: `## <version>` and what changed for whoever uses the app. The section of the
 version the files hold is the release's notes on GitHub; the pull request into main is refused without it.
 
+## 0.5.0
+
+- **Cleanup → Analyze** now runs both the built-in catalog and the full-disk scan in one pass, replacing the separate **Find files on all drives** button. Extra files discovered across local fixed drives appear under the **All drives** category in Cleanup, deduplicated from items already covered by built-in categories and rules.
+- Choose what the full-disk scan looks for in **Cleanup → Options**: toggle **Scan all drives for extra files** and pick any combination of temporary files (`.tmp`, `.temp`), logs and diagnostics (`.log`, `.dmp`, `.etl`), generated caches (GPU, shader, code cache, npm), or review-only folders (backups, sessions, offline web data — off by default). Your choices are remembered across restarts.
+- Discovered folders start unticked at the Caution level, stay excluded from Select all, automatic cleaning, and "Don't ask again", and always list their individual file paths first in the confirmation dialog (paginated in batches of 50). Selected folders remain visible when clearing Search, and the cleanup report summarizes failures beyond the first 50 files.
+
 ## 0.4.0
 
 - Use **Cleanup → Find files on all drives** to discover logs, temporary files, crash dumps, and caches across local fixed drives, including paths outside the built-in cleanup list. Results show the folder, file count, and size.

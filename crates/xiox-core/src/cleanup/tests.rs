@@ -73,6 +73,7 @@ fn clean_report_lists_skipped_interrupted_and_never_started_items() {
             ("native:dns".into(), "Cache DNS".into()),
             ("x/y".into(), "Edge – Cache".into()),
         ],
+        ..Default::default()
     };
     let r = clean_report(&cleaned, &natives, &rules, &chosen, 10, CleanEnd::Cancelled);
     assert!(r.failed.is_empty(), "{:?}", r.failed);
@@ -104,7 +105,7 @@ fn dead_cleaning_thread_still_builds_the_report() {
     app.clean_job = Some(rx);
     app.clean_view = CleanView::Cleaned;
     app.clean_cancel = Some((xiox_cleaner::Cancel::default(), Arc::new(AtomicBool::new(false))));
-    app.clean_chosen = Chosen { cats: vec![1, 3], others: vec![("native:dns".into(), "Cache DNS".into())] };
+    app.clean_chosen = Chosen { cats: vec![1, 3], others: vec![("native:dns".into(), "Cache DNS".into())], ..Default::default() };
     let c = cleaner::Cleaned { freed: 100, removed: 2, ..Default::default() };
     tx.send(CleanMsg::Cleaned(1, cleaner::Found::default(), c)).unwrap();
     app.poll();

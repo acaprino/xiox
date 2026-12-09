@@ -255,13 +255,12 @@ impl Core {
         let st = &mut self.cleanup;
         let confirmed = &mut self.confirmations;
         match i {
-            CleanupIntent::DriveSearch { action } => st.global_intent(action, n),
-            CleanupIntent::RefreshProcesses if st.global_active() => Ok(()),
-            _ if st.global_active() => Err("Return to Cleanup to use its regular actions.".into()),
             CleanupIntent::Toggle { row } => st.toggle(&row),
             CleanupIntent::SelectAll { on } => st.select_all(on),
             CleanupIntent::SetOnlyOld { on } => st.set_only_old(on),
             CleanupIntent::SetHideEmpty { on } => st.set_hide_empty(on),
+            CleanupIntent::SetDriveScan { on } => st.set_drive_scan(on),
+            CleanupIntent::SetDriveType { target, on } => st.set_drive_type(target, on),
             CleanupIntent::Search { text } => {
                 st.set_search(&text);
                 Ok(())
@@ -270,6 +269,7 @@ impl Core {
             CleanupIntent::OpenConfirm => st.open_or_skip_confirm(n, confirmed),
             CleanupIntent::SetAck { on } => st.set_ack(on),
             CleanupIntent::SetRemember { on } => st.set_remember(on),
+            CleanupIntent::ReviewPage { next } => st.set_review_page(next),
             // `confirm` can return Ok(()) when nothing started (the analysis went stale and the
             // warning is on the view): the caller always gets the view and reads it.
             CleanupIntent::Confirm => {
