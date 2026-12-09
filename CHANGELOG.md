@@ -3,6 +3,10 @@
 One section per release, newest first: `## <version>` and what changed for whoever uses the app. The section of the
 version the files hold is the release's notes on GitHub; the pull request into main is refused without it.
 
+## 0.5.1
+
+- Updated the desktop app to Imago 0.0.5 and Sigrid 0.0.25, adding animation and sound controls in Settings.
+
 ## 0.5.0
 
 - **Cleanup → Analyze** now runs both the built-in catalog and the full-disk scan in one pass, replacing the separate **Find files on all drives** button. Extra files discovered across local fixed drives appear under the **All drives** category in Cleanup, deduplicated from items already covered by built-in categories and rules.
