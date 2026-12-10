@@ -19,7 +19,7 @@ use windows_sys::Win32::System::Threading::{
 };
 use windows_sys::Win32::UI::Shell::{
     ExtractIconExW, NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_INFO, NIM_ADD, NIM_DELETE, NIM_MODIFY, NIN_BALLOONUSERCLICK, NOTIFYICONDATAW,
-    Shell_NotifyIconW, ShellExecuteW,
+    QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotificationState, Shell_NotifyIconW, ShellExecuteW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AllowSetForegroundWindow, AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow, DispatchMessageW, FindWindowW,
@@ -76,6 +76,15 @@ fn wide(s: impl AsRef<OsStr>) -> Vec<u16> {
 pub fn go_background() {
     // SAFETY: the pseudo handle of this process. A refusal leaves the priority the parent gave.
     unsafe { SetPriorityClass(GetCurrentProcess(), PROCESS_MODE_BACKGROUND_BEGIN) };
+}
+
+/// A full-screen program, a game or a presentation has the screen. Windows holds its own notifications back then,
+/// and an automatic cleaning waits: `false` when Windows does not say.
+pub fn screen_taken() -> bool {
+    let mut state = 0;
+    // SAFETY: a valid out pointer.
+    let answered = unsafe { SHQueryUserNotificationState(&mut state) } >= 0;
+    answered && matches!(state, QUNS_BUSY | QUNS_RUNNING_D3D_FULL_SCREEN | QUNS_PRESENTATION_MODE)
 }
 
 /// This process runs raised; `true` also when the token cannot be read, so that it then ends.

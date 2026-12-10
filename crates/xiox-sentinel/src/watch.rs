@@ -14,7 +14,7 @@ use xiox_model::{Alert, path_key};
 use xiox_sentinel::check::{Outcome, alerts};
 use xiox_sentinel::disks::{DiskSample, check as check_disk, low_threshold};
 use xiox_sentinel::jobs::run_child;
-use xiox_sentinel::schedule::{Job, clean_due, first_clean, next};
+use xiox_sentinel::schedule::{Job, Reason, clean_reason, first_clean, next};
 use xiox_sentinel::size;
 use xiox_sentinel::state::State;
 
@@ -57,13 +57,16 @@ pub fn start(dir: &Path, paused: Arc<AtomicBool>, tell: impl Fn(Vec<Alert>) + Se
                 state.cleaned_at = first_clean(every, now);
                 let _ = state.save(&path);
             }
-            // Never while a window is open: it may be analyzing or cleaning the same folders.
-            let clean = auto.enabled
-                && clean_due(state.cleaned_at, every, started, now, schedule.enabled_at_ms)
-                && crate::win::running_pid(&window).is_none();
-            let new = if clean {
+            // Never while a window is open: it may be analyzing or cleaning the same folders. Nor while a full-screen
+            // program or a presentation has the screen: the cleaning waits for it to end.
+            let clean = auto
+                .enabled
+                .then(|| clean_reason(state.cleaned_at, every, started, now, schedule.enabled_at_ms, profile_disk_low()))
+                .flatten()
+                .filter(|_| crate::win::running_pid(&window).is_none() && !crate::win::screen_taken());
+            let new = if let Some(reason) = clean {
                 state.cleaned_at = now;
-                run_clean(now)
+                run_clean(now, reason)
             } else {
                 let Some(job) = settings.watch.then(|| next(&state, started, now)).flatten() else { continue };
                 run(&mut state, job, now)
@@ -81,7 +84,7 @@ pub fn start(dir: &Path, paused: Arc<AtomicBool>, tell: impl Fn(Vec<Alert>) + Se
 }
 
 /// The automatic cleaning, in a child of its own, and what it did.
-fn run_clean(now: i64) -> Vec<Alert> {
+fn run_clean(now: i64, reason: Reason) -> Vec<Alert> {
     let report: Option<Report> = run_child(&[OsStr::new("--clean")], "", CHILD_LIMIT).and_then(|text| serde_json::from_str(&text).ok());
     let Some(report) = report else {
         return vec![Alert { at_ms: now, title: "Automatic cleaning".into(), text: "Automatic cleaning did not finish.".into() }];
@@ -89,7 +92,11 @@ fn run_clean(now: i64) -> Vec<Alert> {
     if report.files == 0 && report.failed == 0 && report.skipped.is_empty() {
         return Vec::new();
     }
-    let mut text = format!("Cleaned automatically: {} freed ({} files).", size(report.freed), report.files);
+    let lead = match reason {
+        Reason::Schedule => "Cleaned automatically",
+        Reason::LowSpace => "The disk was nearly full, so it was cleaned ahead of schedule",
+    };
+    let mut text = format!("{lead}: {} freed ({} files).", size(report.freed), report.files);
     if report.failed > 0 {
         text.push_str(&format!(" {} files could not be deleted.", report.failed));
     }
@@ -146,16 +153,28 @@ fn low(total: u64) -> u64 {
     forced.map_or_else(|| low_threshold(total), |gb| gb.saturating_mul(xiox_sentinel::disks::GB))
 }
 
+/// The space free to this user on the disk that holds `folder`, and the size of that disk.
+fn space(folder: &Path) -> Option<(u64, u64)> {
+    let folder: Vec<u16> = folder.as_os_str().to_string_lossy().encode_utf16().chain(Some(0)).collect();
+    let (mut free, mut total) = (0u64, 0u64);
+    // SAFETY: a nul-terminated path and two valid out pointers; the third is not asked.
+    let ok = unsafe { GetDiskFreeSpaceExW(folder.as_ptr(), &mut free, &mut total, std::ptr::null_mut()) };
+    (ok != 0 && total > 0).then_some((free, total))
+}
+
 /// The fixed drives that answer, with their size and the space free to this user.
 fn samples() -> Vec<DiskSample> {
     xiox_disktree::fixed_drives()
         .iter()
-        .filter_map(|drive| {
-            let root: Vec<u16> = drive.root().as_os_str().to_string_lossy().encode_utf16().chain(Some(0)).collect();
-            let (mut free, mut total) = (0u64, 0u64);
-            // SAFETY: a nul-terminated path and two valid out pointers; the third is not asked.
-            let ok = unsafe { GetDiskFreeSpaceExW(root.as_ptr(), &mut free, &mut total, std::ptr::null_mut()) };
-            (ok != 0 && total > 0).then_some(DiskSample { letter: drive.letter, total, free })
-        })
+        .filter_map(|drive| space(&drive.root()).map(|(free, total)| DiskSample { letter: drive.letter, total, free }))
         .collect()
+}
+
+/// Whether the disk of the profile is nearly full: the one an automatic cleaning relieves, since it works in the
+/// profile only.
+fn profile_disk_low() -> bool {
+    std::env::var_os("USERPROFILE")
+        .filter(|profile| !profile.is_empty())
+        .and_then(|profile| space(Path::new(&profile)))
+        .is_some_and(|(free, total)| free < low(total))
 }
