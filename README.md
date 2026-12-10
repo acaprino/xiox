@@ -118,10 +118,11 @@ xiox observe C:\work\sampleapp --mcp           # a read-only MCP server on stdio
 | **Cleanup** | temporary files, caches, browser data, logs; the Winapp2-style rules catalog and the embedded developer cleaners |
 | **Registry** | scan for broken entries, back them up as a `.reg` file, fix the ones you ticked |
 | **Developers** | one view over every project on the PC: builds, worktrees, archived agent sessions, with the same blocks as `xiox clean` |
-| **Storage** | where the space of each drive goes, folder by folder |
+| **Storage** | where the space of each drive goes, folder by folder; it removes nothing, and opens a folder in Explorer or adds it to Developers |
 | **Programs** | removes desktop programs and Microsoft Store apps completely: their uninstaller first, then what they left behind, reviewed and backed up; with the tray's recording on, also everything an installation created |
+| **Settings** | `Appearance` (theme, glass, motion, sound), `Confirmations`, `Sentinel` (the tray icon: `Keep Xiox in the tray`, `Start with Windows`, `Watch for growth`, `Record installations`, `Clean automatically`) and `About Xiox` |
 
-The look follows the suite: a violet-black stage, steel-blue frames with cut corners, amber type, two sidebars (sections, then categories) and the detail of the selected row under the list. It is dark only and English only.
+The look and the frame are the suite's (Imago's shell, Sigrid's components): the views in the title bar, the categories or lists of the view in a sidebar, and the details of the selected row, the options and a map of the list in a panel at the side (`i`, `o`, `m`). It is dark until you choose light, with the switch in the title bar or the palette (`Ctrl+K`). It is English only.
 
 <p align="center">
   <img src="docs/assets/screenshots/developers.png" alt="The Developers section: projects with their build folders" width="100%">
@@ -139,13 +140,13 @@ The look follows the suite: a violet-black stage, steel-blue frames with cut cor
 
 <p align="center"><sub>The desktop app, rendered here with sample data.</sub></p>
 
-- **Nothing is removed without a confirmation.** Every clean opens a dialog that lists what will run and its warnings; items at the `caution` level need the box "I have read the warnings" ticked first.
-- **Keyboard first.** `↑` `↓` move, `space` toggles, `a` analyzes, `Enter` cleans (and asks first), `Esc` closes a dialog, `?` opens About. Every control is also reachable with `Tab`.
+- **Nothing is removed without a confirmation, unless you ask.** Every clean opens a dialog that lists what will run and its warnings; items at the `caution` level need the box `I have read the warnings` ticked first. In Cleanup and Developers the box `Don't ask again for these items` skips the dialog for those same items until `Restore confirmations` in Settings; `Clean automatically` in Settings has the tray delete the eligible files of the Cleanup selection without asking.
+- **Keyboard first.** `↑` `↓` move, `Space` ticks, `←` `→` fold, `a` analyzes, `Enter` runs the main action of the view (a clean asks first), `Esc` cancels a job or closes a dialog, `s` orders the list, `i`, `o` and `m` show the details, the options and the map, `Ctrl+K` opens the palette, `Ctrl+F` searches, `F6` goes to the next region. Every control is also reachable with `Tab`.
 - **It asks for administrator rights at start**: the registry and the system folders need them. The status bar shows `administrator` or `standard user`. The command line never asks.
-- **Same guards as the CLI.** The page only sends clicks: what can be selected or removed is decided in Rust, through the same `xiox_cleaner` guard and the fresh analysis before every removal.
+- **Same guards as the CLI.** The page only sends clicks: what can be selected or removed is decided in Rust. Developers goes through the same `xiox_cleaner` guard as `xiox clean` and refuses a cleanup planned from an analysis older than 30 minutes; the leftovers of Programs are checked again against the never-remove rules of `xiox-uninstall` right before each one goes.
 - **No network from the window**, apart from the Winapp2 rules update, which runs in the engine as before.
 
-**[User guide: docs/xiox-desktop.md](docs/xiox-desktop.md)**: the three sections, the keys, what each warning means, the options, limits.
+**[User guide: docs/xiox-desktop.md](docs/xiox-desktop.md)**: the sections, the keys, what each warning means, the options, limits.
 
 ## Safety
 
@@ -168,22 +169,22 @@ git clone https://github.com/acaprino/xiox.git
 cd xiox
 npm ci
 npm run desktop:release
-cargo build --release --locked -p xiox-cli
+cargo build --release --locked -p xiox-cli -p xiox-sentinel
 ```
 
-Binaries land in `target\release\`: `xiox-ui.exe` (desktop app, built by Tauri without an installer) and `xiox.exe` (command line). On a small machine build with `CARGO_BUILD_JOBS=1`: the Tauri build is long and memory-hungry.
+Binaries land in `target\release\`: `xiox-ui.exe` (desktop app, built by Tauri without an installer), `xiox.exe` (command line) and `xiox-sentinel.exe` (the tray icon: it records installations for Programs, watches for growth and cleans automatically). On a small machine build with `CARGO_BUILD_JOBS=1`: the Tauri build is long and memory-hungry.
 
 `build-release.bat` makes a production build with `.github\scripts\build.mjs`, the build the release runs, from what `.github\release.json` says (both release builds with `--locked`, 4 parallel jobs by default): `xiox-ui.exe`, `xiox.exe`, `xiox-sentinel.exe` and `mukade.exe` in `release\`, with the installer in `release\installer\` where Inno Setup 6 is installed. Then it installs `release\` into `D:\Software\Xiox` (waiting while Xiox runs from there); cargo's `target\` stays as the build cache. Options: `--no-install` (stop at `release\`), `--target <folder>` (another install folder), `--jobs N`. Every app of the suite has the same script.
 
 Tests:
 
 ```text
-cargo test --workspace --exclude mukade   # the engine, the state machines and the Tauri commands
+cargo test --workspace --locked           # the engine, the state machines and the Tauri commands
 npm test                                  # the TypeScript of the page
 npm run smoke                             # the page in a browser on sample data: screenshots, focus, fit, language
 ```
 
-The workspace is the Rust engine as crates: `xiox-git` (git queries), `xiox-scanner` and `xiox-engine` (what exists and what it is), `xiox-cleaner` (the only code that removes), `xiox-project` (per-project analysis and cleaning), `xiox-sessions` and `xiox-mukade` (agent sessions), `xiox-rules` (the Winapp2-style catalog), `xiox-core` (the state of the three sections, shared by every front end), `xiox-cli`, and `apps/desktop` (the Tauri app: `src-tauri` is the Rust side, `src` the TypeScript page).
+The workspace is the Rust engine as crates: `xiox-model` (the shared contract), `xiox-git` (git queries), `xiox-scanner` and `xiox-engine` (what exists and what it is), `xiox-disktree` (folder sizes from the NTFS MFT), `xiox-cleaner` (the guarded removal of files and folders), `xiox-project` (per-project analysis and cleaning), `xiox-observer` (the core of `xiox observe`), `xiox-sessions` and `xiox-mukade` (agent sessions), `xiox-rules` (the Winapp2-style catalog), `xiox-uninstall` (installed programs, their leftovers and the install monitor), `xiox-app` (settings and the developer scan without a window), `xiox-core` (the state of the sections, shared by every front end), `xiox-cli`, `xiox-sentinel` (the tray program), and `apps/desktop` (the Tauri app: `src-tauri` is the Rust side, `src` the TypeScript page).
 
 ## Roadmap
 
@@ -208,4 +209,4 @@ Early, in daily use by its author. Contributions are not open yet. License: [Apa
 
 ---
 
-<p align="center"><sub>Design notes live in <a href="docs/superpowers">docs/superpowers</a>. The logo and the interface take their cut corners and amber type from the options menu of the video game <em>Oni</em>; the logo is described <a href="docs/assets/branding/xiox-logo-generation.md">here</a>.</sub></p>
+<p align="center"><sub>Design notes live in <a href="docs/superpowers">docs/superpowers</a>. The logo takes its cut corners and amber type from the options menu of the video game <em>Oni</em>; the logo is described <a href="docs/assets/branding/xiox-logo-generation.md">here</a>.</sub></p>
