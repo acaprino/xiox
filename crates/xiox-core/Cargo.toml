@@ -13,6 +13,7 @@ xiox-disktree = { path = "../xiox-disktree" }
 xiox-project = { path = "../xiox-project" }
 xiox-mukade = { path = "../xiox-mukade" }
 xiox-sessions = { path = "../xiox-sessions" }
+xiox-uninstall = { path = "../xiox-uninstall" }
 serde = { version = "1", features = ["derive"] }
 # Same version and features as xiox-mukade: local dates in the Developers tables.
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }

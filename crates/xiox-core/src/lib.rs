@@ -19,6 +19,7 @@ mod live_checks;
 pub mod native;
 pub mod netcreds;
 pub mod notify;
+pub mod programs;
 pub mod pump;
 pub mod regbackup;
 pub mod registry;

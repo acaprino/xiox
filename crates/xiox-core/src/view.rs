@@ -488,6 +488,69 @@ pub enum RegistryIntent {
     CloseDialog,
 }
 
+/// The three lists of Programs: desktop programs, Store apps, installations the monitor recorded.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum ProgramsCategory {
+    Desktop,
+    Store,
+    Installs,
+}
+
+/// What the Programs page can ask. `row` is a row id of the view on screen: `p:<program>` in the lists,
+/// `l:<log>` among the installations, `x:<n>` and `g:<n>` in the review of the leftovers.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub enum ProgramsIntent {
+    Select {
+        category: ProgramsCategory,
+    },
+    Analyze,
+    Search {
+        text: String,
+    },
+    SetShowSystem {
+        on: bool,
+    },
+    SetQuiet {
+        on: bool,
+    },
+    SetBackup {
+        on: bool,
+    },
+    SetRecycle {
+        on: bool,
+    },
+    /// Opens the question before a program's removal; `force` skips its own uninstaller.
+    OpenConfirm {
+        row: String,
+        force: bool,
+    },
+    /// Shows what a recorded installation created and is still there.
+    Review {
+        row: String,
+    },
+    DeleteLog {
+        row: String,
+    },
+    Toggle {
+        row: String,
+    },
+    SelectAll {
+        on: bool,
+    },
+    /// Opens the question before the ticked leftovers are removed.
+    OpenRemove,
+    Confirm,
+    CloseDialog,
+}
+
+
 /// The three lists of Developers: `projects` | `worktrees` | `sessions`.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]

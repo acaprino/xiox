@@ -4762,6 +4762,7 @@ dependencies = [
  "xiox-project",
  "xiox-rules",
  "xiox-sessions",
+ "xiox-uninstall",
 ]
 
 [[package]]

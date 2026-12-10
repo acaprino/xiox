@@ -16,6 +16,7 @@
 //! * [`clean`]: backup, removal (Recycle Bin or permanent, delete at restart), restore;
 //! * [`monitor`] and [`watch`]: snapshots before and after an install, their difference, the logs,
 //!   and the state machine that tells when an installer starts and ends;
+//! * [`uninstaller`]: the program's own removal, and the wait for it;
 //! * [`system`]: the few Windows calls (processes, the shell, the restart queue), absent elsewhere.
 
 pub mod clean;
@@ -29,6 +30,7 @@ pub mod registry;
 pub mod scan;
 pub mod store;
 pub mod system;
+pub mod uninstaller;
 pub mod watch;
 
 pub use leftover::{Kind, Leftover};
