@@ -21,6 +21,7 @@ const MAP_HINT: Record<SectionView['section'], string> = {
   developers: 'A tile is a row of the list, as large as its size. Press one to go to its row.',
   storage: 'A tile is a folder or a file, as large as its size on disk; its share is of what the list shows. Press a folder to open it.',
   registry: '',
+  programs: 'A tile is a row of the list, as large as its size. Press one to go to its row.',
 };
 
 /** The list as a map: a tile for each item with a size. A press enters a folder of Storage, and elsewhere takes the list to the row. */

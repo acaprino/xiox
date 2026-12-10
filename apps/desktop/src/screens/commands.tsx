@@ -47,6 +47,11 @@ export function useXioxCommands(c: Controller): void {
   useAction(c, view, 'open');
   useAction(c, view, 'addDev');
   useAction(c, view, 'cancel');
+  useAction(c, view, 'uninstall');
+  useAction(c, view, 'force');
+  useAction(c, view, 'review');
+  useAction(c, view, 'deleteLog');
+  useAction(c, view, 'remove');
   useCommand({ id: COMMAND.sort, label: 'Order by the next column', group: 'List', keys: 's', icon: <Icon name="moveDown" />, when: listed, run: () => c.cycleSort(false) });
   useCommand({ id: COMMAND.sortReverse, label: 'Turn the order round', group: 'List', keys: 'Shift+S', icon: <Icon name="moveUp" />, when: listed, run: () => c.cycleSort(true) });
   useCommand({ id: COMMAND.details, label: 'Show the details of the row', group: 'List', keys: 'i', icon: <Icon name="info" />, when: listed, checked: c.ui.inspector === 'details', run: () => c.toggleInspector('details') });

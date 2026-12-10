@@ -1772,6 +1772,584 @@
     "state": "highlights",
     "fraction": null
    }
+  },
+  {
+   "note": "programs: starts idle, before any listing",
+   "op": "show",
+   "section": "programs",
+   "expect": {
+    "state": "idle",
+    "rev": 1
+   }
+  },
+  {
+   "note": "nothing to uninstall before the lists are read",
+   "op": "intent",
+   "section": "programs",
+   "intent": {
+    "kind": "openConfirm",
+    "row": "p:HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Zapper",
+    "force": false
+   },
+   "expect": {
+    "state": "idle",
+    "dialog": false,
+    "rev": 2
+   }
+  },
+  {
+   "note": "programs: Find programs reads the lists",
+   "op": "intent",
+   "section": "programs",
+   "intent": {
+    "kind": "analyze"
+   },
+   "expect": {
+    "state": "listing",
+    "fraction": 0
+   }
+  },
+  {
+   "note": "the lists are frozen while they are read",
+   "op": "intent",
+   "section": "programs",
+   "intent": {
+    "kind": "select",
+    "category": "store"
+   },
+   "expect": {
+    "state": "listing"
+   }
+  },
+  {
+   "op": "tick",
+   "pushed": [
+    {
+     "section": "programs",
+     "state": "listing",
+     "fraction": 0.3333333333333333
+    }
+   ]
+  },
+  {
+   "op": "tick",
+   "pushed": [
+    {
+     "section": "programs",
+     "state": "listing",
+     "fraction": 0.6666666666666666
+    }
+   ]
+  },
+  {
+   "op": "tick",
+   "pushed": [
+    {
+     "section": "programs",
+     "state": "listing",
+     "fraction": 1
+    }
+   ]
+  },
+  {
+   "note": "the listing lands on the desktop programs",
+   "op": "tick",
+   "pushed": [
+    {
+     "section": "programs",
+     "state": "desktop",
+     "fraction": null
+    }
+   ]
+  },
+  {
+   "note": "a list of programs has no boxes",
+   "op": "intent",
+   "section": "programs",
+   "intent": {
+    "kind": "toggle",
+    "row": "p:HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Zapper"
+   },
+   "expect": {
+    "state": "desktop",
+    "dialog": false
+   }
+  },
+  {
+   "op": "intent",
+   "section": "programs",
+   "intent": {
+    "kind": "select",
+    "category": "store"
+   },
+   "expect": {
+    "state": "store",
+    "active": "store"
+   }
+  },
+  {
+   "note": "a Store app has no uninstaller to skip",
+   "op": "intent",
+   "section": "programs",
+   "intent": {
+    "kind": "openConfirm",
+    "row": "p:store:Contoso.Notes_2.0.0.0_x64__8wekyb3d8bbwe",
+    "force": true
+   },
+   "expect": {
+    "state": "store",
+    "dialog": false
+   }
+  },
+  {
+   "note": "a row that is not listed is refused",
+   "op": "intent",
+   "section": "programs",
+   "intent": {
+    "kind": "openConfirm",
+    "row": "p:nothing",
+    "force": false
+   },
+   "expect": {
+    "state": "store",
+    "dialog": false
+   }
+  },
+  {
+   "note": "the question before Windows removes the app",
+   "op": "intent",
+   "section": "programs",
+   "intent": {
+    "kind": "openConfirm",
+    "row": "p:store:Contoso.Notes_2.0.0.0_x64__8wekyb3d8bbwe",
+    "force": false
+   },
+   "expect": {
+    "state": "confirm",
+    "dialog": true
+   }
+  },
+  {
+   "note": "a question freezes the lists",
+   "op": "intent",
+   "section": "programs",
+   "intent": {
+    "kind": "select",
+    "category": "desktop"
+   },
+   "expect": {
+    "state": "confirm"
+   }
+  },
+  {
+   "note": "Cancel goes back to the list it was asked from",
+   "op": "intent",
+   "section": "programs",
+   "intent": {
+    "kind": "closeDialog"
+   },
+   "expect": {
+    "state": "store",
+    "dialog": false,
+    "active": "store"
+   }
+  },
+  {
+   "op": "intent",
+   "section": "programs",
+   "intent": {
+    "kind": "select",
+    "category": "installs"
+   },
+   "expect": {
+    "state": "installs",
+    "active": "installs"
+   }
+  },
+  {
+   "note": "the leftovers of a recorded install are checked",
+   "op": "intent",
+   "section": "programs",
+   "intent": {
+    "kind": "review",
+    "row": "l:20261201-101500"
+   },
+   "expect": {
+    "state": "checking",
+    "fraction": 0
+   }
+  },
+  {
+   "op": "tick",
+   "pushed": [
+    {
+     "section": "programs",
+     "state": "checking",
+     "fraction": 0.3333333333333333
+    }
+   ]
+  },
+  {
+   "op": "tick",
+   "pushed": [
+    {
+     "section": "programs",
+     "state": "checking",
+     "fraction": 0.6666666666666666
+    }
+   ]
+  },
+  {
+   "op": "tick",
+   "pushed": [
+    {
+     "section": "programs",
+     "state": "checking",
+     "fraction": 1
+    }
+   ]
+  },
+  {
+   "note": "and offered for review",
+   "op": "tick",
+   "pushed": [
+    {
+     "section": "programs",
+     "state": "review",
+     "fraction": null
+    }
+   ]
+  },
+  {
+   "note": "no new listing over a review",
+   "op": "intent",
+   "section": "programs",
+   "intent": {
+    "kind": "analyze"
+   },
+   "expect": {
+    "state": "review"
+   }
+  },
+  {
+   "op": "intent",
+   "section": "programs",
+   "intent": {
+    "kind": "toggle",
+    "row": "x:0"
+   },
+   "expect": {
+    "state": "review",
+    "checks": {
+     "x:0": "off",
+     "g:0": "mixed"
+    }
+   }
+  },
+  {
+   "note": "select all ticks every leftover",
+   "op": "intent",
+   "section": "programs",
+   "intent": {
+    "kind": "selectAll",
+    "on": true
+   },
+   "expect": {
+    "state": "review",
+    "checks": {
+     "x:0": "on",
+     "x:2": "on",
+     "g:0": "on",
+     "g:1": "on"
+    }
+   }
+  },
+  {
+   "note": "the question before the leftovers go",
+   "op": "intent",
+   "section": "programs",
+   "intent": {
+    "kind": "openRemove"
+   },
+   "expect": {
+    "state": "remove",
+    "dialog": true
+   }
+  },
+  {
+   "note": "the question freezes the ticks",
+   "op": "intent",
+   "section": "programs",
+   "intent": {
+    "kind": "toggle",
+    "row": "x:0"
+   },
+   "expect": {
+    "state": "remove",
+    "checks": {
+     "x:0": "on"
+    }
+   }
+  },
+  {
+   "note": "Cancel goes back to the review",
+   "op": "intent",
+   "section": "programs",
+   "intent": {
+    "kind": "closeDialog"
+   },
+   "expect": {
+    "state": "review",
+    "dialog": false
+   }
+  },
+  {
+   "op": "intent",
+   "section": "programs",
+   "intent": {
+    "kind": "openRemove"
+   },
+   "expect": {
+    "state": "remove",
+    "dialog": true
+   }
+  },
+  {
+   "note": "the leftovers are removed",
+   "op": "intent",
+   "section": "programs",
+   "intent": {
+    "kind": "confirm"
+   },
+   "expect": {
+    "state": "removing",
+    "fraction": 0
+   }
+  },
+  {
+   "op": "tick",
+   "pushed": [
+    {
+     "section": "programs",
+     "state": "removing",
+     "fraction": 0.3333333333333333
+    }
+   ]
+  },
+  {
+   "op": "tick",
+   "pushed": [
+    {
+     "section": "programs",
+     "state": "removing",
+     "fraction": 0.6666666666666666
+    }
+   ]
+  },
+  {
+   "op": "tick",
+   "pushed": [
+    {
+     "section": "programs",
+     "state": "removing",
+     "fraction": 1
+    }
+   ]
+  },
+  {
+   "note": "the removal ends on its report",
+   "op": "tick",
+   "pushed": [
+    {
+     "section": "programs",
+     "state": "report",
+     "fraction": null
+    }
+   ]
+  },
+  {
+   "note": "no new listing over a report: it is closed first",
+   "op": "intent",
+   "section": "programs",
+   "intent": {
+    "kind": "analyze"
+   },
+   "expect": {
+    "state": "report",
+    "report": true
+   }
+  },
+  {
+   "note": "closing the report reads the lists again",
+   "op": "intent",
+   "section": "programs",
+   "intent": {
+    "kind": "closeDialog"
+   },
+   "expect": {
+    "state": "listing",
+    "report": false
+   }
+  },
+  {
+   "op": "tick",
+   "pushed": [
+    {
+     "section": "programs",
+     "state": "listing",
+     "fraction": 0.3333333333333333
+    }
+   ]
+  },
+  {
+   "op": "tick",
+   "pushed": [
+    {
+     "section": "programs",
+     "state": "listing",
+     "fraction": 0.6666666666666666
+    }
+   ]
+  },
+  {
+   "op": "tick",
+   "pushed": [
+    {
+     "section": "programs",
+     "state": "listing",
+     "fraction": 1
+    }
+   ]
+  },
+  {
+   "note": "the lists are back",
+   "op": "tick",
+   "pushed": [
+    {
+     "section": "programs",
+     "state": "desktop",
+     "fraction": null
+    }
+   ]
+  },
+  {
+   "note": "a desktop program can be removed without its uninstaller",
+   "op": "intent",
+   "section": "programs",
+   "intent": {
+    "kind": "openConfirm",
+    "row": "p:HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Zapper",
+    "force": true
+   },
+   "expect": {
+    "state": "confirm",
+    "dialog": true
+   }
+  },
+  {
+   "note": "the program is removed",
+   "op": "intent",
+   "section": "programs",
+   "intent": {
+    "kind": "confirm"
+   },
+   "expect": {
+    "state": "uninstalling",
+    "fraction": 0
+   }
+  },
+  {
+   "op": "tick",
+   "pushed": [
+    {
+     "section": "programs",
+     "state": "uninstalling",
+     "fraction": 0.3333333333333333
+    }
+   ]
+  },
+  {
+   "op": "tick",
+   "pushed": [
+    {
+     "section": "programs",
+     "state": "uninstalling",
+     "fraction": 0.6666666666666666
+    }
+   ]
+  },
+  {
+   "op": "tick",
+   "pushed": [
+    {
+     "section": "programs",
+     "state": "uninstalling",
+     "fraction": 1
+    }
+   ]
+  },
+  {
+   "note": "then what it left is offered for review",
+   "op": "tick",
+   "pushed": [
+    {
+     "section": "programs",
+     "state": "review",
+     "fraction": null
+    }
+   ]
+  },
+  {
+   "note": "keeping the leftovers reads the lists again",
+   "op": "intent",
+   "section": "programs",
+   "intent": {
+    "kind": "closeDialog"
+   },
+   "expect": {
+    "state": "listing"
+   }
+  },
+  {
+   "op": "tick",
+   "pushed": [
+    {
+     "section": "programs",
+     "state": "listing",
+     "fraction": 0.3333333333333333
+    }
+   ]
+  },
+  {
+   "op": "tick",
+   "pushed": [
+    {
+     "section": "programs",
+     "state": "listing",
+     "fraction": 0.6666666666666666
+    }
+   ]
+  },
+  {
+   "op": "tick",
+   "pushed": [
+    {
+     "section": "programs",
+     "state": "listing",
+     "fraction": 1
+    }
+   ]
+  },
+  {
+   "note": "the lists are back again",
+   "op": "tick",
+   "pushed": [
+    {
+     "section": "programs",
+     "state": "desktop",
+     "fraction": null
+    }
+   ]
   }
  ]
 }

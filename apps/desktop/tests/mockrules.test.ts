@@ -304,3 +304,27 @@ test('the intent script replays on the model', () => {
     matches(view, model.stateOf(step.section), step.expect ?? {}, where);
   });
 });
+
+test('Programs: a review and a report stop a new listing, a Store app is never forced, the lists have nothing to tick', () => {
+  const model = fresh();
+  const zapper = 'p:HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Zapper';
+  const notes = 'p:store:Contoso.Notes_2.0.0.0_x64__8wekyb3d8bbwe';
+  for (const name of ['review', 'remove', 'report', 'confirm', 'uninstalling', 'removing']) {
+    model.go('programs', name);
+    model.intent('programs', { kind: 'analyze' });
+    assert.equal(model.stateOf('programs'), name, `analyze over programs:${name}`);
+  }
+  model.go('programs', 'store');
+  model.intent('programs', { kind: 'openConfirm', row: notes, force: true });
+  assert.equal(model.stateOf('programs'), 'store');
+  model.go('programs', 'desktop');
+  const before = checks(model.view('programs'));
+  assert.deepEqual(checks(model.intent('programs', { kind: 'toggle', row: zapper })), before);
+  model.intent('programs', { kind: 'openConfirm', row: zapper, force: true });
+  assert.equal(model.stateOf('programs'), 'confirm');
+  model.intent('programs', { kind: 'closeDialog' });
+  assert.equal(model.stateOf('programs'), 'desktop', 'a question goes back to its list');
+  model.go('programs', 'installs');
+  const forgotten = model.intent('programs', { kind: 'deleteLog', row: 'l:20261128-183000' });
+  assert.deepEqual(forgotten.rows.map((r) => r.id), ['l:20261201-101500']);
+});

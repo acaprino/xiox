@@ -4,7 +4,7 @@
 import { groupSizes, orderFor, rowParents, sortRows, sortStorageTree, visibleRows, type SortKey } from './rows.ts';
 import type { Check, RowView, SectionId, SectionView } from './types.ts';
 
-export const SECTION_ORDER: readonly SectionId[] = ['cleanup', 'registry', 'developers', 'storage'];
+export const SECTION_ORDER: readonly SectionId[] = ['cleanup', 'registry', 'developers', 'storage', 'programs'];
 
 export interface UiState {
   section: SectionId;

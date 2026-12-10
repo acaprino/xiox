@@ -30,11 +30,12 @@ const TICK_MS: u64 = 200;
 /// Ticks a fake job shows its fraction for before it lands (`TICKS` of the mock).
 const TICKS: u32 = 3;
 
-const SECTIONS: [SectionId; 4] = [
+const SECTIONS: [SectionId; 5] = [
     SectionId::Cleanup,
     SectionId::Registry,
     SectionId::Developers,
     SectionId::Storage,
+    SectionId::Programs,
 ];
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -50,9 +51,11 @@ pub struct Fixture {
 
 fn initial(s: SectionId) -> &'static str {
     match s {
-        SectionId::Cleanup | SectionId::Registry | SectionId::Developers | SectionId::Storage => {
-            "idle"
-        }
+        SectionId::Cleanup
+        | SectionId::Registry
+        | SectionId::Developers
+        | SectionId::Storage
+        | SectionId::Programs => "idle",
     }
 }
 
@@ -62,6 +65,7 @@ fn home(s: SectionId) -> &'static str {
         SectionId::Cleanup | SectionId::Registry => "analyzed",
         SectionId::Developers => "projects",
         SectionId::Storage => "highlights",
+        SectionId::Programs => "desktop",
     }
 }
 
@@ -72,11 +76,14 @@ fn analyzed(s: SectionId) -> &'static [&'static str] {
         SectionId::Registry => &["analyzed"],
         SectionId::Developers => &["projects", "worktrees", "copies", "sessions"],
         SectionId::Storage => &[],
+        SectionId::Programs => &["desktop", "store"],
     }
 }
 
 const DEV_CATEGORIES: [&str; 4] = ["projects", "worktrees", "copies", "sessions"];
 const STORAGE_VIEWS: [&str; 4] = ["highlights", "drive", "drive-d", "highlight-folder"];
+/// The lists of Programs, and the states its Analyze starts from.
+const PROGRAM_LISTS: [&str; 3] = ["desktop", "store", "installs"];
 
 /// The state a busy state lands on after its ticks; `None`: the state is not busy.
 fn lands(s: SectionId, state: &str) -> Option<&'static str> {
@@ -88,6 +95,9 @@ fn lands(s: SectionId, state: &str) -> Option<&'static str> {
         (SectionId::Developers, "analyzing") => Some("projects"),
         (SectionId::Developers, "cleaning") => Some("report"),
         (SectionId::Storage, "analyzing") => Some("highlights"),
+        (SectionId::Programs, "listing") => Some("desktop"),
+        (SectionId::Programs, "checking" | "uninstalling") => Some("review"),
+        (SectionId::Programs, "removing") => Some("report"),
         _ => None,
     }
 }
@@ -96,13 +106,16 @@ fn analyze_busy(s: SectionId) -> &'static str {
     match s {
         SectionId::Cleanup | SectionId::Developers | SectionId::Storage => "analyzing",
         SectionId::Registry => "scanning",
+        SectionId::Programs => "listing",
     }
 }
 
 /// The intent that starts the section's analysis.
 fn analyze_kind(s: SectionId) -> &'static str {
     match s {
-        SectionId::Cleanup | SectionId::Developers | SectionId::Storage => "analyze",
+        SectionId::Cleanup | SectionId::Developers | SectionId::Storage | SectionId::Programs => {
+            "analyze"
+        }
         SectionId::Registry => "scan",
     }
 }
@@ -520,6 +533,10 @@ impl FakeModel {
     fn apply(&mut self, s: SectionId, intent: &Value) {
         let here = self.state[&s].clone();
         let kind = intent["kind"].as_str().unwrap_or("");
+        if s == SectionId::Programs {
+            self.apply_programs(&here, kind, intent);
+            return;
+        }
         if s == SectionId::Developers && matches!(kind, "toggle" | "selectAll" | "openConfirm") {
             let expected = intent["drive"]
                 .as_str()
@@ -654,6 +671,91 @@ impl FakeModel {
                     self.go_to(s, &to);
                 }
             }
+        }
+    }
+
+    /// The machine of Programs (`mockmodel.ts` header, PROGRAMS).
+    fn apply_programs(&mut self, here: &str, kind: &str, intent: &Value) {
+        let s = SectionId::Programs;
+        let row = intent["row"].as_str().unwrap_or("");
+        let listed = |m: &FakeModel| m.current(s).rows.iter().any(|r| r.id == row);
+        let button = |m: &FakeModel, id: &str| {
+            m.current(s)
+                .dialog
+                .as_ref()
+                .is_some_and(|d| d.buttons.iter().any(|b| b.id == id && b.enabled))
+        };
+        match kind {
+            "analyze" => {
+                if here != "idle" && !PROGRAM_LISTS.contains(&here) {
+                    return;
+                }
+                self.back.insert(s, here.to_string());
+                self.go_to(s, "listing");
+            }
+            "select" => {
+                let category = intent["category"].as_str().unwrap_or("");
+                if PROGRAM_LISTS.contains(&here) && PROGRAM_LISTS.contains(&category) {
+                    self.go_to(s, category);
+                }
+            }
+            "openConfirm" => {
+                let force = intent["force"].as_bool().unwrap_or(false);
+                if !analyzed(s).contains(&here)
+                    || !self.action_enabled(s, "uninstall")
+                    || !listed(self)
+                    || (force && here == "store")
+                {
+                    return;
+                }
+                self.back.insert(s, here.to_string());
+                self.go_to(s, dialog_state(s));
+            }
+            "review" => {
+                if here == "installs" && listed(self) {
+                    self.go_to(s, "checking");
+                }
+            }
+            "deleteLog" => {
+                if here == "installs" && listed(self) {
+                    self.current_mut(s).rows.retain(|r| r.id != row);
+                }
+            }
+            "toggle" => {
+                if here == "review" {
+                    self.toggle(s, row);
+                }
+            }
+            "selectAll" => {
+                if here == "review" && self.current(s).bulk {
+                    self.select_all(s, intent["on"].as_bool().unwrap_or(false));
+                }
+            }
+            "openRemove" => {
+                if here == "review" && self.action_enabled(s, "remove") {
+                    self.go_to(s, "remove");
+                }
+            }
+            "confirm" => {
+                if here == "confirm" && button(self, "uninstall") {
+                    self.go_to(s, "uninstalling");
+                } else if here == "remove" && button(self, "remove") {
+                    self.go_to(s, "removing");
+                }
+            }
+            "closeDialog" => match here {
+                "confirm" => {
+                    let to = self.back.get(&s).cloned().unwrap_or_else(|| home(s).to_string());
+                    self.go_to(s, &to);
+                }
+                "remove" => self.go_to(s, "review"),
+                "review" | "report" => {
+                    self.back.remove(&s);
+                    self.go_to(s, "listing");
+                }
+                _ => {}
+            },
+            _ => {}
         }
     }
 
@@ -863,6 +965,10 @@ impl Backend for FakeBackend {
         self.intent(SectionId::Storage, &i)
     }
 
+    fn programs(&self, i: ProgramsIntent) -> CmdResult<SectionView> {
+        self.intent(SectionId::Programs, &i)
+    }
+
     /// The fixtures have no extra folder to add: the view stays as it is.
     fn add_root(&self, _dir: PathBuf) -> CmdResult<SectionView> {
         Ok(self.model().view(SectionId::Developers))
@@ -895,7 +1001,7 @@ mod tests {
     }
 
     /// Every state of the table of `mockmodel.ts`.
-    const STATES: [(SectionId, &[&str]); 4] = [
+    const STATES: [(SectionId, &[&str]); 5] = [
         (
             SectionId::Cleanup,
             &[
@@ -932,6 +1038,23 @@ mod tests {
         (
             SectionId::Storage,
             &["idle", "analyzing", "highlights", "drive"],
+        ),
+        (
+            SectionId::Programs,
+            &[
+                "idle",
+                "listing",
+                "desktop",
+                "store",
+                "installs",
+                "checking",
+                "confirm",
+                "uninstalling",
+                "review",
+                "remove",
+                "removing",
+                "report",
+            ],
         ),
     ];
 
@@ -1314,6 +1437,7 @@ mod tests {
             SectionId::Registry => serde_json::from_value::<RegistryIntent>(intent.clone()).is_ok(),
             SectionId::Developers => serde_json::from_value::<DevIntent>(intent.clone()).is_ok(),
             SectionId::Storage => serde_json::from_value::<StorageIntent>(intent.clone()).is_ok(),
+            SectionId::Programs => serde_json::from_value::<ProgramsIntent>(intent.clone()).is_ok(),
         };
         assert!(
             ok,

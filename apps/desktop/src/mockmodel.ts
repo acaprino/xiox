@@ -111,6 +111,18 @@
 // outcome on the report on screen when it can be saved: `report.saved = { text: SAVED, ok: true }`. Anything
 // else is returned as it is. A new analysis or a closed report drops it with the report.
 //
+// PROGRAMS has a machine of its own (`applyPrograms`), as its engine has stages the others lack:
+//   listing -> desktop      checking -> review      uninstalling -> review      removing -> report
+//   analyze          from idle, desktop, store or installs (never over a review, a report or a dialog) to `listing`.
+//   select{category} between desktop, store and installs.
+//   openConfirm{row, force}  from desktop or store, the row listed and `uninstall` enabled; `force` is refused on store.
+//       Goes to `confirm` (back = the list).   confirm there: `uninstalling`.
+//   review{row}      from installs, the row listed: `checking`.   deleteLog{row}: the row leaves the installs list.
+//   toggle, selectAll  in `review` only (the lists have no boxes).   openRemove: from review with `remove` enabled, to
+//       `remove`.   confirm there: `removing`.
+//   closeDialog      confirm: back to its list; remove: back to the review; a review or a report: `listing` (the
+//       engine reads the lists again after a removal and after leftovers are kept).
+//
 // `go(s, state)` jumps to a named state (smoke only): resets the tick counter and `back`.
 
 import type { AutoClean, AboutView, AnyIntent, AppInfo, Check, ConfirmationsView, DialogView, RowView, SectionId, SectionView, SentinelSettings, SentinelView } from './types.ts';
@@ -122,14 +134,15 @@ export interface Fixture {
   views: Record<SectionId, Record<string, SectionView>>;
 }
 
-const SECTIONS: readonly SectionId[] = ['cleanup', 'registry', 'developers', 'storage'];
+const SECTIONS: readonly SectionId[] = ['cleanup', 'registry', 'developers', 'storage', 'programs'];
 
-const INITIAL: Record<SectionId, string> = { cleanup: 'idle', registry: 'idle', developers: 'idle', storage: 'idle' };
-const HOME: Record<SectionId, string> = { cleanup: 'analyzed', registry: 'analyzed', developers: 'projects', storage: 'highlights' };
+const INITIAL: Record<SectionId, string> = { cleanup: 'idle', registry: 'idle', developers: 'idle', storage: 'idle', programs: 'idle' };
+const HOME: Record<SectionId, string> = { cleanup: 'analyzed', registry: 'analyzed', developers: 'projects', storage: 'highlights', programs: 'desktop' };
 const ANALYZED: Record<SectionId, readonly string[]> = {
   cleanup: ['analyzed', 'interrupted'], registry: ['analyzed'],
   developers: ['projects', 'worktrees', 'copies', 'sessions'],
   storage: ['highlights', 'drive'],
+  programs: ['desktop', 'store'],
 };
 /** What the Save as text… command writes (Rust names the real file; the page never sees a path). */
 const SAVED = 'Report saved.';
@@ -138,9 +151,10 @@ const LANDS: Record<SectionId, Record<string, string>> = {
   registry: { scanning: 'analyzed', fixing: 'fixed' },
   developers: { analyzing: 'projects', cleaning: 'report' },
   storage: { analyzing: 'highlights' },
+  programs: { listing: 'desktop', checking: 'review', uninstalling: 'review', removing: 'report' },
 };
-const ANALYZE_BUSY: Record<SectionId, string> = { cleanup: 'analyzing', registry: 'scanning', developers: 'analyzing', storage: 'analyzing' };
-const ANALYZE_KIND: Record<SectionId, string> = { cleanup: 'analyze', registry: 'scan', developers: 'analyze', storage: 'analyze' };
+const ANALYZE_BUSY: Record<SectionId, string> = { cleanup: 'analyzing', registry: 'scanning', developers: 'analyzing', storage: 'analyzing', programs: 'listing' };
+const ANALYZE_KIND: Record<SectionId, string> = { cleanup: 'analyze', registry: 'scan', developers: 'analyze', storage: 'analyze', programs: 'analyze' };
 /** The state a report is closed to (Rust `release()`: the section is empty again). */
 const EMPTY: Partial<Record<SectionId, string>> = { cleanup: 'idle', developers: 'idle' };
 /** Where `cancel` goes from a busy state: a state name, or null when that job cannot be cancelled. Missing = `back`, else Home. */
@@ -148,8 +162,10 @@ const CANCEL_TO: Partial<Record<SectionId, Record<string, string | null>>> = {
   cleanup: { analyzing: 'interrupted', cleaning: 'cancelled' },
   developers: { analyzing: null, cleaning: 'cancelled' },
 };
-const OPEN_KIND: Record<SectionId, string> = { cleanup: 'openConfirm', registry: 'openFix', developers: 'openConfirm', storage: '' };
-const DIALOG: Record<SectionId, string> = { cleanup: 'confirm', registry: 'backup', developers: 'confirm', storage: '' };
+const OPEN_KIND: Record<SectionId, string> = { cleanup: 'openConfirm', registry: 'openFix', developers: 'openConfirm', storage: '', programs: 'openConfirm' };
+const DIALOG: Record<SectionId, string> = { cleanup: 'confirm', registry: 'backup', developers: 'confirm', storage: '', programs: 'confirm' };
+/** The lists of Programs, and the states its Analyze starts from. */
+const PROGRAM_LISTS = ['desktop', 'store', 'installs'];
 const DEV_CATEGORIES = ['projects', 'worktrees', 'copies', 'sessions'];
 const STORAGE_VIEWS = ['highlights', 'drive', 'drive-d', 'highlight-folder'];
 const TICKS = 3;
@@ -202,7 +218,7 @@ export class MockModel {
   private readonly revs: Record<SectionId, number>;
   /** Where closeDialog and cancel go back to; undefined = Home. */
   private readonly back: Partial<Record<SectionId, string>> = {};
-  private readonly ticks: Record<SectionId, number> = { cleanup: 0, registry: 0, developers: 0, storage: 0 };
+  private readonly ticks: Record<SectionId, number> = { cleanup: 0, registry: 0, developers: 0, storage: 0, programs: 0 };
   private readonly storageBranches = new Set<string>();
   private developerDrive: string | null = null;
 
@@ -211,7 +227,7 @@ export class MockModel {
     // A working copy: toggles and acks change it, the fixture stays as loaded.
     this.work = structuredClone(fixture.views);
     this.state = { ...INITIAL };
-    this.revs = { cleanup: 0, registry: 0, developers: 0, storage: 0 };
+    this.revs = { cleanup: 0, registry: 0, developers: 0, storage: 0, programs: 0 };
     for (const s of SECTIONS) {
       if (!this.work[s][this.state[s]]) throw new Error(`the fixture has no ${s}:${this.state[s]}`);
     }
@@ -372,6 +388,10 @@ export class MockModel {
   private apply(s: SectionId, intent: AnyIntent): void {
     const here = this.state[s];
     const kind = intent.kind;
+    if (s === 'programs') {
+      this.applyPrograms(here, intent);
+      return;
+    }
     if (s === 'developers' && (kind === 'toggle' || kind === 'selectAll' || kind === 'openConfirm')) {
       const expected = 'drive' in intent ? intent.drive ?? null : null;
       if (expected !== this.developerDrive || (expected !== null && expected !== this.fixtureDeveloperDrive())) return;
@@ -431,6 +451,63 @@ export class MockModel {
       if (to === null) return; // a scan cannot be cancelled
       if (to !== undefined) delete this.back[s]; // the analysis is dropped: nothing to go back to
       this.goTo(s, to ?? this.back[s] ?? HOME[s]);
+    }
+  }
+
+  /** The machine of Programs (header). */
+  private applyPrograms(here: string, intent: AnyIntent): void {
+    const s: SectionId = 'programs';
+    const listed = (row: string): boolean => this.current(s).rows.some((r) => r.id === row);
+    const button = (id: string): boolean => this.current(s).dialog?.buttons.some((b) => b.id === id && b.enabled) === true;
+    switch (intent.kind) {
+      case 'analyze':
+        if (here !== 'idle' && !PROGRAM_LISTS.includes(here)) return;
+        this.back[s] = here;
+        this.goTo(s, 'listing');
+        return;
+      case 'select':
+        if ('category' in intent && PROGRAM_LISTS.includes(here) && PROGRAM_LISTS.includes(intent.category)) this.goTo(s, intent.category);
+        return;
+      case 'openConfirm':
+        if (!('row' in intent) || !('force' in intent)) return;
+        if (!ANALYZED[s].includes(here) || !this.actionEnabled(s, 'uninstall') || !listed(intent.row)) return;
+        if (intent.force && here === 'store') return;
+        this.back[s] = here;
+        this.goTo(s, DIALOG[s]);
+        return;
+      case 'review':
+        if (here === 'installs' && listed(intent.row)) this.goTo(s, 'checking');
+        return;
+      case 'deleteLog':
+        if (here === 'installs' && listed(intent.row)) {
+          const view = this.current(s);
+          view.rows = view.rows.filter((r) => r.id !== intent.row);
+        }
+        return;
+      case 'toggle':
+        if (here === 'review') this.toggle(s, intent.row);
+        return;
+      case 'selectAll':
+        if (here === 'review' && this.current(s).bulk) this.selectAll(s, intent.on);
+        return;
+      case 'openRemove':
+        if (here !== 'review' || !this.actionEnabled(s, 'remove')) return;
+        this.goTo(s, 'remove');
+        return;
+      case 'confirm':
+        if (here === 'confirm' && button('uninstall')) this.goTo(s, 'uninstalling');
+        else if (here === 'remove' && button('remove')) this.goTo(s, 'removing');
+        return;
+      case 'closeDialog':
+        if (here === 'confirm') this.goTo(s, this.back[s] ?? HOME[s]);
+        else if (here === 'remove') this.goTo(s, 'review');
+        else if (here === 'review' || here === 'report') {
+          delete this.back[s];
+          this.goTo(s, 'listing');
+        }
+        return;
+      default:
+        return;
     }
   }
 

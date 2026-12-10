@@ -11,10 +11,10 @@ const DRIVE_OPTION_TYPES: Readonly<Record<string, DriveScanKind>> = {
   driveReviewOnly: 'reviewOnly',
 };
 
-/** Top bar action ids. `focus` is the focused row id, used by Storage's read-only row actions. */
+/** Top bar action ids. `focus` is the focused row id, used by Storage's read-only row actions and by the program or install Programs acts on. */
 export function actionIntent(s: SectionId, id: string, focus?: string | null, drive?: string): AnyIntent | null {
   switch (id) {
-    case 'analyze': return s === 'cleanup' || s === 'developers' || s === 'storage' ? { kind: 'analyze' } : null;
+    case 'analyze': return s === 'cleanup' || s === 'developers' || s === 'storage' || s === 'programs' ? { kind: 'analyze' } : null;
     case 'scan': return s === 'registry' ? { kind: 'scan' } : null;
     case 'clean':
       if (s === 'developers' && drive !== undefined) return { kind: 'openConfirm', drive };
@@ -26,6 +26,12 @@ export function actionIntent(s: SectionId, id: string, focus?: string | null, dr
     case 'up': return s === 'storage' ? { kind: 'up' } : null;
     case 'open': return s === 'storage' && focus ? { kind: 'openFolder', row: focus } : null;
     case 'addDev': return s === 'storage' && focus ? { kind: 'addToDevelopers', row: focus } : null;
+    case 'uninstall': return s === 'programs' && focus ? { kind: 'openConfirm', row: focus, force: false } : null;
+    case 'force': return s === 'programs' && focus ? { kind: 'openConfirm', row: focus, force: true } : null;
+    case 'review': return s === 'programs' && focus ? { kind: 'review', row: focus } : null;
+    case 'deleteLog': return s === 'programs' && focus ? { kind: 'deleteLog', row: focus } : null;
+    case 'remove': return s === 'programs' ? { kind: 'openRemove' } : null;
+    case 'close': return s === 'programs' ? { kind: 'closeDialog' } : null;
     default: return null;
   }
 }
@@ -41,6 +47,8 @@ export function buttonIntent(s: SectionId, id: string): AnyIntent | null {
     case 'permanent': return s === 'developers' ? { kind: 'permanent' } : null;
     case 'backup': return s === 'registry' ? { kind: 'fix', backup: true } : null;
     case 'nobackup': return s === 'registry' ? { kind: 'fix', backup: false } : null;
+    case 'uninstall': return s === 'programs' ? { kind: 'confirm' } : null;
+    case 'remove': return s === 'programs' ? { kind: 'confirm' } : null;
     default: return null;
   }
 }
@@ -72,6 +80,11 @@ export function optionIntent(s: SectionId, o: OptionView, value: boolean | numbe
       if (value === 'remove') return { kind: 'removeRoot' };
       if (value === null || typeof value === 'number') return { kind: 'selectRoot', index: value };
     }
+  } else if (s === 'programs' && o.kind === 'toggle' && typeof value === 'boolean') {
+    if (o.id === 'showSystem') return { kind: 'setShowSystem', on: value };
+    if (o.id === 'quiet') return { kind: 'setQuiet', on: value };
+    if (o.id === 'backup') return { kind: 'setBackup', on: value };
+    if (o.id === 'recycle') return { kind: 'setRecycle', on: value };
   }
   return null;
 }
@@ -88,11 +101,12 @@ export function toggleIntent(s: SectionId, row: string, drive?: string): AnyInte
 export function selectIntent(s: SectionId, nav: string): AnyIntent | null {
   if (s === 'developers' && (nav === 'projects' || nav === 'worktrees' || nav === 'copies' || nav === 'sessions')) return { kind: 'select', category: nav };
   if (s === 'storage' && (nav === 'highlights' || nav.startsWith('drive:'))) return { kind: 'select', target: nav };
+  if (s === 'programs' && (nav === 'desktop' || nav === 'store' || nav === 'installs')) return { kind: 'select', category: nav };
   return null;
 }
 
 export function searchIntent(s: SectionId, text: string): AnyIntent | null {
-  return s === 'cleanup' ? { kind: 'search', text } : null;
+  return s === 'cleanup' || s === 'programs' ? { kind: 'search', text } : null;
 }
 
 /** The check box at the top of the list: every section with ticks has one (Rust ticks what can be ticked, and never a «caution» item). */

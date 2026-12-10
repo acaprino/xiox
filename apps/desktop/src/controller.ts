@@ -179,9 +179,9 @@ export class Controller {
     return this.changingDrive.has(section);
   }
 
-  /** Runs one top-bar action of `view`, passing the focused row for Storage's read-only row actions. */
+  /** Runs one top-bar action of `view`, passing the focused row for Storage's read-only row actions and the program or install Programs acts on. */
   runAction(view: SectionView, id: string): void {
-    const focus = view.section === 'storage' ? currentFocus(this.ui, view) : null;
+    const focus = view.section === 'storage' || view.section === 'programs' ? currentFocus(this.ui, view) : null;
     if ((id === 'open' || id === 'addDev') && view.rows.find((row) => row.id === focus)?.storagePage) {
       this.fail('Select a folder or file first.');
       return;

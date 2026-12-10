@@ -34920,6 +34920,3198 @@
         "report": null,
         "footer": "Read-only view: Xiox never deletes personal or system files from Storage."
       }
+    },
+    "programs": {
+      "idle": {
+        "section": "programs",
+        "rev": 1,
+        "job": null,
+        "status": {
+          "badge": "Ready",
+          "text": "Not read yet"
+        },
+        "nav": [
+          {
+            "id": "desktop",
+            "name": "Programs",
+            "note": null,
+            "bytes": null,
+            "active": true
+          },
+          {
+            "id": "store",
+            "name": "Store apps",
+            "note": null,
+            "bytes": null,
+            "active": false
+          },
+          {
+            "id": "installs",
+            "name": "Recorded installs",
+            "note": null,
+            "bytes": null,
+            "active": false
+          }
+        ],
+        "options": [
+          {
+            "kind": "toggle",
+            "id": "showSystem",
+            "label": "Show system components and apps",
+            "on": false,
+            "enabled": true,
+            "hint": null
+          },
+          {
+            "kind": "toggle",
+            "id": "quiet",
+            "label": "Use the quiet uninstaller when there is one",
+            "on": false,
+            "enabled": true,
+            "hint": "The program is removed without its questions, with its own default answers."
+          },
+          {
+            "kind": "toggle",
+            "id": "backup",
+            "label": "Back up the leftovers before removing them",
+            "on": true,
+            "enabled": true,
+            "hint": null
+          },
+          {
+            "kind": "toggle",
+            "id": "recycle",
+            "label": "Move files to the Recycle Bin",
+            "on": true,
+            "enabled": true,
+            "hint": null
+          }
+        ],
+        "title": "Installed programs",
+        "subtitle": "",
+        "columns": [
+          {
+            "title": "Name",
+            "kind": "name"
+          },
+          {
+            "title": "Publisher",
+            "kind": "cell"
+          },
+          {
+            "title": "Version",
+            "kind": "cell"
+          },
+          {
+            "title": "Installed",
+            "kind": "cell"
+          },
+          {
+            "title": "Size",
+            "kind": "size"
+          }
+        ],
+        "rows": [],
+        "bulk": false,
+        "empty": {
+          "title": "Programs",
+          "text": "Press “Find programs” to list what is installed on this PC."
+        },
+        "notices": [],
+        "warnings": [],
+        "actions": [
+          {
+            "id": "analyze",
+            "label": "Find programs",
+            "key": "a",
+            "enabled": true,
+            "primary": false
+          },
+          {
+            "id": "uninstall",
+            "label": "Uninstall",
+            "key": "Enter",
+            "enabled": false,
+            "primary": true
+          },
+          {
+            "id": "force",
+            "label": "Remove without uninstaller",
+            "key": null,
+            "enabled": false,
+            "primary": false
+          }
+        ],
+        "search": {
+          "placeholder": "Search by name or publisher",
+          "value": ""
+        },
+        "dialog": null,
+        "report": null,
+        "footer": null
+      },
+      "listing": {
+        "section": "programs",
+        "rev": 1,
+        "job": {
+          "label": "Reading the installed programs…",
+          "fraction": 0.0,
+          "detail": null
+        },
+        "status": {
+          "badge": "Reading",
+          "text": "Not read yet"
+        },
+        "nav": [
+          {
+            "id": "desktop",
+            "name": "Programs",
+            "note": null,
+            "bytes": null,
+            "active": true
+          },
+          {
+            "id": "store",
+            "name": "Store apps",
+            "note": null,
+            "bytes": null,
+            "active": false
+          },
+          {
+            "id": "installs",
+            "name": "Recorded installs",
+            "note": null,
+            "bytes": null,
+            "active": false
+          }
+        ],
+        "options": [
+          {
+            "kind": "toggle",
+            "id": "showSystem",
+            "label": "Show system components and apps",
+            "on": false,
+            "enabled": false,
+            "hint": null
+          },
+          {
+            "kind": "toggle",
+            "id": "quiet",
+            "label": "Use the quiet uninstaller when there is one",
+            "on": false,
+            "enabled": false,
+            "hint": "The program is removed without its questions, with its own default answers."
+          },
+          {
+            "kind": "toggle",
+            "id": "backup",
+            "label": "Back up the leftovers before removing them",
+            "on": true,
+            "enabled": false,
+            "hint": null
+          },
+          {
+            "kind": "toggle",
+            "id": "recycle",
+            "label": "Move files to the Recycle Bin",
+            "on": true,
+            "enabled": false,
+            "hint": null
+          }
+        ],
+        "title": "Installed programs",
+        "subtitle": "",
+        "columns": [
+          {
+            "title": "Name",
+            "kind": "name"
+          },
+          {
+            "title": "Publisher",
+            "kind": "cell"
+          },
+          {
+            "title": "Version",
+            "kind": "cell"
+          },
+          {
+            "title": "Installed",
+            "kind": "cell"
+          },
+          {
+            "title": "Size",
+            "kind": "size"
+          }
+        ],
+        "rows": [],
+        "bulk": false,
+        "empty": null,
+        "notices": [],
+        "warnings": [],
+        "actions": [
+          {
+            "id": "analyze",
+            "label": "Find programs",
+            "key": "a",
+            "enabled": false,
+            "primary": false
+          },
+          {
+            "id": "uninstall",
+            "label": "Uninstall",
+            "key": "Enter",
+            "enabled": false,
+            "primary": true
+          },
+          {
+            "id": "force",
+            "label": "Remove without uninstaller",
+            "key": null,
+            "enabled": false,
+            "primary": false
+          }
+        ],
+        "search": {
+          "placeholder": "Search by name or publisher",
+          "value": ""
+        },
+        "dialog": null,
+        "report": null,
+        "footer": null
+      },
+      "desktop": {
+        "section": "programs",
+        "rev": 1,
+        "job": null,
+        "status": {
+          "badge": "Ready",
+          "text": "5 programs · 3 Store apps · 2 recorded installs"
+        },
+        "nav": [
+          {
+            "id": "desktop",
+            "name": "Programs",
+            "note": "5 programs",
+            "bytes": null,
+            "active": true
+          },
+          {
+            "id": "store",
+            "name": "Store apps",
+            "note": "3 apps",
+            "bytes": null,
+            "active": false
+          },
+          {
+            "id": "installs",
+            "name": "Recorded installs",
+            "note": "2 installs",
+            "bytes": null,
+            "active": false
+          }
+        ],
+        "options": [
+          {
+            "kind": "toggle",
+            "id": "showSystem",
+            "label": "Show system components and apps",
+            "on": true,
+            "enabled": true,
+            "hint": null
+          },
+          {
+            "kind": "toggle",
+            "id": "quiet",
+            "label": "Use the quiet uninstaller when there is one",
+            "on": false,
+            "enabled": true,
+            "hint": "The program is removed without its questions, with its own default answers."
+          },
+          {
+            "kind": "toggle",
+            "id": "backup",
+            "label": "Back up the leftovers before removing them",
+            "on": true,
+            "enabled": true,
+            "hint": null
+          },
+          {
+            "kind": "toggle",
+            "id": "recycle",
+            "label": "Move files to the Recycle Bin",
+            "on": true,
+            "enabled": true,
+            "hint": null
+          }
+        ],
+        "title": "Installed programs",
+        "subtitle": "5 programs",
+        "columns": [
+          {
+            "title": "Name",
+            "kind": "name"
+          },
+          {
+            "title": "Publisher",
+            "kind": "cell"
+          },
+          {
+            "title": "Version",
+            "kind": "cell"
+          },
+          {
+            "title": "Installed",
+            "kind": "cell"
+          },
+          {
+            "title": "Size",
+            "kind": "size"
+          }
+        ],
+        "rows": [
+          {
+            "id": "p:HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Zapper",
+            "kind": "item",
+            "parent": null,
+            "check": "none",
+            "enabled": true,
+            "name": "Zapper",
+            "sub": "C:\\Program Files\\Zapper",
+            "level": null,
+            "cells": [
+              "Acme Software",
+              "1.0",
+              "2026-12-01"
+            ],
+            "bytes": 187695104,
+            "sizeText": null,
+            "muted": false,
+            "why": null,
+            "detail": [
+              [
+                "program",
+                "Zapper"
+              ],
+              [
+                "publisher",
+                "Acme Software"
+              ],
+              [
+                "version",
+                "1.0"
+              ],
+              [
+                "kind",
+                "Desktop program"
+              ],
+              [
+                "folder",
+                "C:\\Program Files\\Zapper"
+              ],
+              [
+                "entry",
+                "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Zapper"
+              ]
+            ],
+            "lines": []
+          },
+          {
+            "id": "p:HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Photo Archive",
+            "kind": "item",
+            "parent": null,
+            "check": "none",
+            "enabled": true,
+            "name": "Photo Archive",
+            "sub": "C:\\Program Files\\Photo Archive",
+            "level": null,
+            "cells": [
+              "Northwind Imaging",
+              "1.0",
+              "2026-12-01"
+            ],
+            "bytes": 312475648,
+            "sizeText": null,
+            "muted": false,
+            "why": null,
+            "detail": [
+              [
+                "program",
+                "Photo Archive"
+              ],
+              [
+                "publisher",
+                "Northwind Imaging"
+              ],
+              [
+                "version",
+                "1.0"
+              ],
+              [
+                "kind",
+                "Windows Installer (MSI)"
+              ],
+              [
+                "folder",
+                "C:\\Program Files\\Photo Archive"
+              ],
+              [
+                "entry",
+                "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Photo Archive"
+              ]
+            ],
+            "lines": []
+          },
+          {
+            "id": "p:HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Paintbox",
+            "kind": "item",
+            "parent": null,
+            "check": "none",
+            "enabled": true,
+            "name": "Paintbox",
+            "sub": "C:\\Program Files\\Paintbox",
+            "level": null,
+            "cells": [
+              "Colours Ltd",
+              "1.0",
+              "2026-12-01"
+            ],
+            "bytes": 96468992,
+            "sizeText": null,
+            "muted": false,
+            "why": null,
+            "detail": [
+              [
+                "program",
+                "Paintbox"
+              ],
+              [
+                "publisher",
+                "Colours Ltd"
+              ],
+              [
+                "version",
+                "1.0"
+              ],
+              [
+                "kind",
+                "Desktop program"
+              ],
+              [
+                "folder",
+                "C:\\Program Files\\Paintbox"
+              ],
+              [
+                "entry",
+                "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Paintbox"
+              ]
+            ],
+            "lines": []
+          },
+          {
+            "id": "p:HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Tidy Notes",
+            "kind": "item",
+            "parent": null,
+            "check": "none",
+            "enabled": true,
+            "name": "Tidy Notes",
+            "sub": "C:\\Program Files\\Tidy Notes",
+            "level": null,
+            "cells": [
+              "Fabrikam",
+              "1.0",
+              "2026-12-01"
+            ],
+            "bytes": 41943040,
+            "sizeText": null,
+            "muted": false,
+            "why": null,
+            "detail": [
+              [
+                "program",
+                "Tidy Notes"
+              ],
+              [
+                "publisher",
+                "Fabrikam"
+              ],
+              [
+                "version",
+                "1.0"
+              ],
+              [
+                "kind",
+                "Desktop program"
+              ],
+              [
+                "folder",
+                "C:\\Program Files\\Tidy Notes"
+              ],
+              [
+                "entry",
+                "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Tidy Notes"
+              ]
+            ],
+            "lines": []
+          },
+          {
+            "id": "p:HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Visual C++ 2015-2022 Redistributable (x64)",
+            "kind": "item",
+            "parent": null,
+            "check": "none",
+            "enabled": true,
+            "name": "Visual C++ 2015-2022 Redistributable (x64)",
+            "sub": "C:\\Program Files\\Visual C++ 2015-2022 Redistributable (x64)",
+            "level": null,
+            "cells": [
+              "Microsoft Corporation",
+              "1.0",
+              "2026-12-01"
+            ],
+            "bytes": 20971520,
+            "sizeText": null,
+            "muted": true,
+            "why": "A system component: remove it only if you know what it is for.",
+            "detail": [
+              [
+                "program",
+                "Visual C++ 2015-2022 Redistributable (x64)"
+              ],
+              [
+                "publisher",
+                "Microsoft Corporation"
+              ],
+              [
+                "version",
+                "1.0"
+              ],
+              [
+                "kind",
+                "Desktop program"
+              ],
+              [
+                "folder",
+                "C:\\Program Files\\Visual C++ 2015-2022 Redistributable (x64)"
+              ],
+              [
+                "entry",
+                "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Visual C++ 2015-2022 Redistributable (x64)"
+              ]
+            ],
+            "lines": []
+          }
+        ],
+        "bulk": false,
+        "empty": null,
+        "notices": [],
+        "warnings": [],
+        "actions": [
+          {
+            "id": "analyze",
+            "label": "Find programs",
+            "key": "a",
+            "enabled": true,
+            "primary": false
+          },
+          {
+            "id": "uninstall",
+            "label": "Uninstall",
+            "key": "Enter",
+            "enabled": true,
+            "primary": true
+          },
+          {
+            "id": "force",
+            "label": "Remove without uninstaller",
+            "key": null,
+            "enabled": true,
+            "primary": false
+          }
+        ],
+        "search": {
+          "placeholder": "Search by name or publisher",
+          "value": ""
+        },
+        "shareOf": 659554304,
+        "dialog": null,
+        "report": null,
+        "footer": null
+      },
+      "store": {
+        "section": "programs",
+        "rev": 1,
+        "job": null,
+        "status": {
+          "badge": "Ready",
+          "text": "5 programs · 3 Store apps · 2 recorded installs"
+        },
+        "nav": [
+          {
+            "id": "desktop",
+            "name": "Programs",
+            "note": "5 programs",
+            "bytes": null,
+            "active": false
+          },
+          {
+            "id": "store",
+            "name": "Store apps",
+            "note": "3 apps",
+            "bytes": null,
+            "active": true
+          },
+          {
+            "id": "installs",
+            "name": "Recorded installs",
+            "note": "2 installs",
+            "bytes": null,
+            "active": false
+          }
+        ],
+        "options": [
+          {
+            "kind": "toggle",
+            "id": "showSystem",
+            "label": "Show system components and apps",
+            "on": true,
+            "enabled": true,
+            "hint": null
+          },
+          {
+            "kind": "toggle",
+            "id": "quiet",
+            "label": "Use the quiet uninstaller when there is one",
+            "on": false,
+            "enabled": true,
+            "hint": "The program is removed without its questions, with its own default answers."
+          },
+          {
+            "kind": "toggle",
+            "id": "backup",
+            "label": "Back up the leftovers before removing them",
+            "on": true,
+            "enabled": true,
+            "hint": null
+          },
+          {
+            "kind": "toggle",
+            "id": "recycle",
+            "label": "Move files to the Recycle Bin",
+            "on": true,
+            "enabled": true,
+            "hint": null
+          }
+        ],
+        "title": "Store apps",
+        "subtitle": "3 programs",
+        "columns": [
+          {
+            "title": "Name",
+            "kind": "name"
+          },
+          {
+            "title": "Publisher",
+            "kind": "cell"
+          },
+          {
+            "title": "Version",
+            "kind": "cell"
+          },
+          {
+            "title": "Installed",
+            "kind": "cell"
+          },
+          {
+            "title": "Size",
+            "kind": "size"
+          }
+        ],
+        "rows": [
+          {
+            "id": "p:store:Contoso.Notes_2.0.0.0_x64__8wekyb3d8bbwe",
+            "kind": "item",
+            "parent": null,
+            "check": "none",
+            "enabled": true,
+            "name": "Notes",
+            "sub": null,
+            "level": null,
+            "cells": [
+              "Contoso",
+              "2.0.0.0",
+              ""
+            ],
+            "bytes": null,
+            "sizeText": null,
+            "muted": false,
+            "why": null,
+            "detail": [
+              [
+                "program",
+                "Notes"
+              ],
+              [
+                "publisher",
+                "Contoso"
+              ],
+              [
+                "version",
+                "2.0.0.0"
+              ],
+              [
+                "kind",
+                "Microsoft Store app"
+              ],
+              [
+                "entry",
+                "Contoso.Notes_2.0.0.0_x64__8wekyb3d8bbwe"
+              ]
+            ],
+            "lines": []
+          },
+          {
+            "id": "p:store:Contoso.Weather_2.0.0.0_x64__8wekyb3d8bbwe",
+            "kind": "item",
+            "parent": null,
+            "check": "none",
+            "enabled": true,
+            "name": "Weather",
+            "sub": null,
+            "level": null,
+            "cells": [
+              "Contoso",
+              "2.0.0.0",
+              ""
+            ],
+            "bytes": null,
+            "sizeText": null,
+            "muted": false,
+            "why": null,
+            "detail": [
+              [
+                "program",
+                "Weather"
+              ],
+              [
+                "publisher",
+                "Contoso"
+              ],
+              [
+                "version",
+                "2.0.0.0"
+              ],
+              [
+                "kind",
+                "Microsoft Store app"
+              ],
+              [
+                "entry",
+                "Contoso.Weather_2.0.0.0_x64__8wekyb3d8bbwe"
+              ]
+            ],
+            "lines": []
+          },
+          {
+            "id": "p:store:Contoso.Podcasts_2.0.0.0_x64__8wekyb3d8bbwe",
+            "kind": "item",
+            "parent": null,
+            "check": "none",
+            "enabled": true,
+            "name": "Podcasts",
+            "sub": null,
+            "level": null,
+            "cells": [
+              "Contoso",
+              "2.0.0.0",
+              ""
+            ],
+            "bytes": null,
+            "sizeText": null,
+            "muted": false,
+            "why": null,
+            "detail": [
+              [
+                "program",
+                "Podcasts"
+              ],
+              [
+                "publisher",
+                "Contoso"
+              ],
+              [
+                "version",
+                "2.0.0.0"
+              ],
+              [
+                "kind",
+                "Microsoft Store app"
+              ],
+              [
+                "entry",
+                "Contoso.Podcasts_2.0.0.0_x64__8wekyb3d8bbwe"
+              ]
+            ],
+            "lines": []
+          }
+        ],
+        "bulk": false,
+        "empty": null,
+        "notices": [],
+        "warnings": [],
+        "actions": [
+          {
+            "id": "analyze",
+            "label": "Find programs",
+            "key": "a",
+            "enabled": true,
+            "primary": false
+          },
+          {
+            "id": "uninstall",
+            "label": "Uninstall",
+            "key": "Enter",
+            "enabled": true,
+            "primary": true
+          }
+        ],
+        "search": {
+          "placeholder": "Search by name or publisher",
+          "value": ""
+        },
+        "dialog": null,
+        "report": null,
+        "footer": null
+      },
+      "installs": {
+        "section": "programs",
+        "rev": 1,
+        "job": null,
+        "status": {
+          "badge": "Ready",
+          "text": "5 programs · 3 Store apps · 2 recorded installs"
+        },
+        "nav": [
+          {
+            "id": "desktop",
+            "name": "Programs",
+            "note": "5 programs",
+            "bytes": null,
+            "active": false
+          },
+          {
+            "id": "store",
+            "name": "Store apps",
+            "note": "3 apps",
+            "bytes": null,
+            "active": false
+          },
+          {
+            "id": "installs",
+            "name": "Recorded installs",
+            "note": "2 installs",
+            "bytes": null,
+            "active": true
+          }
+        ],
+        "options": [
+          {
+            "kind": "toggle",
+            "id": "showSystem",
+            "label": "Show system components and apps",
+            "on": true,
+            "enabled": true,
+            "hint": null
+          },
+          {
+            "kind": "toggle",
+            "id": "quiet",
+            "label": "Use the quiet uninstaller when there is one",
+            "on": false,
+            "enabled": true,
+            "hint": "The program is removed without its questions, with its own default answers."
+          },
+          {
+            "kind": "toggle",
+            "id": "backup",
+            "label": "Back up the leftovers before removing them",
+            "on": true,
+            "enabled": true,
+            "hint": null
+          },
+          {
+            "kind": "toggle",
+            "id": "recycle",
+            "label": "Move files to the Recycle Bin",
+            "on": true,
+            "enabled": true,
+            "hint": null
+          }
+        ],
+        "title": "Recorded installs",
+        "subtitle": "2 installs",
+        "columns": [
+          {
+            "title": "Installation",
+            "kind": "name"
+          },
+          {
+            "title": "Recorded",
+            "kind": "cell"
+          },
+          {
+            "title": "Items",
+            "kind": "count"
+          },
+          {
+            "title": "Size",
+            "kind": "size"
+          }
+        ],
+        "rows": [
+          {
+            "id": "l:20261201-101500",
+            "kind": "item",
+            "parent": null,
+            "check": "none",
+            "enabled": true,
+            "name": "Zapper",
+            "sub": "setup.exe",
+            "level": null,
+            "cells": [
+              "2026-12-01 10:15",
+              "1"
+            ],
+            "bytes": null,
+            "sizeText": null,
+            "muted": false,
+            "why": null,
+            "detail": [
+              [
+                "installation",
+                "Zapper"
+              ],
+              [
+                "recorded",
+                "2026-12-01 10:15"
+              ],
+              [
+                "installer",
+                "setup.exe"
+              ],
+              [
+                "programs",
+                "Zapper"
+              ],
+              [
+                "items",
+                "1 item"
+              ]
+            ],
+            "lines": [
+              "C:\\ProgramData\\Zapper"
+            ]
+          },
+          {
+            "id": "l:20261128-183000",
+            "kind": "item",
+            "parent": null,
+            "check": "none",
+            "enabled": true,
+            "name": "Paintbox",
+            "sub": "PaintboxSetup.exe",
+            "level": null,
+            "cells": [
+              "2026-11-28 18:30",
+              "2"
+            ],
+            "bytes": null,
+            "sizeText": null,
+            "muted": false,
+            "why": null,
+            "detail": [
+              [
+                "installation",
+                "Paintbox"
+              ],
+              [
+                "recorded",
+                "2026-11-28 18:30"
+              ],
+              [
+                "installer",
+                "PaintboxSetup.exe"
+              ],
+              [
+                "programs",
+                "Paintbox"
+              ],
+              [
+                "items",
+                "2 items"
+              ]
+            ],
+            "lines": [
+              "C:\\Program Files\\Paintbox",
+              "HKLM\\SOFTWARE\\Colours Ltd\\Paintbox"
+            ]
+          }
+        ],
+        "bulk": false,
+        "empty": null,
+        "notices": [],
+        "warnings": [],
+        "actions": [
+          {
+            "id": "analyze",
+            "label": "Find programs",
+            "key": "a",
+            "enabled": true,
+            "primary": false
+          },
+          {
+            "id": "review",
+            "label": "Clean up after it",
+            "key": "Enter",
+            "enabled": true,
+            "primary": true
+          },
+          {
+            "id": "deleteLog",
+            "label": "Forget this install",
+            "key": null,
+            "enabled": true,
+            "primary": false
+          }
+        ],
+        "search": null,
+        "dialog": null,
+        "report": null,
+        "footer": null
+      },
+      "checking": {
+        "section": "programs",
+        "rev": 1,
+        "job": {
+          "label": "Checking what the installation left…",
+          "fraction": 0.0,
+          "detail": null
+        },
+        "status": {
+          "badge": "Checking",
+          "text": "5 programs · 3 Store apps · 2 recorded installs"
+        },
+        "nav": [
+          {
+            "id": "desktop",
+            "name": "Programs",
+            "note": "5 programs",
+            "bytes": null,
+            "active": false
+          },
+          {
+            "id": "store",
+            "name": "Store apps",
+            "note": "3 apps",
+            "bytes": null,
+            "active": false
+          },
+          {
+            "id": "installs",
+            "name": "Recorded installs",
+            "note": "2 installs",
+            "bytes": null,
+            "active": true
+          }
+        ],
+        "options": [
+          {
+            "kind": "toggle",
+            "id": "showSystem",
+            "label": "Show system components and apps",
+            "on": true,
+            "enabled": false,
+            "hint": null
+          },
+          {
+            "kind": "toggle",
+            "id": "quiet",
+            "label": "Use the quiet uninstaller when there is one",
+            "on": false,
+            "enabled": false,
+            "hint": "The program is removed without its questions, with its own default answers."
+          },
+          {
+            "kind": "toggle",
+            "id": "backup",
+            "label": "Back up the leftovers before removing them",
+            "on": true,
+            "enabled": false,
+            "hint": null
+          },
+          {
+            "kind": "toggle",
+            "id": "recycle",
+            "label": "Move files to the Recycle Bin",
+            "on": true,
+            "enabled": false,
+            "hint": null
+          }
+        ],
+        "title": "Recorded installs",
+        "subtitle": "2 installs",
+        "columns": [
+          {
+            "title": "Installation",
+            "kind": "name"
+          },
+          {
+            "title": "Recorded",
+            "kind": "cell"
+          },
+          {
+            "title": "Items",
+            "kind": "count"
+          },
+          {
+            "title": "Size",
+            "kind": "size"
+          }
+        ],
+        "rows": [
+          {
+            "id": "l:20261201-101500",
+            "kind": "item",
+            "parent": null,
+            "check": "none",
+            "enabled": true,
+            "name": "Zapper",
+            "sub": "setup.exe",
+            "level": null,
+            "cells": [
+              "2026-12-01 10:15",
+              "1"
+            ],
+            "bytes": null,
+            "sizeText": null,
+            "muted": false,
+            "why": null,
+            "detail": [
+              [
+                "installation",
+                "Zapper"
+              ],
+              [
+                "recorded",
+                "2026-12-01 10:15"
+              ],
+              [
+                "installer",
+                "setup.exe"
+              ],
+              [
+                "programs",
+                "Zapper"
+              ],
+              [
+                "items",
+                "1 item"
+              ]
+            ],
+            "lines": [
+              "C:\\ProgramData\\Zapper"
+            ]
+          },
+          {
+            "id": "l:20261128-183000",
+            "kind": "item",
+            "parent": null,
+            "check": "none",
+            "enabled": true,
+            "name": "Paintbox",
+            "sub": "PaintboxSetup.exe",
+            "level": null,
+            "cells": [
+              "2026-11-28 18:30",
+              "2"
+            ],
+            "bytes": null,
+            "sizeText": null,
+            "muted": false,
+            "why": null,
+            "detail": [
+              [
+                "installation",
+                "Paintbox"
+              ],
+              [
+                "recorded",
+                "2026-11-28 18:30"
+              ],
+              [
+                "installer",
+                "PaintboxSetup.exe"
+              ],
+              [
+                "programs",
+                "Paintbox"
+              ],
+              [
+                "items",
+                "2 items"
+              ]
+            ],
+            "lines": [
+              "C:\\Program Files\\Paintbox",
+              "HKLM\\SOFTWARE\\Colours Ltd\\Paintbox"
+            ]
+          }
+        ],
+        "bulk": false,
+        "empty": null,
+        "notices": [],
+        "warnings": [],
+        "actions": [
+          {
+            "id": "analyze",
+            "label": "Find programs",
+            "key": "a",
+            "enabled": false,
+            "primary": false
+          },
+          {
+            "id": "review",
+            "label": "Clean up after it",
+            "key": "Enter",
+            "enabled": false,
+            "primary": true
+          },
+          {
+            "id": "deleteLog",
+            "label": "Forget this install",
+            "key": null,
+            "enabled": false,
+            "primary": false
+          }
+        ],
+        "search": null,
+        "dialog": null,
+        "report": null,
+        "footer": null
+      },
+      "confirm": {
+        "section": "programs",
+        "rev": 1,
+        "job": null,
+        "status": {
+          "badge": "Ready",
+          "text": "5 programs · 3 Store apps · 2 recorded installs"
+        },
+        "nav": [
+          {
+            "id": "desktop",
+            "name": "Programs",
+            "note": "5 programs",
+            "bytes": null,
+            "active": true
+          },
+          {
+            "id": "store",
+            "name": "Store apps",
+            "note": "3 apps",
+            "bytes": null,
+            "active": false
+          },
+          {
+            "id": "installs",
+            "name": "Recorded installs",
+            "note": "2 installs",
+            "bytes": null,
+            "active": false
+          }
+        ],
+        "options": [
+          {
+            "kind": "toggle",
+            "id": "showSystem",
+            "label": "Show system components and apps",
+            "on": true,
+            "enabled": false,
+            "hint": null
+          },
+          {
+            "kind": "toggle",
+            "id": "quiet",
+            "label": "Use the quiet uninstaller when there is one",
+            "on": false,
+            "enabled": false,
+            "hint": "The program is removed without its questions, with its own default answers."
+          },
+          {
+            "kind": "toggle",
+            "id": "backup",
+            "label": "Back up the leftovers before removing them",
+            "on": true,
+            "enabled": false,
+            "hint": null
+          },
+          {
+            "kind": "toggle",
+            "id": "recycle",
+            "label": "Move files to the Recycle Bin",
+            "on": true,
+            "enabled": false,
+            "hint": null
+          }
+        ],
+        "title": "Installed programs",
+        "subtitle": "5 programs",
+        "columns": [
+          {
+            "title": "Name",
+            "kind": "name"
+          },
+          {
+            "title": "Publisher",
+            "kind": "cell"
+          },
+          {
+            "title": "Version",
+            "kind": "cell"
+          },
+          {
+            "title": "Installed",
+            "kind": "cell"
+          },
+          {
+            "title": "Size",
+            "kind": "size"
+          }
+        ],
+        "rows": [
+          {
+            "id": "p:HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Zapper",
+            "kind": "item",
+            "parent": null,
+            "check": "none",
+            "enabled": true,
+            "name": "Zapper",
+            "sub": "C:\\Program Files\\Zapper",
+            "level": null,
+            "cells": [
+              "Acme Software",
+              "1.0",
+              "2026-12-01"
+            ],
+            "bytes": 187695104,
+            "sizeText": null,
+            "muted": false,
+            "why": null,
+            "detail": [
+              [
+                "program",
+                "Zapper"
+              ],
+              [
+                "publisher",
+                "Acme Software"
+              ],
+              [
+                "version",
+                "1.0"
+              ],
+              [
+                "kind",
+                "Desktop program"
+              ],
+              [
+                "folder",
+                "C:\\Program Files\\Zapper"
+              ],
+              [
+                "entry",
+                "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Zapper"
+              ]
+            ],
+            "lines": []
+          },
+          {
+            "id": "p:HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Photo Archive",
+            "kind": "item",
+            "parent": null,
+            "check": "none",
+            "enabled": true,
+            "name": "Photo Archive",
+            "sub": "C:\\Program Files\\Photo Archive",
+            "level": null,
+            "cells": [
+              "Northwind Imaging",
+              "1.0",
+              "2026-12-01"
+            ],
+            "bytes": 312475648,
+            "sizeText": null,
+            "muted": false,
+            "why": null,
+            "detail": [
+              [
+                "program",
+                "Photo Archive"
+              ],
+              [
+                "publisher",
+                "Northwind Imaging"
+              ],
+              [
+                "version",
+                "1.0"
+              ],
+              [
+                "kind",
+                "Windows Installer (MSI)"
+              ],
+              [
+                "folder",
+                "C:\\Program Files\\Photo Archive"
+              ],
+              [
+                "entry",
+                "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Photo Archive"
+              ]
+            ],
+            "lines": []
+          },
+          {
+            "id": "p:HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Paintbox",
+            "kind": "item",
+            "parent": null,
+            "check": "none",
+            "enabled": true,
+            "name": "Paintbox",
+            "sub": "C:\\Program Files\\Paintbox",
+            "level": null,
+            "cells": [
+              "Colours Ltd",
+              "1.0",
+              "2026-12-01"
+            ],
+            "bytes": 96468992,
+            "sizeText": null,
+            "muted": false,
+            "why": null,
+            "detail": [
+              [
+                "program",
+                "Paintbox"
+              ],
+              [
+                "publisher",
+                "Colours Ltd"
+              ],
+              [
+                "version",
+                "1.0"
+              ],
+              [
+                "kind",
+                "Desktop program"
+              ],
+              [
+                "folder",
+                "C:\\Program Files\\Paintbox"
+              ],
+              [
+                "entry",
+                "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Paintbox"
+              ]
+            ],
+            "lines": []
+          },
+          {
+            "id": "p:HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Tidy Notes",
+            "kind": "item",
+            "parent": null,
+            "check": "none",
+            "enabled": true,
+            "name": "Tidy Notes",
+            "sub": "C:\\Program Files\\Tidy Notes",
+            "level": null,
+            "cells": [
+              "Fabrikam",
+              "1.0",
+              "2026-12-01"
+            ],
+            "bytes": 41943040,
+            "sizeText": null,
+            "muted": false,
+            "why": null,
+            "detail": [
+              [
+                "program",
+                "Tidy Notes"
+              ],
+              [
+                "publisher",
+                "Fabrikam"
+              ],
+              [
+                "version",
+                "1.0"
+              ],
+              [
+                "kind",
+                "Desktop program"
+              ],
+              [
+                "folder",
+                "C:\\Program Files\\Tidy Notes"
+              ],
+              [
+                "entry",
+                "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Tidy Notes"
+              ]
+            ],
+            "lines": []
+          },
+          {
+            "id": "p:HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Visual C++ 2015-2022 Redistributable (x64)",
+            "kind": "item",
+            "parent": null,
+            "check": "none",
+            "enabled": true,
+            "name": "Visual C++ 2015-2022 Redistributable (x64)",
+            "sub": "C:\\Program Files\\Visual C++ 2015-2022 Redistributable (x64)",
+            "level": null,
+            "cells": [
+              "Microsoft Corporation",
+              "1.0",
+              "2026-12-01"
+            ],
+            "bytes": 20971520,
+            "sizeText": null,
+            "muted": true,
+            "why": "A system component: remove it only if you know what it is for.",
+            "detail": [
+              [
+                "program",
+                "Visual C++ 2015-2022 Redistributable (x64)"
+              ],
+              [
+                "publisher",
+                "Microsoft Corporation"
+              ],
+              [
+                "version",
+                "1.0"
+              ],
+              [
+                "kind",
+                "Desktop program"
+              ],
+              [
+                "folder",
+                "C:\\Program Files\\Visual C++ 2015-2022 Redistributable (x64)"
+              ],
+              [
+                "entry",
+                "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Visual C++ 2015-2022 Redistributable (x64)"
+              ]
+            ],
+            "lines": []
+          }
+        ],
+        "bulk": false,
+        "empty": null,
+        "notices": [],
+        "warnings": [],
+        "actions": [
+          {
+            "id": "analyze",
+            "label": "Find programs",
+            "key": "a",
+            "enabled": false,
+            "primary": false
+          },
+          {
+            "id": "uninstall",
+            "label": "Uninstall",
+            "key": "Enter",
+            "enabled": false,
+            "primary": true
+          },
+          {
+            "id": "force",
+            "label": "Remove without uninstaller",
+            "key": null,
+            "enabled": false,
+            "primary": false
+          }
+        ],
+        "search": {
+          "placeholder": "Search by name or publisher",
+          "value": ""
+        },
+        "shareOf": 659554304,
+        "dialog": {
+          "id": "uninstall",
+          "title": "Uninstall Zapper?",
+          "text": [
+            "Xiox starts the program's own uninstaller: answer its questions in its window.",
+            "Then Xiox looks for what it left behind and shows it to you: nothing else is removed before you choose."
+          ],
+          "summary": [],
+          "permanent": false,
+          "rows": [
+            [
+              "program",
+              "Zapper"
+            ],
+            [
+              "publisher",
+              "Acme Software"
+            ],
+            [
+              "version",
+              "1.0"
+            ],
+            [
+              "folder",
+              "C:\\Program Files\\Zapper"
+            ]
+          ],
+          "warningsTitle": null,
+          "warnings": [],
+          "cautionTitle": null,
+          "cautions": [],
+          "ack": null,
+          "remember": null,
+          "error": null,
+          "buttons": [
+            {
+              "id": "uninstall",
+              "label": "Uninstall Zapper",
+              "enabled": true,
+              "primary": true
+            },
+            {
+              "id": "cancel",
+              "label": "Cancel",
+              "enabled": true,
+              "primary": false
+            }
+          ]
+        },
+        "report": null,
+        "footer": null
+      },
+      "uninstalling": {
+        "section": "programs",
+        "rev": 1,
+        "job": {
+          "label": "Removing the program…",
+          "fraction": 0.0,
+          "detail": null
+        },
+        "status": {
+          "badge": "Uninstalling",
+          "text": "5 programs · 3 Store apps · 2 recorded installs"
+        },
+        "nav": [
+          {
+            "id": "desktop",
+            "name": "Programs",
+            "note": "5 programs",
+            "bytes": null,
+            "active": true
+          },
+          {
+            "id": "store",
+            "name": "Store apps",
+            "note": "3 apps",
+            "bytes": null,
+            "active": false
+          },
+          {
+            "id": "installs",
+            "name": "Recorded installs",
+            "note": "2 installs",
+            "bytes": null,
+            "active": false
+          }
+        ],
+        "options": [
+          {
+            "kind": "toggle",
+            "id": "showSystem",
+            "label": "Show system components and apps",
+            "on": true,
+            "enabled": false,
+            "hint": null
+          },
+          {
+            "kind": "toggle",
+            "id": "quiet",
+            "label": "Use the quiet uninstaller when there is one",
+            "on": false,
+            "enabled": false,
+            "hint": "The program is removed without its questions, with its own default answers."
+          },
+          {
+            "kind": "toggle",
+            "id": "backup",
+            "label": "Back up the leftovers before removing them",
+            "on": true,
+            "enabled": false,
+            "hint": null
+          },
+          {
+            "kind": "toggle",
+            "id": "recycle",
+            "label": "Move files to the Recycle Bin",
+            "on": true,
+            "enabled": false,
+            "hint": null
+          }
+        ],
+        "title": "Installed programs",
+        "subtitle": "5 programs",
+        "columns": [
+          {
+            "title": "Name",
+            "kind": "name"
+          },
+          {
+            "title": "Publisher",
+            "kind": "cell"
+          },
+          {
+            "title": "Version",
+            "kind": "cell"
+          },
+          {
+            "title": "Installed",
+            "kind": "cell"
+          },
+          {
+            "title": "Size",
+            "kind": "size"
+          }
+        ],
+        "rows": [
+          {
+            "id": "p:HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Zapper",
+            "kind": "item",
+            "parent": null,
+            "check": "none",
+            "enabled": true,
+            "name": "Zapper",
+            "sub": "C:\\Program Files\\Zapper",
+            "level": null,
+            "cells": [
+              "Acme Software",
+              "1.0",
+              "2026-12-01"
+            ],
+            "bytes": 187695104,
+            "sizeText": null,
+            "muted": false,
+            "why": null,
+            "detail": [
+              [
+                "program",
+                "Zapper"
+              ],
+              [
+                "publisher",
+                "Acme Software"
+              ],
+              [
+                "version",
+                "1.0"
+              ],
+              [
+                "kind",
+                "Desktop program"
+              ],
+              [
+                "folder",
+                "C:\\Program Files\\Zapper"
+              ],
+              [
+                "entry",
+                "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Zapper"
+              ]
+            ],
+            "lines": []
+          },
+          {
+            "id": "p:HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Photo Archive",
+            "kind": "item",
+            "parent": null,
+            "check": "none",
+            "enabled": true,
+            "name": "Photo Archive",
+            "sub": "C:\\Program Files\\Photo Archive",
+            "level": null,
+            "cells": [
+              "Northwind Imaging",
+              "1.0",
+              "2026-12-01"
+            ],
+            "bytes": 312475648,
+            "sizeText": null,
+            "muted": false,
+            "why": null,
+            "detail": [
+              [
+                "program",
+                "Photo Archive"
+              ],
+              [
+                "publisher",
+                "Northwind Imaging"
+              ],
+              [
+                "version",
+                "1.0"
+              ],
+              [
+                "kind",
+                "Windows Installer (MSI)"
+              ],
+              [
+                "folder",
+                "C:\\Program Files\\Photo Archive"
+              ],
+              [
+                "entry",
+                "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Photo Archive"
+              ]
+            ],
+            "lines": []
+          },
+          {
+            "id": "p:HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Paintbox",
+            "kind": "item",
+            "parent": null,
+            "check": "none",
+            "enabled": true,
+            "name": "Paintbox",
+            "sub": "C:\\Program Files\\Paintbox",
+            "level": null,
+            "cells": [
+              "Colours Ltd",
+              "1.0",
+              "2026-12-01"
+            ],
+            "bytes": 96468992,
+            "sizeText": null,
+            "muted": false,
+            "why": null,
+            "detail": [
+              [
+                "program",
+                "Paintbox"
+              ],
+              [
+                "publisher",
+                "Colours Ltd"
+              ],
+              [
+                "version",
+                "1.0"
+              ],
+              [
+                "kind",
+                "Desktop program"
+              ],
+              [
+                "folder",
+                "C:\\Program Files\\Paintbox"
+              ],
+              [
+                "entry",
+                "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Paintbox"
+              ]
+            ],
+            "lines": []
+          },
+          {
+            "id": "p:HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Tidy Notes",
+            "kind": "item",
+            "parent": null,
+            "check": "none",
+            "enabled": true,
+            "name": "Tidy Notes",
+            "sub": "C:\\Program Files\\Tidy Notes",
+            "level": null,
+            "cells": [
+              "Fabrikam",
+              "1.0",
+              "2026-12-01"
+            ],
+            "bytes": 41943040,
+            "sizeText": null,
+            "muted": false,
+            "why": null,
+            "detail": [
+              [
+                "program",
+                "Tidy Notes"
+              ],
+              [
+                "publisher",
+                "Fabrikam"
+              ],
+              [
+                "version",
+                "1.0"
+              ],
+              [
+                "kind",
+                "Desktop program"
+              ],
+              [
+                "folder",
+                "C:\\Program Files\\Tidy Notes"
+              ],
+              [
+                "entry",
+                "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Tidy Notes"
+              ]
+            ],
+            "lines": []
+          },
+          {
+            "id": "p:HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Visual C++ 2015-2022 Redistributable (x64)",
+            "kind": "item",
+            "parent": null,
+            "check": "none",
+            "enabled": true,
+            "name": "Visual C++ 2015-2022 Redistributable (x64)",
+            "sub": "C:\\Program Files\\Visual C++ 2015-2022 Redistributable (x64)",
+            "level": null,
+            "cells": [
+              "Microsoft Corporation",
+              "1.0",
+              "2026-12-01"
+            ],
+            "bytes": 20971520,
+            "sizeText": null,
+            "muted": true,
+            "why": "A system component: remove it only if you know what it is for.",
+            "detail": [
+              [
+                "program",
+                "Visual C++ 2015-2022 Redistributable (x64)"
+              ],
+              [
+                "publisher",
+                "Microsoft Corporation"
+              ],
+              [
+                "version",
+                "1.0"
+              ],
+              [
+                "kind",
+                "Desktop program"
+              ],
+              [
+                "folder",
+                "C:\\Program Files\\Visual C++ 2015-2022 Redistributable (x64)"
+              ],
+              [
+                "entry",
+                "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Visual C++ 2015-2022 Redistributable (x64)"
+              ]
+            ],
+            "lines": []
+          }
+        ],
+        "bulk": false,
+        "empty": null,
+        "notices": [],
+        "warnings": [],
+        "actions": [
+          {
+            "id": "analyze",
+            "label": "Find programs",
+            "key": "a",
+            "enabled": false,
+            "primary": false
+          },
+          {
+            "id": "uninstall",
+            "label": "Uninstall",
+            "key": "Enter",
+            "enabled": false,
+            "primary": true
+          },
+          {
+            "id": "force",
+            "label": "Remove without uninstaller",
+            "key": null,
+            "enabled": false,
+            "primary": false
+          }
+        ],
+        "search": {
+          "placeholder": "Search by name or publisher",
+          "value": ""
+        },
+        "shareOf": 659554304,
+        "dialog": null,
+        "report": null,
+        "footer": null
+      },
+      "review": {
+        "section": "programs",
+        "rev": 1,
+        "job": null,
+        "status": {
+          "badge": "Review",
+          "text": "5 ticked · 3 KB"
+        },
+        "nav": [],
+        "options": [
+          {
+            "kind": "toggle",
+            "id": "showSystem",
+            "label": "Show system components and apps",
+            "on": true,
+            "enabled": false,
+            "hint": null
+          },
+          {
+            "kind": "toggle",
+            "id": "quiet",
+            "label": "Use the quiet uninstaller when there is one",
+            "on": false,
+            "enabled": false,
+            "hint": "The program is removed without its questions, with its own default answers."
+          },
+          {
+            "kind": "toggle",
+            "id": "backup",
+            "label": "Back up the leftovers before removing them",
+            "on": true,
+            "enabled": true,
+            "hint": null
+          },
+          {
+            "kind": "toggle",
+            "id": "recycle",
+            "label": "Move files to the Recycle Bin",
+            "on": true,
+            "enabled": true,
+            "hint": null
+          }
+        ],
+        "title": "What Zapper left behind",
+        "subtitle": "6 leftovers",
+        "columns": [
+          {
+            "title": "Leftover",
+            "kind": "name"
+          },
+          {
+            "title": "Found as",
+            "kind": "cell"
+          },
+          {
+            "title": "Size",
+            "kind": "size"
+          }
+        ],
+        "rows": [
+          {
+            "id": "g:0",
+            "kind": "header",
+            "parent": null,
+            "check": "on",
+            "enabled": true,
+            "name": "Files and folders (2)",
+            "sub": null,
+            "level": null,
+            "cells": [],
+            "bytes": 3398,
+            "sizeText": null,
+            "muted": false,
+            "why": null,
+            "detail": [],
+            "lines": []
+          },
+          {
+            "id": "x:0",
+            "kind": "item",
+            "parent": null,
+            "check": "on",
+            "enabled": true,
+            "name": "C:\\ProgramData\\Zapper",
+            "sub": null,
+            "level": "recommended",
+            "cells": [
+              "the program's data"
+            ],
+            "bytes": 2048,
+            "sizeText": null,
+            "muted": false,
+            "why": null,
+            "detail": [
+              [
+                "item",
+                "C:\\ProgramData\\Zapper"
+              ],
+              [
+                "found as",
+                "the program's data"
+              ]
+            ],
+            "lines": []
+          },
+          {
+            "id": "x:3",
+            "kind": "item",
+            "parent": null,
+            "check": "on",
+            "enabled": true,
+            "name": "C:\\Users\\Public\\Desktop\\Zapper.lnk",
+            "sub": null,
+            "level": "recommended",
+            "cells": [
+              "a shortcut to it"
+            ],
+            "bytes": 1350,
+            "sizeText": null,
+            "muted": false,
+            "why": null,
+            "detail": [
+              [
+                "item",
+                "C:\\Users\\Public\\Desktop\\Zapper.lnk"
+              ],
+              [
+                "found as",
+                "a shortcut to it"
+              ]
+            ],
+            "lines": []
+          },
+          {
+            "id": "g:1",
+            "kind": "header",
+            "parent": null,
+            "check": "mixed",
+            "enabled": true,
+            "name": "Registry (2)",
+            "sub": null,
+            "level": null,
+            "cells": [],
+            "bytes": null,
+            "sizeText": null,
+            "muted": false,
+            "why": null,
+            "detail": [],
+            "lines": []
+          },
+          {
+            "id": "x:1",
+            "kind": "item",
+            "parent": null,
+            "check": "on",
+            "enabled": true,
+            "name": "HKCU\\SOFTWARE\\Acme\\Zapper",
+            "sub": null,
+            "level": "recommended",
+            "cells": [
+              "the program's settings"
+            ],
+            "bytes": null,
+            "sizeText": null,
+            "muted": false,
+            "why": null,
+            "detail": [
+              [
+                "item",
+                "HKCU\\SOFTWARE\\Acme\\Zapper"
+              ],
+              [
+                "found as",
+                "the program's settings"
+              ]
+            ],
+            "lines": []
+          },
+          {
+            "id": "x:2",
+            "kind": "item",
+            "parent": null,
+            "check": "off",
+            "enabled": true,
+            "name": "HKCU\\SOFTWARE\\Classes\\Zapper.Document",
+            "sub": null,
+            "level": "optional",
+            "cells": [
+              "a file type"
+            ],
+            "bytes": null,
+            "sizeText": null,
+            "muted": false,
+            "why": null,
+            "detail": [
+              [
+                "item",
+                "HKCU\\SOFTWARE\\Classes\\Zapper.Document"
+              ],
+              [
+                "found as",
+                "a file type"
+              ]
+            ],
+            "lines": []
+          },
+          {
+            "id": "g:2",
+            "kind": "header",
+            "parent": null,
+            "check": "on",
+            "enabled": true,
+            "name": "Services (1)",
+            "sub": null,
+            "level": null,
+            "cells": [],
+            "bytes": null,
+            "sizeText": null,
+            "muted": false,
+            "why": null,
+            "detail": [],
+            "lines": []
+          },
+          {
+            "id": "x:4",
+            "kind": "item",
+            "parent": null,
+            "check": "on",
+            "enabled": true,
+            "name": "Service ZapperUpdate",
+            "sub": null,
+            "level": "recommended",
+            "cells": [
+              "a service that runs it"
+            ],
+            "bytes": null,
+            "sizeText": null,
+            "muted": false,
+            "why": null,
+            "detail": [
+              [
+                "item",
+                "Service ZapperUpdate"
+              ],
+              [
+                "found as",
+                "a service that runs it"
+              ]
+            ],
+            "lines": []
+          },
+          {
+            "id": "g:3",
+            "kind": "header",
+            "parent": null,
+            "check": "on",
+            "enabled": true,
+            "name": "Scheduled tasks (1)",
+            "sub": null,
+            "level": null,
+            "cells": [],
+            "bytes": null,
+            "sizeText": null,
+            "muted": false,
+            "why": null,
+            "detail": [],
+            "lines": []
+          },
+          {
+            "id": "x:5",
+            "kind": "item",
+            "parent": null,
+            "check": "on",
+            "enabled": true,
+            "name": "Task \\Acme\\Zapper Update",
+            "sub": null,
+            "level": "recommended",
+            "cells": [
+              "a task that runs it"
+            ],
+            "bytes": null,
+            "sizeText": null,
+            "muted": false,
+            "why": null,
+            "detail": [
+              [
+                "item",
+                "Task \\Acme\\Zapper Update"
+              ],
+              [
+                "found as",
+                "a task that runs it"
+              ]
+            ],
+            "lines": []
+          }
+        ],
+        "bulk": true,
+        "empty": null,
+        "notices": [],
+        "warnings": [],
+        "actions": [
+          {
+            "id": "remove",
+            "label": "Remove 5 items",
+            "key": "Enter",
+            "enabled": true,
+            "primary": true
+          },
+          {
+            "id": "close",
+            "label": "Keep them",
+            "key": "Escape",
+            "enabled": true,
+            "primary": false
+          }
+        ],
+        "search": null,
+        "dialog": null,
+        "report": null,
+        "footer": null
+      },
+      "remove": {
+        "section": "programs",
+        "rev": 1,
+        "job": null,
+        "status": {
+          "badge": "Review",
+          "text": "5 ticked · 3 KB"
+        },
+        "nav": [],
+        "options": [
+          {
+            "kind": "toggle",
+            "id": "showSystem",
+            "label": "Show system components and apps",
+            "on": true,
+            "enabled": false,
+            "hint": null
+          },
+          {
+            "kind": "toggle",
+            "id": "quiet",
+            "label": "Use the quiet uninstaller when there is one",
+            "on": false,
+            "enabled": false,
+            "hint": "The program is removed without its questions, with its own default answers."
+          },
+          {
+            "kind": "toggle",
+            "id": "backup",
+            "label": "Back up the leftovers before removing them",
+            "on": true,
+            "enabled": false,
+            "hint": null
+          },
+          {
+            "kind": "toggle",
+            "id": "recycle",
+            "label": "Move files to the Recycle Bin",
+            "on": true,
+            "enabled": false,
+            "hint": null
+          }
+        ],
+        "title": "What Zapper left behind",
+        "subtitle": "6 leftovers",
+        "columns": [
+          {
+            "title": "Leftover",
+            "kind": "name"
+          },
+          {
+            "title": "Found as",
+            "kind": "cell"
+          },
+          {
+            "title": "Size",
+            "kind": "size"
+          }
+        ],
+        "rows": [
+          {
+            "id": "g:0",
+            "kind": "header",
+            "parent": null,
+            "check": "none",
+            "enabled": false,
+            "name": "Files and folders (2)",
+            "sub": null,
+            "level": null,
+            "cells": [],
+            "bytes": 3398,
+            "sizeText": null,
+            "muted": false,
+            "why": null,
+            "detail": [],
+            "lines": []
+          },
+          {
+            "id": "x:0",
+            "kind": "item",
+            "parent": null,
+            "check": "on",
+            "enabled": false,
+            "name": "C:\\ProgramData\\Zapper",
+            "sub": null,
+            "level": "recommended",
+            "cells": [
+              "the program's data"
+            ],
+            "bytes": 2048,
+            "sizeText": null,
+            "muted": false,
+            "why": null,
+            "detail": [
+              [
+                "item",
+                "C:\\ProgramData\\Zapper"
+              ],
+              [
+                "found as",
+                "the program's data"
+              ]
+            ],
+            "lines": []
+          },
+          {
+            "id": "x:3",
+            "kind": "item",
+            "parent": null,
+            "check": "on",
+            "enabled": false,
+            "name": "C:\\Users\\Public\\Desktop\\Zapper.lnk",
+            "sub": null,
+            "level": "recommended",
+            "cells": [
+              "a shortcut to it"
+            ],
+            "bytes": 1350,
+            "sizeText": null,
+            "muted": false,
+            "why": null,
+            "detail": [
+              [
+                "item",
+                "C:\\Users\\Public\\Desktop\\Zapper.lnk"
+              ],
+              [
+                "found as",
+                "a shortcut to it"
+              ]
+            ],
+            "lines": []
+          },
+          {
+            "id": "g:1",
+            "kind": "header",
+            "parent": null,
+            "check": "none",
+            "enabled": false,
+            "name": "Registry (2)",
+            "sub": null,
+            "level": null,
+            "cells": [],
+            "bytes": null,
+            "sizeText": null,
+            "muted": false,
+            "why": null,
+            "detail": [],
+            "lines": []
+          },
+          {
+            "id": "x:1",
+            "kind": "item",
+            "parent": null,
+            "check": "on",
+            "enabled": false,
+            "name": "HKCU\\SOFTWARE\\Acme\\Zapper",
+            "sub": null,
+            "level": "recommended",
+            "cells": [
+              "the program's settings"
+            ],
+            "bytes": null,
+            "sizeText": null,
+            "muted": false,
+            "why": null,
+            "detail": [
+              [
+                "item",
+                "HKCU\\SOFTWARE\\Acme\\Zapper"
+              ],
+              [
+                "found as",
+                "the program's settings"
+              ]
+            ],
+            "lines": []
+          },
+          {
+            "id": "x:2",
+            "kind": "item",
+            "parent": null,
+            "check": "off",
+            "enabled": false,
+            "name": "HKCU\\SOFTWARE\\Classes\\Zapper.Document",
+            "sub": null,
+            "level": "optional",
+            "cells": [
+              "a file type"
+            ],
+            "bytes": null,
+            "sizeText": null,
+            "muted": false,
+            "why": null,
+            "detail": [
+              [
+                "item",
+                "HKCU\\SOFTWARE\\Classes\\Zapper.Document"
+              ],
+              [
+                "found as",
+                "a file type"
+              ]
+            ],
+            "lines": []
+          },
+          {
+            "id": "g:2",
+            "kind": "header",
+            "parent": null,
+            "check": "none",
+            "enabled": false,
+            "name": "Services (1)",
+            "sub": null,
+            "level": null,
+            "cells": [],
+            "bytes": null,
+            "sizeText": null,
+            "muted": false,
+            "why": null,
+            "detail": [],
+            "lines": []
+          },
+          {
+            "id": "x:4",
+            "kind": "item",
+            "parent": null,
+            "check": "on",
+            "enabled": false,
+            "name": "Service ZapperUpdate",
+            "sub": null,
+            "level": "recommended",
+            "cells": [
+              "a service that runs it"
+            ],
+            "bytes": null,
+            "sizeText": null,
+            "muted": false,
+            "why": null,
+            "detail": [
+              [
+                "item",
+                "Service ZapperUpdate"
+              ],
+              [
+                "found as",
+                "a service that runs it"
+              ]
+            ],
+            "lines": []
+          },
+          {
+            "id": "g:3",
+            "kind": "header",
+            "parent": null,
+            "check": "none",
+            "enabled": false,
+            "name": "Scheduled tasks (1)",
+            "sub": null,
+            "level": null,
+            "cells": [],
+            "bytes": null,
+            "sizeText": null,
+            "muted": false,
+            "why": null,
+            "detail": [],
+            "lines": []
+          },
+          {
+            "id": "x:5",
+            "kind": "item",
+            "parent": null,
+            "check": "on",
+            "enabled": false,
+            "name": "Task \\Acme\\Zapper Update",
+            "sub": null,
+            "level": "recommended",
+            "cells": [
+              "a task that runs it"
+            ],
+            "bytes": null,
+            "sizeText": null,
+            "muted": false,
+            "why": null,
+            "detail": [
+              [
+                "item",
+                "Task \\Acme\\Zapper Update"
+              ],
+              [
+                "found as",
+                "a task that runs it"
+              ]
+            ],
+            "lines": []
+          }
+        ],
+        "bulk": false,
+        "empty": null,
+        "notices": [],
+        "warnings": [],
+        "actions": [
+          {
+            "id": "remove",
+            "label": "Remove 5 items",
+            "key": "Enter",
+            "enabled": false,
+            "primary": true
+          },
+          {
+            "id": "close",
+            "label": "Keep them",
+            "key": "Escape",
+            "enabled": false,
+            "primary": false
+          }
+        ],
+        "search": null,
+        "dialog": {
+          "id": "remove",
+          "title": "Remove 5 items?",
+          "text": [
+            "Files and folders go to the Recycle Bin; registry entries, services and tasks are deleted.",
+            "A backup is saved first and can be restored; an item that cannot be copied stays where it is."
+          ],
+          "summary": [
+            "5 items · 3 KB"
+          ],
+          "permanent": false,
+          "rows": [],
+          "warningsTitle": null,
+          "warnings": [],
+          "cautionTitle": null,
+          "cautions": [],
+          "ack": null,
+          "remember": null,
+          "error": null,
+          "buttons": [
+            {
+              "id": "remove",
+              "label": "Remove 5 items",
+              "enabled": true,
+              "primary": true
+            },
+            {
+              "id": "cancel",
+              "label": "Cancel",
+              "enabled": true,
+              "primary": false
+            }
+          ]
+        },
+        "report": null,
+        "footer": null
+      },
+      "removing": {
+        "section": "programs",
+        "rev": 1,
+        "job": {
+          "label": "Removing the leftovers…",
+          "fraction": 0.0,
+          "detail": null
+        },
+        "status": {
+          "badge": "Removing",
+          "text": "5 ticked · 3 KB"
+        },
+        "nav": [],
+        "options": [
+          {
+            "kind": "toggle",
+            "id": "showSystem",
+            "label": "Show system components and apps",
+            "on": true,
+            "enabled": false,
+            "hint": null
+          },
+          {
+            "kind": "toggle",
+            "id": "quiet",
+            "label": "Use the quiet uninstaller when there is one",
+            "on": false,
+            "enabled": false,
+            "hint": "The program is removed without its questions, with its own default answers."
+          },
+          {
+            "kind": "toggle",
+            "id": "backup",
+            "label": "Back up the leftovers before removing them",
+            "on": true,
+            "enabled": false,
+            "hint": null
+          },
+          {
+            "kind": "toggle",
+            "id": "recycle",
+            "label": "Move files to the Recycle Bin",
+            "on": true,
+            "enabled": false,
+            "hint": null
+          }
+        ],
+        "title": "What Zapper left behind",
+        "subtitle": "6 leftovers",
+        "columns": [
+          {
+            "title": "Leftover",
+            "kind": "name"
+          },
+          {
+            "title": "Found as",
+            "kind": "cell"
+          },
+          {
+            "title": "Size",
+            "kind": "size"
+          }
+        ],
+        "rows": [
+          {
+            "id": "g:0",
+            "kind": "header",
+            "parent": null,
+            "check": "none",
+            "enabled": false,
+            "name": "Files and folders (2)",
+            "sub": null,
+            "level": null,
+            "cells": [],
+            "bytes": 3398,
+            "sizeText": null,
+            "muted": false,
+            "why": null,
+            "detail": [],
+            "lines": []
+          },
+          {
+            "id": "x:0",
+            "kind": "item",
+            "parent": null,
+            "check": "on",
+            "enabled": false,
+            "name": "C:\\ProgramData\\Zapper",
+            "sub": null,
+            "level": "recommended",
+            "cells": [
+              "the program's data"
+            ],
+            "bytes": 2048,
+            "sizeText": null,
+            "muted": false,
+            "why": null,
+            "detail": [
+              [
+                "item",
+                "C:\\ProgramData\\Zapper"
+              ],
+              [
+                "found as",
+                "the program's data"
+              ]
+            ],
+            "lines": []
+          },
+          {
+            "id": "x:3",
+            "kind": "item",
+            "parent": null,
+            "check": "on",
+            "enabled": false,
+            "name": "C:\\Users\\Public\\Desktop\\Zapper.lnk",
+            "sub": null,
+            "level": "recommended",
+            "cells": [
+              "a shortcut to it"
+            ],
+            "bytes": 1350,
+            "sizeText": null,
+            "muted": false,
+            "why": null,
+            "detail": [
+              [
+                "item",
+                "C:\\Users\\Public\\Desktop\\Zapper.lnk"
+              ],
+              [
+                "found as",
+                "a shortcut to it"
+              ]
+            ],
+            "lines": []
+          },
+          {
+            "id": "g:1",
+            "kind": "header",
+            "parent": null,
+            "check": "none",
+            "enabled": false,
+            "name": "Registry (2)",
+            "sub": null,
+            "level": null,
+            "cells": [],
+            "bytes": null,
+            "sizeText": null,
+            "muted": false,
+            "why": null,
+            "detail": [],
+            "lines": []
+          },
+          {
+            "id": "x:1",
+            "kind": "item",
+            "parent": null,
+            "check": "on",
+            "enabled": false,
+            "name": "HKCU\\SOFTWARE\\Acme\\Zapper",
+            "sub": null,
+            "level": "recommended",
+            "cells": [
+              "the program's settings"
+            ],
+            "bytes": null,
+            "sizeText": null,
+            "muted": false,
+            "why": null,
+            "detail": [
+              [
+                "item",
+                "HKCU\\SOFTWARE\\Acme\\Zapper"
+              ],
+              [
+                "found as",
+                "the program's settings"
+              ]
+            ],
+            "lines": []
+          },
+          {
+            "id": "x:2",
+            "kind": "item",
+            "parent": null,
+            "check": "off",
+            "enabled": false,
+            "name": "HKCU\\SOFTWARE\\Classes\\Zapper.Document",
+            "sub": null,
+            "level": "optional",
+            "cells": [
+              "a file type"
+            ],
+            "bytes": null,
+            "sizeText": null,
+            "muted": false,
+            "why": null,
+            "detail": [
+              [
+                "item",
+                "HKCU\\SOFTWARE\\Classes\\Zapper.Document"
+              ],
+              [
+                "found as",
+                "a file type"
+              ]
+            ],
+            "lines": []
+          },
+          {
+            "id": "g:2",
+            "kind": "header",
+            "parent": null,
+            "check": "none",
+            "enabled": false,
+            "name": "Services (1)",
+            "sub": null,
+            "level": null,
+            "cells": [],
+            "bytes": null,
+            "sizeText": null,
+            "muted": false,
+            "why": null,
+            "detail": [],
+            "lines": []
+          },
+          {
+            "id": "x:4",
+            "kind": "item",
+            "parent": null,
+            "check": "on",
+            "enabled": false,
+            "name": "Service ZapperUpdate",
+            "sub": null,
+            "level": "recommended",
+            "cells": [
+              "a service that runs it"
+            ],
+            "bytes": null,
+            "sizeText": null,
+            "muted": false,
+            "why": null,
+            "detail": [
+              [
+                "item",
+                "Service ZapperUpdate"
+              ],
+              [
+                "found as",
+                "a service that runs it"
+              ]
+            ],
+            "lines": []
+          },
+          {
+            "id": "g:3",
+            "kind": "header",
+            "parent": null,
+            "check": "none",
+            "enabled": false,
+            "name": "Scheduled tasks (1)",
+            "sub": null,
+            "level": null,
+            "cells": [],
+            "bytes": null,
+            "sizeText": null,
+            "muted": false,
+            "why": null,
+            "detail": [],
+            "lines": []
+          },
+          {
+            "id": "x:5",
+            "kind": "item",
+            "parent": null,
+            "check": "on",
+            "enabled": false,
+            "name": "Task \\Acme\\Zapper Update",
+            "sub": null,
+            "level": "recommended",
+            "cells": [
+              "a task that runs it"
+            ],
+            "bytes": null,
+            "sizeText": null,
+            "muted": false,
+            "why": null,
+            "detail": [
+              [
+                "item",
+                "Task \\Acme\\Zapper Update"
+              ],
+              [
+                "found as",
+                "a task that runs it"
+              ]
+            ],
+            "lines": []
+          }
+        ],
+        "bulk": false,
+        "empty": null,
+        "notices": [],
+        "warnings": [],
+        "actions": [
+          {
+            "id": "remove",
+            "label": "Remove 5 items",
+            "key": "Enter",
+            "enabled": false,
+            "primary": true
+          },
+          {
+            "id": "close",
+            "label": "Keep them",
+            "key": "Escape",
+            "enabled": false,
+            "primary": false
+          }
+        ],
+        "search": null,
+        "dialog": null,
+        "report": null,
+        "footer": null
+      },
+      "report": {
+        "section": "programs",
+        "rev": 1,
+        "job": null,
+        "status": {
+          "badge": "Done",
+          "text": "3 KB freed"
+        },
+        "nav": [],
+        "options": [
+          {
+            "kind": "toggle",
+            "id": "showSystem",
+            "label": "Show system components and apps",
+            "on": true,
+            "enabled": false,
+            "hint": null
+          },
+          {
+            "kind": "toggle",
+            "id": "quiet",
+            "label": "Use the quiet uninstaller when there is one",
+            "on": false,
+            "enabled": false,
+            "hint": "The program is removed without its questions, with its own default answers."
+          },
+          {
+            "kind": "toggle",
+            "id": "backup",
+            "label": "Back up the leftovers before removing them",
+            "on": true,
+            "enabled": true,
+            "hint": null
+          },
+          {
+            "kind": "toggle",
+            "id": "recycle",
+            "label": "Move files to the Recycle Bin",
+            "on": true,
+            "enabled": true,
+            "hint": null
+          }
+        ],
+        "title": "Zapper removed",
+        "subtitle": "",
+        "columns": [],
+        "rows": [],
+        "bulk": false,
+        "empty": null,
+        "notices": [],
+        "warnings": [],
+        "actions": [],
+        "search": null,
+        "dialog": null,
+        "report": {
+          "title": "Zapper removed",
+          "freedBytes": 3398,
+          "recycledBytes": 1350,
+          "files": 1,
+          "dirs": 1,
+          "elapsedMs": 1840,
+          "cancelled": false,
+          "notes": [
+            {
+              "tone": "info",
+              "text": "1 item is in use: Windows removes them at the next restart.",
+              "more": [
+                "C:\\ProgramData\\Zapper"
+              ]
+            },
+            {
+              "tone": "ok",
+              "text": "A backup of what was removed is kept.",
+              "more": [
+                "C:\\Users\\Ada\\AppData\\Local\\Xiox\\uninstall\\backups\\20261210-143000"
+              ]
+            }
+          ],
+          "byCategory": [
+            [
+              "Files and folders",
+              3398
+            ],
+            [
+              "Registry",
+              0
+            ],
+            [
+              "Services",
+              0
+            ],
+            [
+              "Scheduled tasks",
+              0
+            ]
+          ],
+          "skipped": [],
+          "failed": [],
+          "items": [
+            {
+              "name": "Files and folders",
+              "freedBytes": 3398,
+              "removed": 2,
+              "left": 0,
+              "note": null,
+              "lines": [
+                "C:\\Users\\Public\\Desktop\\Zapper.lnk",
+                "C:\\ProgramData\\Zapper"
+              ]
+            },
+            {
+              "name": "Registry",
+              "freedBytes": 0,
+              "removed": 1,
+              "left": 0,
+              "note": null,
+              "lines": [
+                "HKCU\\SOFTWARE\\Acme\\Zapper"
+              ]
+            },
+            {
+              "name": "Services",
+              "freedBytes": 0,
+              "removed": 1,
+              "left": 0,
+              "note": null,
+              "lines": [
+                "Service ZapperUpdate"
+              ]
+            },
+            {
+              "name": "Scheduled tasks",
+              "freedBytes": 0,
+              "removed": 1,
+              "left": 0,
+              "note": null,
+              "lines": [
+                "Task \\Acme\\Zapper Update"
+              ]
+            }
+          ],
+          "canSave": false,
+          "saved": null
+        },
+        "footer": null
+      }
     }
   }
 }

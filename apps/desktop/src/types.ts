@@ -1,7 +1,7 @@
 // The view contract (Rust -> TypeScript). `crates/xiox-core/src/view.rs` mirrors it field for field.
 // The page renders whatever SectionView it receives and sends intents; it decides nothing.
 
-export type SectionId = 'cleanup' | 'registry' | 'developers' | 'storage';
+export type SectionId = 'cleanup' | 'registry' | 'developers' | 'storage' | 'programs';
 export type Tone = 'info' | 'ok' | 'warn' | 'error';
 export type LevelView = 'recommended' | 'optional' | 'caution' | 'danger';
 export type Check = 'on' | 'off' | 'mixed' | 'none';
@@ -94,4 +94,10 @@ export type StorageIntent =
   | { kind: 'setExpanded'; row: string; open: boolean }
   | { kind: 'browseDrive' } | { kind: 'turnPage'; row: string }
   | { kind: 'openFolder'; row: string } | { kind: 'addToDevelopers'; row: string };
-export type AnyIntent = CleanupIntent | RegistryIntent | DevIntent | StorageIntent;
+export type ProgramsCategory = 'desktop' | 'store' | 'installs';
+export type ProgramsIntent =
+  | { kind: 'select'; category: ProgramsCategory } | { kind: 'analyze' } | { kind: 'search'; text: string }
+  | { kind: 'setShowSystem'; on: boolean } | { kind: 'setQuiet'; on: boolean } | { kind: 'setBackup'; on: boolean } | { kind: 'setRecycle'; on: boolean }
+  | { kind: 'openConfirm'; row: string; force: boolean } | { kind: 'review'; row: string } | { kind: 'deleteLog'; row: string }
+  | { kind: 'toggle'; row: string } | { kind: 'selectAll'; on: boolean } | { kind: 'openRemove' } | { kind: 'confirm' } | { kind: 'closeDialog' };
+export type AnyIntent = CleanupIntent | RegistryIntent | DevIntent | StorageIntent | ProgramsIntent;

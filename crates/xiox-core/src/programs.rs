@@ -661,7 +661,6 @@ impl ProgramsState {
             Some(Job::Cleaning) => "Removing",
             None if self.report.is_some() => "Done",
             None if self.review.is_some() => "Review",
-            None if self.listed => "Ready",
             None => "Ready",
         }
         .into()
@@ -925,7 +924,7 @@ impl ProgramsState {
                     name: l.title(),
                     sub: (!l.label.is_empty()).then(|| l.label.clone()),
                     cells: vec![l.when(), fmt_count(l.items.len() as u64)],
-                    bytes: Some(bytes),
+                    bytes: (bytes > 0).then_some(bytes),
                     detail: vec![
                         ("installation".into(), l.title()),
                         ("recorded".into(), l.when()),
@@ -1173,13 +1172,7 @@ impl ProgramsState {
             can_save: false,
             saved: None,
         });
-        v.actions = vec![ActionView {
-            id: "close".into(),
-            label: "Close".into(),
-            key: Some("Escape".into()),
-            enabled: !self.busy(),
-            primary: false,
-        }];
+        // The report closes with its own button and with Escape.
         v
     }
 

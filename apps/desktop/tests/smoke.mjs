@@ -16,7 +16,7 @@ mkdirSync(out, { recursive: true });
 
 const fixture = JSON.parse(readFileSync(`${here}../fixtures/views.json`, 'utf8'));
 export const STATES = Object.entries(fixture.views).flatMap(([section, states]) => Object.keys(states).map((state) => [section, state]));
-const TITLES = { cleanup: 'Cleanup', registry: 'Registry', developers: 'Developers', storage: 'Storage' };
+const TITLES = { cleanup: 'Cleanup', registry: 'Registry', developers: 'Developers', storage: 'Storage', programs: 'Programs' };
 /** The widths where the frame changes (340 is the smallest, 620 and 860 and 1000 are its steps) and a wide one. */
 const SIZES = [[340, 700], [620, 700], [1000, 640], [1440, 900]];
 
@@ -536,6 +536,41 @@ try {
     await page.close();
   }
 
+  // ---- Programs: an uninstall, the review of what it left, and the report ----------------------------------------------------------
+  {
+    const page = await open(1280, 800);
+    await go(page, 'programs', 'desktop');
+    await page.getByRole('row', { name: /Zapper/ }).first().click();
+    await clear(page);
+    await page.getByRole('button', { name: 'Uninstall', exact: true }).click();
+    await settle(page);
+    expect(await sent(page, 'programs', 'openConfirm', (a) => a.intent.force === false && a.intent.row.endsWith('Zapper')), 'Uninstall sent no openConfirm of the program in the selection');
+    const question = page.getByRole('dialog');
+    await question.waitFor();
+    const confirm = question.getByRole('button', { name: 'Uninstall Zapper' });
+    expect(await confirm.count() === 1, 'the question has no «Uninstall Zapper»');
+    await page.waitForTimeout(400);
+    await confirm.click();
+    await settle(page);
+    expect(await sent(page, 'programs', 'confirm'), '«Uninstall Zapper» sent no confirm');
+    await go(page, 'programs', 'review');
+    await clear(page);
+    await tick(page.getByRole('checkbox', { name: /ProgramData\\Zapper/ }).first());
+    await settle(page);
+    expect(await sent(page, 'programs', 'toggle', (a) => a.intent.row === 'x:0'), 'a leftover box sent no toggle');
+    await page.getByRole('button', { name: /^Remove/ }).first().click();
+    await settle(page);
+    expect(await sent(page, 'programs', 'openRemove'), 'Remove sent no openRemove');
+    await page.getByRole('dialog').waitFor();
+    await page.screenshot({ path: `${out}programs-remove.png` });
+    await go(page, 'programs', 'report');
+    await fit(page, 'programs report');
+    await page.screenshot({ path: `${out}programs-report.png` });
+    await go(page, 'programs', 'installs');
+    await page.screenshot({ path: `${out}programs-installs.png` });
+    await page.close();
+  }
+
   // ---- Settings, the palette and the scheme -----------------------------------------------------------------------------------------
   {
     const page = await open(1280, 800);
@@ -582,7 +617,7 @@ try {
     const palette = page.getByRole('dialog');
     await palette.waitFor();
     const text = await palette.innerText();
-    for (const word of ['Go to Cleanup', 'Go to Registry', 'Go to Developers', 'Go to Storage', 'Light', 'Dark']) expect(text.includes(word), `the palette lacks ${word}`);
+    for (const word of ['Go to Cleanup', 'Go to Registry', 'Go to Developers', 'Go to Storage', 'Go to Programs', 'Light', 'Dark']) expect(text.includes(word), `the palette lacks ${word}`);
     await page.getByRole('option', { name: /Light/ }).first().click().catch(() => page.keyboard.type('Light'));
     await page.keyboard.press('Enter');
     await settle(page, 400);

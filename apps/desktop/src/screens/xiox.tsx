@@ -24,11 +24,12 @@ const VIEWS: AppView<ViewId>[] = [
   { id: 'registry', label: 'Registry', icon: 'key', command: 'Go to Registry' },
   { id: 'developers', label: 'Developers', icon: 'code', command: 'Go to Developers' },
   { id: 'storage', label: 'Storage', icon: 'bulletList', command: 'Go to Storage' },
+  { id: 'programs', label: 'Programs', icon: 'package', command: 'Go to Programs' },
   { id: 'settings', label: 'Settings', icon: 'settings', command: 'Go to Settings' },
 ];
 
 const TITLES: Record<ViewId, string> = {
-  cleanup: 'Cleanup', registry: 'Registry', developers: 'Developers', storage: 'Storage', settings: 'Settings',
+  cleanup: 'Cleanup', registry: 'Registry', developers: 'Developers', storage: 'Storage', programs: 'Programs', settings: 'Settings',
 };
 
 function Window() {

@@ -58,6 +58,7 @@ export async function answer(command: string, args?: Args): Promise<unknown> {
     case 'registry': return model.intent('registry', intent(args));
     case 'developers': return model.intent('developers', intent(args));
     case 'storage': return model.intent('storage', intent(args));
+    case 'programs': return model.intent('programs', intent(args));
     case 'developers_add_root': return model.view('developers');
     case 'save_report': return model.saveReport(section(args));
     default: throw { kind: 'failed', message: `unknown command ${command}` };

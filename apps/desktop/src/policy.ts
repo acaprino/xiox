@@ -100,6 +100,9 @@ export function storageAddDevAction(view: Pick<SectionView, 'section' | 'actions
   return view.section === 'storage' ? (view.actions.find((a) => a.id === 'addDev') ?? null) : null;
 }
 
+/** The actions of Programs on the program or install the selection is on. */
+const PROGRAM_ACTIONS: ReadonlySet<string> = new Set(['uninstall', 'force', 'review', 'deleteLog']);
+
 /** Why an action cannot be pressed now, in a sentence; null when it can (or when a dialog covers the window anyway). */
 export function disabledReason(view: SectionView, action: ActionView): string | null {
   if (action.enabled || view.dialog !== null) return null;
@@ -107,6 +110,10 @@ export function disabledReason(view: SectionView, action: ActionView): string | 
   const start = view.actions.find((a) => START_ACTIONS.has(a.id) && a.enabled);
   if (view.section === 'storage' && (action.id === 'open' || action.id === 'addDev')) {
     return start ? `Run “${start.label}” first.` : 'Select an item first.';
+  }
+  // Programs acts on the program or install the selection is on: there is nothing to tick in its lists.
+  if (view.section === 'programs' && PROGRAM_ACTIONS.has(action.id)) {
+    return start && !analysed(view) ? `Run “${start.label}” first.` : 'There is nothing in this list.';
   }
   return start ? `Run “${start.label}” and tick at least one item first.` : 'Tick at least one item first.';
 }

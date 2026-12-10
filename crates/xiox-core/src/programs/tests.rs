@@ -651,3 +651,147 @@ fn closing_a_review_keeps_the_leftovers_and_reads_the_lists_again() {
     assert_eq!(s.view().title, "Installed programs");
     assert_eq!(err(s.close(notifier())), NO_DIALOG);
 }
+
+// ---------- the fixture of the window (apps/desktop/fixtures/views.json, `programs`) ----------
+
+fn hangs_list(_: bool, _out: Outbox<ProgMsg>) {
+    std::thread::sleep(std::time::Duration::from_secs(3600));
+}
+
+fn hangs_uninstall(_: UninstallJob, _out: Outbox<ProgMsg>) {
+    std::thread::sleep(std::time::Duration::from_secs(3600));
+}
+
+fn hangs_review(_: InstallLog, _out: Outbox<ProgMsg>) {
+    std::thread::sleep(std::time::Duration::from_secs(3600));
+}
+
+fn hangs_clean(_: CleanJob, _out: Outbox<ProgMsg>) {
+    std::thread::sleep(std::time::Duration::from_secs(3600));
+}
+
+/// Workers that never answer: the busy states stay busy.
+const HANGS: ProgramsWorkers = ProgramsWorkers {
+    list: hangs_list,
+    uninstall: hangs_uninstall,
+    review_log: hangs_review,
+    clean: hangs_clean,
+    forget: forget_ok,
+};
+
+/// What the window on fixtures lists: a PC with a few programs, apps and recorded installs.
+fn showcase() -> Listed {
+    let mut msi = desktop("Photo Archive", "Northwind Imaging", 312_475_648);
+    if let Source::Desktop { msi: on, .. } = &mut msi.source {
+        *on = true;
+    }
+    let mut runtime = desktop("Visual C++ 2015-2022 Redistributable (x64)", "Microsoft Corporation", 20_971_520);
+    runtime.system = true;
+    Listed {
+        desktop: vec![
+            desktop("Zapper", "Acme Software", 187_695_104),
+            msi,
+            desktop("Paintbox", "Colours Ltd", 96_468_992),
+            desktop("Tidy Notes", "Fabrikam", 41_943_040),
+            runtime,
+        ],
+        store: Ok(vec![store("Notes"), store("Weather"), store("Podcasts")]),
+        logs: vec![
+            log("20261201-101500", "Zapper"),
+            InstallLog {
+                id: "20261128-183000".into(),
+                label: "PaintboxSetup.exe".into(),
+                took_s: 95,
+                programs: vec![Installed { id: r"HKLM\Uninstall\Paintbox".into(), name: "Paintbox".into() }],
+                items: vec![
+                    Leftover::file(Kind::Folder, r"C:\Program Files\Paintbox", "created at install"),
+                    Leftover::key(Hive::Hklm, r"SOFTWARE\Colours Ltd\Paintbox", "created at install"),
+                ],
+            },
+        ],
+    }
+}
+
+fn showcase_review() -> Review {
+    let mut items = leftovers();
+    items.push({
+        let mut f = Leftover::file(Kind::File, r"C:\Users\Public\Desktop\Zapper.lnk", "a shortcut to it");
+        f.size = 1_350;
+        f
+    });
+    items.push(Leftover::file(Kind::Service, "ZapperUpdate", "a service that runs it"));
+    items.push(Leftover::file(Kind::Task, r"\Acme\Zapper Update", "a task that runs it"));
+    Review {
+        title: "What Zapper left behind".into(),
+        program: Some(desktop("Zapper", "Acme Software", 187_695_104)),
+        items,
+        notes: Vec::new(),
+        log: None,
+    }
+}
+
+/// The showcase lists a system component: the switch that shows them is on.
+fn showcase_state() -> ProgramsState {
+    let mut s = ProgramsState::new().with_workers(HANGS).with_listed(showcase());
+    s.switches.show_system = true;
+    s
+}
+
+/// Every state of the fixture, built by the section itself.
+fn fixture_states() -> Vec<(&'static str, SectionView)> {
+    let zapper = zapper_row();
+    let n = notifier;
+    let mut out = vec![("idle", ProgramsState::new().view())];
+    let mut s = ProgramsState::new().with_workers(HANGS);
+    s.analyze(n()).unwrap();
+    out.push(("listing", s.view()));
+    let s = showcase_state();
+    out.push(("desktop", s.view()));
+    let mut s = showcase_state();
+    s.select(ProgramsCategory::Store).unwrap();
+    out.push(("store", s.view()));
+    let mut s = showcase_state();
+    s.select(ProgramsCategory::Installs).unwrap();
+    out.push(("installs", s.view()));
+    s.review_log("l:20261201-101500", n()).unwrap();
+    out.push(("checking", s.view()));
+    let mut s = showcase_state();
+    s.open_confirm(&zapper, false).unwrap();
+    out.push(("confirm", s.view()));
+    s.confirm(n()).unwrap();
+    out.push(("uninstalling", s.view()));
+    let mut s = showcase_state().with_review(showcase_review());
+    out.push(("review", s.view()));
+    s.open_remove().unwrap();
+    out.push(("remove", s.view()));
+    s.confirm(n()).unwrap();
+    out.push(("removing", s.view()));
+    let r = showcase_review();
+    let ticked: Vec<Leftover> = r.items.iter().filter(|l| l.checked).cloned().collect();
+    let (waiting, removed) = ticked.split_at(1);
+    let report = Finished {
+        title: "Zapper removed".into(),
+        cleaned: Cleaned { removed: removed.to_vec(), at_restart: waiting.to_vec(), failed: Vec::new() },
+        backup: Some(r"C:\Users\Ada\AppData\Local\Xiox\uninstall\backups\20261210-143000".into()),
+        refused: None,
+        unsaved: Vec::new(),
+        recycle: true,
+        elapsed_ms: 1_840,
+    };
+    out.push(("report", showcase_state().with_report(report).view()));
+    out
+}
+
+/// The window on fixtures draws what the section builds: the static strings of every state agree.
+#[test]
+fn the_fixture_is_what_the_section_builds() {
+    let doc = crate::drift::document();
+    let mut drift = Vec::new();
+    for (name, view) in fixture_states() {
+        let fixture = crate::drift::fixture_view(&doc, "programs", name);
+        assert!(!fixture.is_null(), "programs:{name} is in the fixture");
+        drift.extend(crate::drift::diff(&format!("programs:{name}"), &view, &fixture, crate::drift::Opts::all()));
+        drift.extend(crate::drift::view_problems(&format!("real programs:{name}"), &serde_json::to_value(&view).unwrap()));
+    }
+    assert!(drift.is_empty(), "the views the section builds differ from the fixture:\n{}", drift.join("\n"));
+}

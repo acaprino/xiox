@@ -37,6 +37,19 @@ test('a disabled action says why', () => {
   assert.equal(disabledReason(view({ section: 'storage', actions: [open] }), open), 'Select an item first.');
 });
 
+test('a disabled action of Programs says that there is nothing to act on, never to tick', () => {
+  const find = action('analyze', true, 'Find programs');
+  const uninstall = action('uninstall', false, 'Uninstall');
+  assert.equal(disabledReason(view({ section: 'programs', actions: [find, uninstall], rows: [] }), uninstall), 'Run “Find programs” first.');
+  assert.equal(disabledReason(view({ section: 'programs', actions: [uninstall], rows: [] }), uninstall), 'There is nothing in this list.');
+  const remove = action('remove', false, 'Remove');
+  assert.equal(disabledReason(view({ section: 'programs', actions: [remove], rows: [] }), remove), 'Tick at least one item first.');
+  // The fixture: the review offers Remove, the lists offer Uninstall in the accent.
+  assert.equal(accentedAction(states.programs!.review!), 'remove');
+  assert.equal(accentedAction(states.programs!.desktop!), 'uninstall');
+  assert.equal(accentedAction(states.programs!.idle!), 'analyze');
+});
+
 test('Storage moves Add to Developers from the window action bar to the panel toolbar', () => {
   const actions = [action('analyze', true, 'Analyze'), action('open', true, 'Open in Explorer'), action('addDev', true, 'Add to Developers')];
   const storage = view({ section: 'storage', actions });

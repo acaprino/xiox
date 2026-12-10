@@ -195,6 +195,15 @@ pub async fn storage(
     blocking(move || b.storage(intent)).await
 }
 
+#[tauri::command]
+pub async fn programs(
+    state: State<'_, BackendState>,
+    intent: ProgramsIntent,
+) -> CmdResult<SectionView> {
+    let b = backend(&state);
+    blocking(move || b.programs(intent)).await
+}
+
 /// «Add folder» of Developers: the folder picker opens here and the page never names a path.
 /// Cancelling the picker changes nothing.
 #[tauri::command]
@@ -313,6 +322,9 @@ mod tests {
             unimplemented!()
         }
         fn storage(&self, _: StorageIntent) -> CmdResult<SectionView> {
+            unimplemented!()
+        }
+        fn programs(&self, _: ProgramsIntent) -> CmdResult<SectionView> {
             unimplemented!()
         }
         fn add_root(&self, _: PathBuf) -> CmdResult<SectionView> {
