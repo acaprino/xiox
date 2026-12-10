@@ -131,7 +131,7 @@
 
 - Verify (`.github/verify.json`) ha due job. `checks`, su `ubuntu-latest`: `imago-check`, `sigrid-check`, `tsc --noEmit`,
   `npm test`, il controllo di `Cargo.lock` e `cargo test` dei crate i cui test passano su Linux (`xiox-disktree`,
-  `xiox-sessions`). `windows`, su `windows-latest` (costa il doppio, e resta solo perché `xiox-rules`, `xiox-core`,
+  `xiox-sessions`, `xiox-uninstall`). `windows`, su `windows-latest` (costa il doppio, e resta solo perché `xiox-rules`, `xiox-core`,
   `xiox-sentinel` e `xiox-ui` non compilano fuori da Windows): `cargo clippy -p xiox-ui` e `cargo check` di tutto il
   workspace, senza test e senza build (la pagina è una cartella `dist` vuota).
 - I controlli pesanti sono nella release, prima della build e sullo stesso runner (`prepare` di `.github/release.json`):

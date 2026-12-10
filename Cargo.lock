@@ -4909,6 +4909,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "xiox-uninstall"
+version = "0.5.1"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tempfile",
+ "trash",
+ "windows-sys 0.61.2",
+ "winreg",
+]
+
+[[package]]
 name = "yoke"
 version = "0.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
