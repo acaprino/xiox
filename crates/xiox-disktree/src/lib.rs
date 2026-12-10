@@ -6,6 +6,9 @@
 //! system volume low.
 
 mod mft;
+mod waypoints;
+
+pub use waypoints::{Interest, Waypoints};
 
 use xiox_model::{DirIndex, IndexedDir, SizeInfo, is_system_dir, name_matches, normalize_path, path_key};
 use std::cmp::Reverse;
@@ -548,8 +551,19 @@ pub fn volume_index(letter: char, progress: &Progress) -> Result<DiskIndex, Stri
     if !letter.is_ascii_alphabetic() {
         return Err(format!("invalid drive: {letter}"));
     }
-    let nodes = mft::read_volume(letter, progress)?;
-    Ok(DiskIndex::from_nodes(&format!("{letter}:\\"), nodes))
+    let table = mft::read_volume(letter, progress, None)?;
+    Ok(DiskIndex::from_nodes(&format!("{letter}:\\"), table.nodes))
+}
+
+/// The folders of volume `letter` that hold what `interest` wants, read from its MFT in one pass: the folders a
+/// search of the whole volume has to open. Needs administrator rights and an NTFS volume, as [`volume_index`].
+pub fn volume_waypoints(letter: char, interest: &dyn Interest, progress: &Progress) -> Result<Waypoints, String> {
+    let letter = letter.to_ascii_uppercase();
+    if !letter.is_ascii_alphabetic() {
+        return Err(format!("invalid drive: {letter}"));
+    }
+    let table = mft::read_volume(letter, progress, Some(&|name| interest.file(name)))?;
+    Ok(Waypoints::from_nodes(&format!("{letter}:\\"), &table.nodes, &table.holders, interest))
 }
 
 fn drive_letter(p: &Path) -> Option<char> {

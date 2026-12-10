@@ -135,6 +135,35 @@ fn decode_name(a: &[u8], at: usize, units: usize) -> Box<str> {
         .into_boxed_str()
 }
 
+/// Which files a search wants the folders of. Their names are asked about while the table is read and dropped:
+/// what stays is the pair (record of the file, record of the folder that name is in), one for every long name of
+/// the file, so that a hard link counts in each folder it is in.
+pub(crate) struct Sieve<'a> {
+    wanted: &'a dyn Fn(&str) -> bool,
+    hits: Vec<(u32, u32)>,
+}
+
+impl<'a> Sieve<'a> {
+    pub(crate) fn new(wanted: &'a dyn Fn(&str) -> bool) -> Self {
+        Self { wanted, hits: Vec::new() }
+    }
+
+    fn look(&mut self, file: usize, folder: u32, name: &str) {
+        if let Ok(file) = u32::try_from(file)
+            && (self.wanted)(name)
+        {
+            self.hits.push((file, folder));
+        }
+    }
+}
+
+/// The table as nodes, and the folders (node indexes, each once, in order) that directly hold a file the sieve
+/// wanted.
+pub(crate) struct Table {
+    pub nodes: Vec<Node>,
+    pub holders: Vec<u32>,
+}
+
 /// Attributes of a fixed-up record, as (type, bytes). Stops at the end marker or at the
 /// first attribute whose length is shorter than a resident header (0x18) or overruns the
 /// record.
@@ -152,7 +181,7 @@ fn attributes(rec: &[u8]) -> impl Iterator<Item = (u32, &[u8])> {
     })
 }
 
-fn parse_record(rec: &[u8], no: usize, recs: &mut [Rec]) {
+fn parse_record(rec: &[u8], no: usize, recs: &mut [Rec], mut sieve: Option<&mut Sieve>) {
     let flags = u16_at(rec, 0x16);
     let base = (u64_at(rec, 0x20) & 0xFFFF_FFFF_FFFF) as usize;
     let target = if base != 0 { base } else { no };
@@ -189,12 +218,24 @@ fn parse_record(rec: &[u8], no: usize, recs: &mut [Rec]) {
                         0 => 2,
                         _ => 1,
                     };
-                    if rank > r.name_rank && co + 0x42 + nlen * 2 <= a.len() {
-                        r.parent = u32::try_from(parent).unwrap_or(NONE);
+                    if co + 0x42 + nlen * 2 > a.len() {
+                        continue;
+                    }
+                    let parent = u32::try_from(parent).unwrap_or(NONE);
+                    // An extension record may arrive before its base record, when `is_dir` is not
+                    // known yet: the name is kept (`into_nodes` drops it) and asked about (`holders`
+                    // drops the folders).
+                    let maybe_dir = r.is_dir || base != 0;
+                    // Every long name of a file is asked about; the DOS one (2) says the same file again.
+                    let asked = sieve.as_deref_mut().filter(|_| a[co + 0x41] != 2 && (!r.is_dir || base != 0));
+                    let name = (asked.is_some() || (rank > r.name_rank && maybe_dir)).then(|| decode_name(a, co + 0x42, nlen));
+                    if let (Some(sieve), Some(name)) = (asked, &name) {
+                        sieve.look(target, parent, name);
+                    }
+                    if rank > r.name_rank {
+                        r.parent = parent;
                         r.name_rank = rank;
-                        // An extension record may arrive before its base record, when
-                        // `is_dir` is not known yet: keep the name, `into_nodes` drops it.
-                        r.name = (r.is_dir || base != 0).then(|| decode_name(a, co + 0x42, nlen));
+                        r.name = name.filter(|_| maybe_dir);
                     }
                 }
             }
@@ -221,35 +262,56 @@ fn parse_record(rec: &[u8], no: usize, recs: &mut [Rec]) {
     }
 }
 
-/// Live records with a `$FILE_NAME` become nodes, renumbered compactly, with the root
-/// (record 5) at position 0 and `parent` as a node index (`u32::MAX` when unknown).
-fn into_nodes(recs: Vec<Rec>) -> Result<Vec<Node>, String> {
+/// The node of every record (`NONE` for the dropped ones): live records with a `$FILE_NAME` are numbered
+/// compactly in record order, then the root (record 5) swaps places with the first, to be node 0.
+fn numbering(recs: &[Rec]) -> Result<Vec<u32>, String> {
     let total = recs.len();
     if ROOT_RECORD >= total || !recs[ROOT_RECORD].in_use || !recs[ROOT_RECORD].is_dir {
         return Err("MFT root not found".into());
     }
-    let keep = |i: usize, r: &Rec| {
-        i == ROOT_RECORD || (r.in_use && if r.is_dir { r.name.is_some() } else { r.name_rank > 0 })
-    };
     let mut map = vec![NONE; total];
     let mut kept = 0u32;
     for (i, r) in recs.iter().enumerate() {
-        if keep(i, r) {
+        if kept_record(i, r) {
             map[i] = kept;
             kept += 1;
         }
     }
-    // Nodes keep record order; the root then swaps places with the first node.
     let root_at = map[ROOT_RECORD];
     if root_at != 0 {
         let first = map.iter().position(|&m| m == 0).unwrap_or(ROOT_RECORD);
         map[first] = root_at;
         map[ROOT_RECORD] = 0;
     }
+    Ok(map)
+}
+
+fn kept_record(i: usize, r: &Rec) -> bool {
+    i == ROOT_RECORD || (r.in_use && if r.is_dir { r.name.is_some() } else { r.name_rank > 0 })
+}
+
+/// The folders, as nodes, that hold a file of `hits`: a hit of a record that turned out to be a folder, or
+/// to be free, is no file.
+fn holders(recs: &[Rec], map: &[u32], hits: &[(u32, u32)]) -> Vec<u32> {
+    let node = |record: u32| map.get(record as usize).copied().filter(|&n| n != NONE);
+    let mut found: Vec<u32> = hits
+        .iter()
+        .filter(|(file, _)| recs.get(*file as usize).is_some_and(|r| !r.is_dir) && node(*file).is_some())
+        .filter_map(|&(_, folder)| node(folder).filter(|_| recs[folder as usize].is_dir))
+        .collect();
+    found.sort_unstable();
+    found.dedup();
+    found
+}
+
+/// The kept records as nodes numbered by `map` ([`numbering`]), with `parent` as a node index (`u32::MAX`
+/// when unknown).
+fn into_nodes(recs: Vec<Rec>, map: &[u32]) -> Vec<Node> {
+    let root_at = recs.iter().take(ROOT_RECORD).enumerate().filter(|(i, r)| kept_record(*i, r)).count();
     let mut nodes: Vec<Node> = recs
         .into_iter()
         .enumerate()
-        .filter(|(i, r)| keep(*i, r))
+        .filter(|(i, r)| kept_record(*i, r))
         .map(|(i, r)| Node {
             parent: if i == ROOT_RECORD { 0 } else { map.get(r.parent as usize).copied().unwrap_or(NONE) },
             is_dir: r.is_dir,
@@ -259,8 +321,9 @@ fn into_nodes(recs: Vec<Rec>) -> Result<Vec<Node>, String> {
             alloc: if r.is_dir { 0 } else { r.alloc },
         })
         .collect();
-    nodes.swap(0, root_at as usize);
-    Ok(nodes)
+    // Nodes come out in record order: the root now takes the place `numbering` gave it.
+    nodes.swap(0, root_at);
+    nodes
 }
 
 /// What `FSCTL_GET_NTFS_VOLUME_DATA` says about the volume.
@@ -309,7 +372,13 @@ fn mft_data(rec0: &[u8]) -> Result<(u64, Vec<(i64, u64)>), String> {
 /// table) on anything it cannot read whole: bad geometry, malformed record 0, an MFT whose
 /// runs continue in an attribute list (record 0 alone does not cover it), a run that does
 /// not hold whole records, a short read.
+#[cfg(test)]
 fn read_mft(vol: &impl ReadAt, g: Geometry, progress: &Progress) -> Result<Vec<Node>, String> {
+    read_table(vol, g, progress, None).map(|table| table.nodes)
+}
+
+/// [`read_mft`] with the folders of the files `sieve` wants.
+fn read_table(vol: &impl ReadAt, g: Geometry, progress: &Progress, mut sieve: Option<Sieve>) -> Result<Table, String> {
     let (cluster, rec_size) = (g.cluster, g.rec_size);
     let rs = rec_size as u64;
     if !cluster.is_power_of_two()
@@ -377,7 +446,7 @@ fn read_mft(vol: &impl ReadAt, g: Geometry, progress: &Progress) -> Result<Vec<N
                     break;
                 }
                 if fixup(r) {
-                    parse_record(r, rec_no, &mut recs);
+                    parse_record(r, rec_no, &mut recs, sieve.as_mut());
                 }
                 rec_no += 1;
             }
@@ -386,7 +455,9 @@ fn read_mft(vol: &impl ReadAt, g: Geometry, progress: &Progress) -> Result<Vec<N
         }
     }
     drop(buf);
-    into_nodes(recs)
+    let map = numbering(&recs)?;
+    let holders = sieve.map(|sieve| holders(&recs, &map, &sieve.hits)).unwrap_or_default();
+    Ok(Table { nodes: into_nodes(recs, &map), holders })
 }
 
 #[cfg(windows)]
@@ -477,10 +548,11 @@ mod volume {
     }
 }
 
-/// Read the whole MFT of volume `letter` and return its nodes (root first). Adds every
-/// record read to `progress.records`; stops with an error when `progress.cancel` is set.
+/// Read the whole MFT of volume `letter`: its nodes (root first) and, with `wanted`, the folders that hold a
+/// file whose name it accepts. Adds every record read to `progress.records`; stops with an error when
+/// `progress.cancel` is set.
 #[cfg(windows)]
-pub fn read_volume(letter: char, progress: &Progress) -> Result<Vec<Node>, String> {
+pub(crate) fn read_volume(letter: char, progress: &Progress, wanted: Option<&dyn Fn(&str) -> bool>) -> Result<Table, String> {
     let vol = volume::Volume::open(letter)?;
     let vd = vol.ntfs_data()?;
     let bad = || BAD_VOLUME.to_string();
@@ -491,11 +563,11 @@ pub fn read_volume(letter: char, progress: &Progress) -> Result<Vec<Node>, Strin
         mft_start_lcn: u64::try_from(vd.MftStartLcn).map_err(|_| bad())?,
         mft_valid: u64::try_from(vd.MftValidDataLength).map_err(|_| bad())?,
     };
-    read_mft(&vol, g, progress)
+    read_table(&vol, g, progress, wanted.map(Sieve::new))
 }
 
 #[cfg(not(windows))]
-pub fn read_volume(_letter: char, _progress: &Progress) -> Result<Vec<Node>, String> {
+pub(crate) fn read_volume(_letter: char, _progress: &Progress, _wanted: Option<&dyn Fn(&str) -> bool>) -> Result<Table, String> {
     Err("MFT read is available on Windows only".into())
 }
 
@@ -689,6 +761,27 @@ mod tests {
     }
 
     #[test]
+    fn the_sieve_keeps_the_folder_of_every_long_name_of_a_wanted_file() {
+        // As `sample_records`, plus: 11 `trace.log` in target with a hard link `again.log` in Projects and a DOS
+        // name; 12 a folder named `old.log`; 13 an extension record of 8 that names it `late.log` in the root;
+        // 14 a deleted `gone.log`.
+        let mut records = sample_records();
+        records[10] = record(1, 0, &[std_info(0x20), file_name(7, 1, "trace.log"), file_name(6, 1, "again.log"), file_name(5, 2, "TRACE~1.LOG")]);
+        records[11] = record(3, 0, &[std_info(0x10), file_name(5, 1, "old.log")]);
+        records[12] = record(1, 8, &[file_name(5, 1, "late.log")]);
+        records[13] = record(0, 0, &[std_info(0x20), file_name(5, 1, "gone.log")]);
+        let vol = volume(4096, &[(4, 4)], 16 * REC as u64, &[], &records);
+        let wanted = |name: &str| name.ends_with(".log") || name.ends_with(".LOG");
+        let table = read_table(&vol, geometry(4096, 4, 16), &Progress::default(), Some(Sieve::new(&wanted))).unwrap();
+        let name = |node: u32| table.nodes[node as usize].name.as_deref().unwrap_or("").to_string();
+        let mut holders: Vec<String> = table.holders.iter().map(|&h| name(h)).collect();
+        holders.sort();
+        assert_eq!(holders, ["", "Projects", "target"], "the root, by the name in the extension record");
+        let plain = read_mft(&vol, geometry(4096, 4, 16), &Progress::default()).unwrap();
+        assert_eq!(plain.len(), table.nodes.len(), "the sieve changes no node");
+    }
+
+    #[test]
     fn mft_data_size_is_capped_by_the_valid_length() {
         let vol = volume(4096, &[(4, 4)], u64::MAX, &[], &sample_records());
         let nodes = read_mft(&vol, geometry(4096, 4, 16), &Progress::default()).unwrap();
@@ -825,7 +918,7 @@ mod tests {
                 let r = record(3, 0, &[a, file_name(5, 1, "after")]);
                 let mut recs: Vec<Rec> = Vec::new();
                 recs.resize_with(8, Rec::default);
-                parse_record(&r, 7, &mut recs);
+                parse_record(&r, 7, &mut recs, None);
                 let r7 = &recs[7];
                 assert!(r7.in_use && !r7.reparse && r7.name.is_none() && r7.size == 0, "{kind:#x} {len}");
             }
@@ -836,7 +929,7 @@ mod tests {
             put16(&mut r, 0x14, at);
             let mut recs: Vec<Rec> = Vec::new();
             recs.resize_with(8, Rec::default);
-            parse_record(&r, 7, &mut recs);
+            parse_record(&r, 7, &mut recs, None);
             assert!(recs[7].name.is_none());
         }
     }
@@ -895,21 +988,37 @@ mod tests {
     fn random_records_and_run_lists_never_panic() {
         let mut rng = Rng(0x9E37_79B9_7F4A_7C15);
         // Records -> nodes -> index.
+        struct Everything;
+        impl crate::Interest for Everything {
+            fn file(&self, _: &str) -> bool {
+                true
+            }
+            fn folder(&self, _: &str) -> bool {
+                true
+            }
+        }
+        let every_name = |_: &str| true;
         for _ in 0..200 {
             let mut recs: Vec<Rec> = Vec::new();
             recs.resize_with(64, Rec::default);
+            let mut sieve = Sieve::new(&every_name);
             for no in 0..64 {
                 let mut r = random_record(&mut rng);
                 if rng.below(3) == 0 {
-                    r = record(3, 0, &[std_info(rng.next() as u32), file_name(rng.below(70), rng.below(4) as u8, "d")]);
+                    r = record(rng.below(4) as u16, rng.below(2) * rng.below(70), &[std_info(rng.next() as u32), file_name(rng.below(70), rng.below(4) as u8, "d")]);
                 }
                 if fixup(&mut r) {
-                    parse_record(&r, no, &mut recs);
+                    parse_record(&r, no, &mut recs, Some(&mut sieve));
                 }
             }
-            if let Ok(nodes) = into_nodes(recs) {
+            if let Ok(map) = numbering(&recs) {
+                let holders = holders(&recs, &map, &sieve.hits);
+                let nodes = into_nodes(recs, &map);
                 let n = nodes.len() as u32;
                 assert!(nodes.iter().all(|x| x.parent < n || x.parent == NONE));
+                assert!(holders.iter().all(|&h| h < n && (h == 0 || nodes[h as usize].is_dir)));
+                let ways = crate::Waypoints::from_nodes(r"X:\", &nodes, &holders, &Everything);
+                assert!(ways.len() <= ways.folders());
                 let ix = DiskIndex::from_nodes(r"X:\", nodes);
                 let _ = ix.find_dirs_named(&["d"], &[PathBuf::from(r"X:\")]);
             }
