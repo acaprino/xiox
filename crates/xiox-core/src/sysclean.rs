@@ -557,6 +557,12 @@ pub fn truly_missing(p: &Path) -> bool {
     false
 }
 
+/// `true` solo per un disco fisso presente (`GetDriveTypeW == DRIVE_FIXED`): lo usa lo scanner del
+/// registro, che giudica mancante solo ciò che sta su un disco così.
+pub(crate) fn on_fixed_volume(p: &Path) -> bool {
+    win::RealShortcuts.volume_is_fixed(p)
+}
+
 /// I collegamenti non validi delle [`shortcut_dirs`]; quelli che il `Guard`
 /// rifiuta, e quelli con un nome non Unicode valido, si contano fra i saltati.
 pub fn analyze_shortcuts(sc: &dyn Shortcuts, env: &Env, guard: &Guard, cancel: &AtomicBool) -> NativeFound {
@@ -771,7 +777,7 @@ fn rebase(p: &Path, from: &Path, to: &Path) -> Option<PathBuf> {
 /// Le gemelle WOW64 di una destinazione: un collegamento scritto da un
 /// installatore a 32 bit con `%ProgramFiles%` o `System32` può indicare la
 /// cartella `(x86)` o `SysWOW64`.
-fn wow64_twins(p: &Path, env: &Env) -> Vec<PathBuf> {
+pub(crate) fn wow64_twins(p: &Path, env: &Env) -> Vec<PathBuf> {
     let dir = |var: &str| env.get(var).map(PathBuf::from);
     let windir = dir("windir").or_else(|| dir("systemroot"));
     let mut pairs: Vec<(PathBuf, PathBuf)> = Vec::new();

@@ -1,7 +1,15 @@
 //! Registry scanner: lists broken or leftover registry entries by category, backs up the keys and repairs them.
+//!
+//! A repair deletes the entry, so an entry is listed only when the file it names is certainly gone
+//! ([`target`]): every way to read the value, on a fixed disk, with nothing left where a 32-bit
+//! program would look, outside Windows' own folder and the packaged apps. A COM class or a type
+//! library is listed only when none of its files is left.
 
-use crate::{regbackup, sys};
+mod target;
+
+use crate::{regbackup, sys, sysclean};
 use std::path::{Path, PathBuf};
+use target::{Disk, Judge, Seen, Verdict};
 use winreg::enums::*;
 use winreg::RegKey;
 
@@ -80,66 +88,38 @@ pub const CATEGORIES: &[Category] = &[
     Category { name: "MUI cache", default_on: true },
 ];
 
-const KNOWN_EXT: &[&str] = &[".exe", ".dll", ".ocx", ".sys", ".cpl", ".scr", ".com", ".chm", ".hlp", ".tlb", ".olb", ".msc", ".bat", ".cmd", ".ax"];
+/// The keys of a COM class that name the file that serves it.
+const SERVERS: &[&str] = &["InprocServer32", "LocalServer32"];
 
-/// Pulls an absolute file path out of a registry value (command line, icon spec...).
-pub fn extract_path(raw: &str) -> Option<String> {
-    let mut s = sys::expand_env(raw.trim());
-    if s.starts_with('@') {
-        return None;
-    }
-    if let Some(rest) = s.strip_prefix("\\??\\") {
-        s = rest.to_string();
-    }
-    if s.len() > 12 && s[..12].eq_ignore_ascii_case("\\SystemRoot\\") {
-        s = format!("{}\\{}", sys::windir(), &s[12..]);
-    }
-    let path = if let Some(rest) = s.strip_prefix('"') {
-        rest.split('"').next().unwrap_or("").to_string()
-    } else {
-        let lower = s.to_lowercase();
-        let mut cut = None;
-        for ext in KNOWN_EXT {
-            if let Some(i) = lower.find(ext) {
-                let end = i + ext.len();
-                let next = lower[end..].chars().next();
-                if matches!(next, None | Some(' ') | Some(',') | Some('"') | Some('/') | Some('.') | Some('\\')) {
-                    cut = Some(cut.map_or(end, |c: usize| c.min(end)));
-                }
-            }
+/// What follows the program's path in the name of a MUI cache value.
+const MUI_TAGS: &[&str] = &["FriendlyAppName", "ApplicationCompany"];
+
+/// The real disk. Only a fixed disk that is there is judged, and a path is gone only when it is
+/// truly missing (`sysclean::truly_missing`: errors 2 and 3, no link on the way).
+struct RealDisk {
+    env: xiox_rules::Env,
+}
+
+impl Disk for RealDisk {
+    fn look(&self, path: &str) -> Seen {
+        let p = Path::new(path);
+        if !sysclean::on_fixed_volume(p) {
+            return Seen::Unknown;
         }
-        match cut {
-            Some(end) => s[..end].to_string(),
-            None => s.split(',').next().unwrap_or("").to_string(),
+        match std::fs::metadata(p) {
+            Ok(md) if md.is_dir() => Seen::Folder,
+            Ok(_) => Seen::File,
+            Err(_) if sysclean::truly_missing(p) => Seen::Gone,
+            Err(_) => Seen::Unknown,
         }
-    };
-    let p = path.trim().to_string();
-    let b = p.as_bytes();
-    if b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && b[2] == b'\\' {
-        Some(p)
-    } else {
-        None
     }
-}
 
-/// True when the path is on a drive that is present but the file/folder itself is gone.
-pub fn missing(path: &str) -> bool {
-    if path.to_lowercase().contains("\\windowsapps\\") {
-        return false; // packaged apps: not readable, never assume missing
+    fn twins(&self, path: &str) -> Vec<String> {
+        sysclean::wow64_twins(Path::new(path), &self.env)
+            .iter()
+            .filter_map(|p| p.to_str().map(str::to_string))
+            .collect()
     }
-    let drive = format!("{}\\", &path[..2]);
-    // Only "not found" counts: a locked (access denied) file or folder is not missing.
-    Path::new(&drive).exists()
-        && matches!(std::fs::metadata(path), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
-}
-
-fn is_abs(p: &str) -> bool {
-    let b = p.as_bytes();
-    b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && b[2] == b'\\'
-}
-
-fn missing_cmd(raw: &str) -> Option<String> {
-    extract_path(raw).filter(|p| missing(p))
 }
 
 fn open(root: Root, path: &str) -> Option<RegKey> {
@@ -171,11 +151,36 @@ fn default_value(root: Root, path: &str) -> Option<String> {
     open(root, path).and_then(|k| k.get_value::<String, _>("").ok())
 }
 
+/// The default value of a key that exists: empty when it has none, so that the key still counts.
+fn default_or_empty(root: Root, path: &str) -> Option<String> {
+    open(root, path).map(|k| k.get_value::<String, _>("").unwrap_or_default())
+}
+
+/// The COM class `class` does not need its own server: another class stands in for it (`TreatAs`),
+/// or its application runs as a service or in a surrogate, and then Windows ignores `LocalServer32`.
+fn served_elsewhere(root: Root, class: &str) -> bool {
+    if ["TreatAs", "AutoTreatAs"].iter().any(|k| open(root, &format!("{class}\\{k}")).is_some()) {
+        return true;
+    }
+    let Some(appid) = open(root, class).and_then(|k| k.get_value::<String, _>("AppID").ok()) else { return false };
+    RegKey::predef(HKEY_CLASSES_ROOT)
+        .open_subkey_with_flags(format!("AppID\\{appid}"), KEY_READ)
+        .is_ok_and(|k| ["LocalService", "DllSurrogate"].iter().any(|v| k.get_raw_value(v).is_ok()))
+}
+
 fn issue(category: usize, problem: &str, data: String, fix: Fix) -> Issue {
     Issue { category, problem: problem.to_string(), data, fix, selected: true }
 }
 
 pub fn scan(category: usize, progress: &dyn Fn(&str)) -> Vec<Issue> {
+    // The folders come from Windows, not from the variables of the process (`Env::for_rules`).
+    // Without Windows' own folder nothing can be told apart from it: nothing is listed.
+    let env = xiox_rules::Env::for_rules();
+    let Some(windir) = env.get("windir").map(str::to_string) else { return Vec::new() };
+    let disk = RealDisk { env };
+    let judge = Judge { disk: &disk, windir: &windir };
+    let file = |raw: &str| judge.file(&sys::expand_env(raw));
+    let gone = |raw: &str| file(raw).gone();
     let mut out = Vec::new();
     let c = category;
     match c {
@@ -185,7 +190,7 @@ pub fn scan(category: usize, progress: &dyn Fn(&str)) -> Vec<Issue> {
                 "SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\SharedDlls",
             ] {
                 for (name, _) in values(Root::Hklm, path) {
-                    if is_abs(&name) && missing(&name) {
+                    if gone(&name).is_some() {
                         out.push(issue(c, "Missing shared DLL", name.clone(), Fix::DeleteValue { root: Root::Hklm, path: path.into(), value: name }));
                     }
                 }
@@ -214,13 +219,12 @@ pub fn scan(category: usize, progress: &dyn Fn(&str)) -> Vec<Issue> {
                 progress(base);
                 for clsid in subkeys(root, base) {
                     let kp = format!("{base}\\{clsid}");
-                    for server in ["InprocServer32", "LocalServer32"] {
-                        if let Some(v) = default_value(root, &format!("{kp}\\{server}")) {
-                            if let Some(p) = missing_cmd(&v) {
-                                out.push(issue(c, "ActiveX/COM class with a missing file", p, Fix::DeleteKey { root, path: kp.clone() }));
-                                break;
-                            }
-                        }
+                    // The class goes only when none of its servers is left: one that is there,
+                    // or that Windows finds its own way (`combase.dll`), keeps it.
+                    let servers = SERVERS.iter().filter_map(|s| default_or_empty(root, &format!("{kp}\\{s}")));
+                    let Some(p) = Verdict::all_gone(servers.map(|v| file(&v))) else { continue };
+                    if !served_elsewhere(root, &kp) {
+                        out.push(issue(c, "ActiveX/COM class with a missing file", p, Fix::DeleteKey { root, path: kp }));
                     }
                 }
             }
@@ -230,37 +234,24 @@ pub fn scan(category: usize, progress: &dyn Fn(&str)) -> Vec<Issue> {
             for guid in subkeys(Root::Hklm, base) {
                 for ver in subkeys(Root::Hklm, &format!("{base}\\{guid}")) {
                     let vp = format!("{base}\\{guid}\\{ver}");
-                    let mut paths = Vec::new();
+                    let mut files = Vec::new();
                     for lcid in subkeys(Root::Hklm, &vp) {
                         for arch in ["win32", "win64"] {
-                            if let Some(v) = default_value(Root::Hklm, &format!("{vp}\\{lcid}\\{arch}")) {
-                                if let Some(p) = extract_path(&v) {
-                                    paths.push(p);
-                                }
-                            }
+                            files.extend(default_or_empty(Root::Hklm, &format!("{vp}\\{lcid}\\{arch}")));
                         }
                     }
-                    if !paths.is_empty() && paths.iter().all(|p| missing(p)) {
-                        out.push(issue(c, "Missing type library", paths[0].clone(), Fix::DeleteKey { root: Root::Hklm, path: vp }));
+                    if let Some(p) = Verdict::all_gone(files.iter().map(|v| file(v))) {
+                        out.push(issue(c, "Missing type library", p, Fix::DeleteKey { root: Root::Hklm, path: vp }));
                     }
                 }
             }
         }
         4 => {
+            // A font named without a folder is in Windows' own: only a font with its path is judged.
             let path = "Software\\Microsoft\\Windows NT\\CurrentVersion\\Fonts";
-            let win_fonts = format!("{}\\Fonts", sys::windir());
-            let user_fonts = format!("{}\\Microsoft\\Windows\\Fonts", sys::env_or("LOCALAPPDATA", ""));
             for root in [Root::Hklm, Root::Hkcu] {
                 for (name, data) in values(root, path) {
-                    if data.is_empty() {
-                        continue;
-                    }
-                    let candidates: Vec<String> = match extract_path(&data) {
-                        Some(p) => vec![p],
-                        None if !data.contains('\\') => vec![format!("{win_fonts}\\{data}"), format!("{user_fonts}\\{data}")],
-                        None => continue,
-                    };
-                    if candidates.iter().all(|p| missing(p)) {
+                    if gone(&data).is_some() {
                         out.push(issue(c, "Missing font", format!("{name}: {data}"), Fix::DeleteValue { root, path: path.into(), value: name }));
                     }
                 }
@@ -271,7 +262,7 @@ pub fn scan(category: usize, progress: &dyn Fn(&str)) -> Vec<Issue> {
             for root in [Root::Hklm, Root::Hkcu] {
                 for app in subkeys(root, base) {
                     let kp = format!("{base}\\{app}");
-                    if let Some(p) = default_value(root, &kp).and_then(|v| missing_cmd(&v)) {
+                    if let Some(p) = default_value(root, &kp).and_then(|v| gone(&v)) {
                         out.push(issue(c, "Invalid application path", p, Fix::DeleteKey { root, path: kp }));
                     }
                 }
@@ -285,7 +276,7 @@ pub fn scan(category: usize, progress: &dyn Fn(&str)) -> Vec<Issue> {
                             continue;
                         }
                         let full = format!("{}\\{}", sys::expand_env(&folder).trim_end_matches('\\'), name);
-                        if extract_path(&full).is_some() && missing(&full) {
+                        if gone(&full).is_some() {
                             out.push(issue(c, "Missing help file", full, Fix::DeleteValue { root, path: path.into(), value: name }));
                         }
                     }
@@ -295,8 +286,7 @@ pub fn scan(category: usize, progress: &dyn Fn(&str)) -> Vec<Issue> {
         7 => {
             let path = "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Installer\\Folders";
             for (name, _) in values(Root::Hklm, path) {
-                let p = name.trim_end_matches('\\');
-                if extract_path(p).is_some() && missing(p) {
+                if judge.folder(&name).gone().is_some() {
                     out.push(issue(c, "Missing installer folder", name.clone(), Fix::DeleteValue { root: Root::Hklm, path: path.into(), value: name }));
                 }
             }
@@ -317,7 +307,7 @@ pub fn scan(category: usize, progress: &dyn Fn(&str)) -> Vec<Issue> {
                     if cmd.to_lowercase().contains("msiexec") {
                         continue;
                     }
-                    if let Some(p) = missing_cmd(&cmd) {
+                    if let Some(p) = gone(&cmd) {
                         let name = k.get_value::<String, _>("DisplayName").unwrap_or_else(|_| app.clone());
                         out.push(issue(c, "Obsolete software", format!("{name} ({p})"), Fix::DeleteKey { root, path: kp }));
                     }
@@ -331,16 +321,18 @@ pub fn scan(category: usize, progress: &dyn Fn(&str)) -> Vec<Issue> {
                 (Root::Hklm, "SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Run"),
             ] {
                 for (name, cmd) in values(root, path) {
-                    if let Some(p) = missing_cmd(&cmd) {
+                    if let Some(p) = gone(&cmd) {
                         out.push(issue(c, "Missing startup program", format!("{name}: {p}"), Fix::DeleteValue { root, path: path.into(), value: name }));
                     }
                 }
             }
         }
         10 => {
+            // A value is named `<program>.<tag>`.
             let path = "Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\Shell\\MuiCache";
             for (name, _) in values(Root::Hkcu, path) {
-                if let Some(p) = missing_cmd(&name) {
+                let Some((program, _)) = name.rsplit_once('.').filter(|(_, tag)| MUI_TAGS.contains(tag)) else { continue };
+                if let Some(p) = gone(program) {
                     out.push(issue(c, "Invalid MUI entry", p, Fix::DeleteValue { root: Root::Hkcu, path: path.into(), value: name }));
                 }
             }
@@ -449,19 +441,6 @@ pub fn apply(fix: &Fix) -> bool {
                 .and_then(|k| k.delete_subkey_all(name))
                 .is_ok()
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::extract_path;
-    #[test]
-    fn paths() {
-        assert_eq!(extract_path("\"C:\\Program Files\\A b\\x.exe\" /bg").as_deref(), Some("C:\\Program Files\\A b\\x.exe"));
-        assert_eq!(extract_path("C:\\Program Files\\A b\\x.exe -m").as_deref(), Some("C:\\Program Files\\A b\\x.exe"));
-        assert_eq!(extract_path("C:\\x\\y.dll,-100").as_deref(), Some("C:\\x\\y.dll"));
-        assert_eq!(extract_path("mscoree.dll"), None);
-        assert_eq!(extract_path("C:\\a\\b.exe.FriendlyAppName").as_deref(), Some("C:\\a\\b.exe"));
     }
 }
 
