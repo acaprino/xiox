@@ -3,6 +3,12 @@
 One section per release, newest first: `## <version>` and what changed for whoever uses the app. The section of the
 version the files hold is the release's notes on GitHub; the pull request into main is refused without it.
 
+## 0.6.0
+
+- New **Programs** section: uninstall desktop programs and Microsoft Store apps completely. Xiox runs the program's own uninstaller (quietly, if you choose), or removes the Store app for your account, then lists what it left behind: files and folders, registry keys and values, services and scheduled tasks. You review the list and choose what goes. Leftovers are backed up first and files go to the Recycle Bin, both on by default. **Remove without uninstaller** handles a program whose uninstaller is missing or broken.
+- Turn on **Settings → Sentinel → Record installations** to have the tray icon record what each new installation creates. Later, **Programs → Recorded installs** removes everything that installation left, even after the program itself is gone.
+- The desktop guide now covers Storage and Programs and is up to date with the current window, keys and settings.
+
 ## 0.5.1
 
 - Updated the desktop app to Imago 0.0.5 and Sigrid 0.0.25, adding animation and sound controls in Settings.
