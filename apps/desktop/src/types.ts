@@ -13,7 +13,7 @@ export interface AppInfo { version: string; admin: boolean; ramTotalBytes: numbe
 export interface AboutView { version: string; winapp2: string; attribution: string }
 export interface ConfirmationsView { remembered: number }
 /** The tray program's switches; `available` is false in a window that must not touch it (`--only-root`). */
-export interface SentinelSettings { inTray: boolean; startWithWindows: boolean; watch: boolean }
+export interface SentinelSettings { inTray: boolean; startWithWindows: boolean; watch: boolean; recordInstalls: boolean }
 export interface AlertView { atMs: number; title: string; text: string }
 export interface AutoClean { enabled: boolean; everyDays: number }
 export interface SentinelView extends SentinelSettings { available: boolean; alerts: AlertView[]; auto: AutoClean }

@@ -614,11 +614,13 @@ pub struct SentinelSettings {
     pub start_with_windows: bool,
     /// The tray program watches the disks and the projects in use, and tells when they grow.
     pub watch: bool,
+    /// The tray program records what each installation creates, so that Programs can remove it all later.
+    pub record_installs: bool,
 }
 
 impl Default for SentinelSettings {
     fn default() -> Self {
-        Self { in_tray: true, start_with_windows: false, watch: false }
+        Self { in_tray: true, start_with_windows: false, watch: false, record_installs: false }
     }
 }
 
@@ -654,6 +656,11 @@ impl SentinelSettings {
     /// Whether the watcher works: never without the tray.
     pub fn watches(self) -> bool {
         self.in_tray && self.watch
+    }
+
+    /// Whether the installations are recorded: never without the tray.
+    pub fn records_installs(self) -> bool {
+        self.in_tray && self.record_installs
     }
 }
 

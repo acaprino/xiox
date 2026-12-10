@@ -44,6 +44,7 @@ impl Sentinel {
             in_tray: settings.in_tray,
             start_with_windows: settings.start_with_windows,
             watch: settings.watch,
+            record_installs: settings.record_installs,
             alerts,
             auto: if self.dir.is_some() { tray::load_autoclean(&Store::beside_exe()) } else { AutoClean::default() },
         }

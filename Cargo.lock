@@ -4880,6 +4880,7 @@ dependencies = [
  "xiox-model",
  "xiox-observer",
  "xiox-project",
+ "xiox-uninstall",
 ]
 
 [[package]]

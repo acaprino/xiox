@@ -3,6 +3,7 @@
 
 pub mod check;
 pub mod disks;
+pub mod installs;
 pub mod jobs;
 pub mod schedule;
 pub mod state;
@@ -66,7 +67,7 @@ mod tests {
     use super::*;
 
     fn settings(in_tray: bool, start_with_windows: bool) -> SentinelSettings {
-        SentinelSettings { in_tray, start_with_windows, watch: false }
+        SentinelSettings { in_tray, start_with_windows, watch: false, record_installs: false }
     }
 
     #[test]

@@ -16,6 +16,7 @@
     "inTray": true,
     "startWithWindows": false,
     "watch": false,
+    "recordInstalls": false,
     "alerts": [
       {
         "atMs": 1795942800000,

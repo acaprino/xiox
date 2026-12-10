@@ -326,6 +326,7 @@ impl FakeModel {
         self.sentinel.in_tray = settings.in_tray;
         self.sentinel.start_with_windows = settings.start_with_windows;
         self.sentinel.watch = settings.watch;
+        self.sentinel.record_installs = settings.record_installs;
         self.sentinel.clone()
     }
 
@@ -1309,15 +1310,17 @@ mod tests {
             in_tray: false,
             start_with_windows: true,
             watch: true,
+            record_installs: true,
         });
         assert_eq!(
             (
                 changed.in_tray,
                 changed.start_with_windows,
                 changed.watch,
+                changed.record_installs,
                 changed.available
             ),
-            (false, true, true, true)
+            (false, true, true, true, true)
         );
         assert_eq!(changed.alerts, first.alerts);
         assert_eq!(m.sentinel(), changed);

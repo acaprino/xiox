@@ -114,6 +114,7 @@ pub struct SentinelView {
     pub in_tray: bool,
     pub start_with_windows: bool,
     pub watch: bool,
+    pub record_installs: bool,
     /// Newest first; text to show only (the tray program writes them without administrator rights).
     pub alerts: Vec<xiox_model::Alert>,
     pub auto: xiox_model::AutoClean,

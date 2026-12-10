@@ -32,12 +32,12 @@ function Automatic({ sentinel, onChange }: { sentinel: SentinelView; onChange: (
   );
 }
 
-/** The icon by the clock: whether closing the window leaves it, whether it appears at sign-in and watches for growth. */
+/** The icon by the clock: whether closing the window leaves it, whether it appears at sign-in, watches for growth and records installations. */
 function Sentinel({ sentinel, onChange, onAutoClean }: { sentinel: SentinelView; onChange: (settings: SentinelSettings) => void; onAutoClean: (chosen: AutoClean) => void }) {
-  const { inTray, startWithWindows, watch, alerts } = sentinel;
+  const { inTray, startWithWindows, watch, recordInstalls, alerts } = sentinel;
   const now = Date.now();
   // Every change starts from the current switches: a switch left out would go back to its default.
-  const change = (changed: Partial<SentinelSettings>) => onChange({ inTray, startWithWindows, watch, ...changed });
+  const change = (changed: Partial<SentinelSettings>) => onChange({ inTray, startWithWindows, watch, recordInstalls, ...changed });
   return (
     <Section id="settings-sentinel" title="Sentinel" icon={<Icon name="pin" />}>
       <SettingRow
@@ -54,6 +54,11 @@ function Sentinel({ sentinel, onChange, onAutoClean }: { sentinel: SentinelView;
         label="Watch for growth"
         description="Notifies you when a disk fills up or a project you use grows."
         control={<Switch aria-label="Watch for growth" checked={inTray && watch} disabled={!inTray} onCheckedChange={(on) => change({ watch: on })} />}
+      />
+      <SettingRow
+        label="Record installations"
+        description="Notes what each installation creates, so that Programs can remove all of it later, even what its uninstaller leaves."
+        control={<Switch aria-label="Record installations" checked={inTray && recordInstalls} disabled={!inTray} onCheckedChange={(on) => change({ recordInstalls: on })} />}
       />
       <Automatic sentinel={sentinel} onChange={onAutoClean} />
       {alerts.length === 0 ? null : (
