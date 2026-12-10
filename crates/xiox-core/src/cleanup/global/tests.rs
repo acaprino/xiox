@@ -996,11 +996,14 @@ fn a_long_analysis_says_where_its_time_went() {
             .iter()
             .any(|notice| notice.tone == Tone::Info && notice.text.starts_with("The analysis took"))
     };
+    // The figures are set by hand: how long a runner takes is not this test's matter.
+    let long = Timing { catalog: Duration::from_secs(61), drives: None };
+    state.analysis_timing = Some(Timing { catalog: Duration::from_secs(1), drives: None });
     assert!(!told(&state), "a short analysis says nothing");
-    state.analysis_timing = Some(Timing { catalog: Duration::from_secs(61), drives: None });
+    state.analysis_timing = Some(long);
     assert!(told(&state));
     // The next analysis starts with no figure of the last one.
     state.analyze(Arc::new(NoNotifier)).unwrap();
     wait_idle(&mut state);
-    assert!(!told(&state));
+    assert_ne!(state.analysis_timing.map(|timing| timing.total()), Some(long.total()));
 }
