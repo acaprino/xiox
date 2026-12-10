@@ -40,6 +40,7 @@ impl DevState {
             search: None,
             drive: self.drive.0,
             drives: self.drive_choices(),
+            share_of: None,
             dialog: self.dialog_view(),
             report: self.report_view(),
             footer: self.footer(selected, bytes),

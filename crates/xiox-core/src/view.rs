@@ -401,6 +401,10 @@ pub struct SectionView {
     /// Drive choices from the Developers analysis, including additional roots found in its results.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub drives: Vec<ChoiceItem>,
+    /// The size the list's shares are of (in Storage, the drive's): a map of the list gives each part its share of it, as
+    /// the list does. None where the list says no share.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub share_of: Option<u64>,
     #[serde(deserialize_with = "required")]
     pub dialog: Option<DialogView>,
     #[serde(deserialize_with = "required")]
@@ -748,6 +752,7 @@ mod tests {
         SectionView {
             section: SectionId::Developers,
             rev: 7,
+            share_of: Some(512),
             job: Some(JobView {
                 label: "Cleaning…".into(),
                 fraction: 0.5,

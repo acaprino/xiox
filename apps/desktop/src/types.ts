@@ -63,6 +63,8 @@ export interface SectionView {
   notices: NoticeView[]; warnings: string[]; actions: ActionView[]; search: SearchView | null;
   drive?: string;
   drives?: ChoiceItem[];
+  /** The size the list's shares are of (in Storage, the drive's): the map gives each part its share of it, as the list does. */
+  shareOf?: number;
   dialog: DialogView | null; report: ReportView | null; footer: string | null;
 }
 export interface CmdError { kind: 'refused' | 'failed'; message: string }
