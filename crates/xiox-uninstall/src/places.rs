@@ -209,7 +209,11 @@ mod tests {
 
     #[test]
     fn windows_profile_and_program_files_are_never_removed() {
-        let p = under(std::path::Path::new(r"C:"));
+        // On Windows `C:` joined with `Windows` is `C:Windows`, a path relative to the drive's
+        // current folder; elsewhere `C:\` joined is `C:\/Windows`. Each platform needs its own root
+        // to lay the PC out under `C:\`.
+        let root = if cfg!(windows) { r"C:\" } else { "C:" };
+        let p = under(std::path::Path::new(root));
         for (path, protected) in [
             (r"C:\", true),
             (r"C:\Windows", true),
