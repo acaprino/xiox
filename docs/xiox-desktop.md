@@ -1,9 +1,11 @@
 # Xiox: the desktop app
 
 Xiox is a Windows cleaner for people who code. The desktop app (`xiox-ui.exe`) is one window
-with three sections: **Cleanup** (temporary files, caches, browser data, logs), **Registry**
-(entries that point to files or programs that no longer exist) and **Developers** (build folders,
-git worktrees and archived coding-agent sessions of every project on the PC).
+with five sections: **Cleanup** (temporary files, caches, browser data, logs), **Registry**
+(entries that point to files or programs that no longer exist), **Developers** (build folders,
+git worktrees and archived coding-agent sessions of every project on the PC), **Storage** (where
+the space of each drive goes) and **Programs** (desktop programs and Store apps, removed with
+everything they leave behind).
 
 It proposes, you choose. Every section lists what it found with a level and a reason, some
 entries are blocked and cannot be removed at all, and nothing happens until you press a
@@ -16,6 +18,7 @@ uses.
 - [Cleanup](#cleanup)
 - [Registry](#registry)
 - [Developers](#developers)
+- [Programs](#programs)
 - [Levels and blocked entries](#levels-and-blocked-entries)
 - [Confirmations, cancel and the report](#confirmations-cancel-and-the-report)
 - [Safety](#safety)
@@ -56,6 +59,16 @@ agents' sessions, and Developers' extra folders when their search is on), and no
 by 2 GB or got more than three new worktrees. It never removes anything. `Pause watching` in the
 icon's menu stops it until the next start. What it remembers, with the last 50 notices (`Recent
 alerts` in the same place), is `sentinel.json` beside the program.
+
+**Recording installations** (`Settings` → `Sentinel` → `Record installations`, off by default). While the
+icon is there, the tray program keeps a record of the places programs install to (the program folders, `ProgramData`,
+your `AppData`, the Start menu, the services, the scheduled tasks and the registry keys of software and file types) and
+watches for installers (a program with `setup` or `instal` in its name, an Inno Setup `is-*.tmp`, or `msiexec` when
+Windows' own servicing did not start it). When one ends, or a new program appears in
+Windows' list, it compares the places with its record and keeps what was created as a recorded install in
+`%LOCALAPPDATA%\Xiox\uninstall\logs`; a notification says so. Its own folders, the temporary folders, logs and caches
+are not recorded. The record is taken again every half hour, below everything else you do; `Pause watching` stops it too.
+[Programs](#programs) offers what was recorded for removal.
 
 **Cleaning automatically** (same place, `Clean automatically`, off by default).
 Every day, week (default) or month the tray program reads the saved Cleanup selection. It permanently deletes
@@ -502,6 +515,50 @@ permanently.*), then the figures (`2 folders · 6.80 GB`) and one line per folde
 `Sent to the Recycle Bin` with the size, and the status row `Space freed: 0 B`. The space comes
 back when you empty the Recycle Bin (the `Recycle Bin` entry of [Cleanup](#cleanup) does that).
 
+## Programs
+
+Removes a program completely: its own uninstaller first, then what it left behind, which you review before anything else
+goes. It reads the programs Windows lists in `Apps` (the `Uninstall` keys of the machine and of your account) and the
+Microsoft Store apps installed for your account. The section opens on the list, read the first time you open it.
+
+**The lists (sidebar).** `Programs` (desktop programs: name, publisher, version, date and declared size, with the folder
+under the name), `Store apps` and `Recorded installs` (what [the tray recorded](#starting-it)). `Find programs` (`a`)
+reads them again. The search (`Ctrl+F`) looks in names and publishers. **Options:** `Show system components and apps`
+(off: updates, runtimes and framework packages are hidden; on, they are listed in grey with a warning),
+`Use the quiet uninstaller when there is one` (the program is removed without its questions), `Back up the leftovers
+before removing them` (on) and `Move files to the Recycle Bin` (on).
+
+**Uninstall** (`Enter`) asks first (*Uninstall Zapper?*, with the program, publisher, version and folder). A desktop
+program's own uninstaller then runs: answer its questions in its window, Xiox waits for it and for the helpers it starts.
+A Store app is removed by Windows for your account (`Remove-AppxPackage`). If the program is still installed afterwards
+(the uninstaller was cancelled or failed), a warning says so and **nothing else is removed**. **Remove without
+uninstaller** (desktop programs only) is for a program whose uninstaller is missing or broken: no uninstaller runs, and
+the program's folder, keys and `Uninstall` entry are found with the rest.
+
+**What it left behind** is then listed in four groups: `Files and folders`, `Registry`, `Services` and `Scheduled tasks`,
+each item with what it was found as (*the program's data*, *a shortcut to it*, *a service that runs it*...). It is found
+by the program's folder, its name and publisher, its executables, its shortcuts, its services and tasks, its file types
+and, for a Store app, by its package family (its `Packages` folders, its registry and firewall entries). Windows' own
+folders and everything outside the places programs use are never listed; when another installed program uses the same
+folder, the deeper search stops and a note says so, so as not to take its files. What it is sure about starts ticked;
+what it is less sure about starts unticked. With the recording on, what was created while the program was being installed
+is listed too, marked as *recorded at install*, and ticked only when it carries the program's folder or name.
+`Keep them` (`Esc`) goes back to the list and removes nothing.
+
+**Remove N items** (`Enter`) asks first: the question says whether files go to the Recycle Bin, whether a backup is
+saved, and names what was recorded at install. With the backup on, a copy of every item is saved first in
+`%LOCALAPPDATA%\Xiox\uninstall\backups` (the files and folders, and a `.reg` export of the keys); an item that cannot be
+copied is not removed, and if the backup cannot be made **nothing is removed**. A file in use is removed by Windows at the
+next restart. The report says what was freed, what waits for the restart, what failed (most often for want of
+administrator rights) and where the backup is; `Close` reads the lists again. Each removal is added to
+`%LOCALAPPDATA%\Xiox\uninstall\history.json`.
+
+**Recorded installs.** One row per installation the tray recorded: what was installed, when, by which installer, and how
+many items it created. `Clean up after it` (`Enter`) checks which of them are still there and offers them for review as
+above, once the program itself is gone (while it is installed, uninstall it from `Programs`: its recorded items come with
+its leftovers). Only what carries the program's name starts ticked: other programs may have created something in the
+same minutes. When everything was removed, the record goes; `Forget this install` drops it without removing anything.
+
 ## Levels and blocked entries
 
 Every entry has a level, the same words as in the command line:
@@ -707,6 +764,7 @@ next chapter). Their licence stays their own.
 | `.reg` backup of an Environment PATH change | `Documents\Xiox` |
 | The Winapp2 rules | `%ProgramData%\Xiox\winapp2\` |
 | Cache of the agent-session listing | `%LOCALAPPDATA%\Xiox\mukade` |
+| Recorded installs, backups of what Programs removed, and its history | `%LOCALAPPDATA%\Xiox\uninstall` (`logs`, `backups`, `history.json`) |
 | Reports | nowhere, unless you press `Save as text…` and choose a place |
 
 `Documents` is your Documents folder (`%USERPROFILE%\Documents`). The app writes nothing else

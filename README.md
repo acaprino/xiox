@@ -111,13 +111,15 @@ xiox observe C:\work\sampleapp --mcp           # a read-only MCP server on stdio
 
 ## The desktop app
 
-`xiox-ui.exe` is a Windows desktop app built with [Tauri 2](https://tauri.app) on the same engine and the same safety rules as the command line. It has three sections:
+`xiox-ui.exe` is a Windows desktop app built with [Tauri 2](https://tauri.app) on the same engine and the same safety rules as the command line. Its sections:
 
 | Section | What it does |
 |---|---|
 | **Cleanup** | temporary files, caches, browser data, logs; the Winapp2-style rules catalog and the embedded developer cleaners |
 | **Registry** | scan for broken entries, back them up as a `.reg` file, fix the ones you ticked |
 | **Developers** | one view over every project on the PC: builds, worktrees, archived agent sessions, with the same blocks as `xiox clean` |
+| **Storage** | where the space of each drive goes, folder by folder |
+| **Programs** | removes desktop programs and Microsoft Store apps completely: their uninstaller first, then what they left behind, reviewed and backed up; with the tray's recording on, also everything an installation created |
 
 The look follows the suite: a violet-black stage, steel-blue frames with cut corners, amber type, two sidebars (sections, then categories) and the detail of the selected row under the list. It is dark only and English only.
 
