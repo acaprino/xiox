@@ -5,14 +5,14 @@ import { useFocusKept } from '@acaprino/imago';
 import { useMedia } from '@acaprino/sigrid';
 import { Combobox, Empty, SearchField } from '@acaprino/sigrid/components';
 import { Panel } from '@acaprino/sigrid/layout';
-import { Button, Cell, Icon, Progress } from '@acaprino/sigrid/primitives';
+import { Button, Cell, Icon, Progress, Tooltip, type IconName } from '@acaprino/sigrid/primitives';
 import type { Controller } from '../controller.ts';
 import { actionIntent, optionIntent, searchIntent } from '../intents.ts';
 import { hasMap } from '../maps.ts';
 import { disabledReason, emptyAction, flatToggle, layoutChoice, panelOptions, storageAddDevAction } from '../policy.ts';
 import { foldedGroups, searching, shownRows } from '../state.ts';
 import type { AppInfo, SectionView } from '../types.ts';
-import { useAfter } from './hooks.ts';
+import { useAfter, useListRoom } from './hooks.ts';
 import { List } from './list.tsx';
 import { Notice, ProfileNote } from './notices.tsx';
 import { Report } from './report.tsx';
@@ -74,6 +74,23 @@ function DrivePicker({ c, view, insideFolder }: { c: Controller; view: SectionVi
   );
 }
 
+/**
+ * A tool of the header that opens or switches something, named in words; where the list is narrow it is its icon alone, named by
+ * its label and its hint (Sigrid's `Tooltip`), so that four tools do not run onto two lines beside the title.
+ */
+function HeaderTool({ label, hint, icon, keys, pressed, compact, disabled = false, onClick }: {
+  label: string; hint: string; icon: IconName; keys?: string; pressed: boolean; compact: boolean; disabled?: boolean; onClick: () => void;
+}) {
+  if (!compact) {
+    return <Button variant="ghost" size="sm" aria-pressed={pressed} disabled={disabled} title={keys ? `${hint} (${keys})` : hint} onClick={onClick}><Icon name={icon} />{label}</Button>;
+  }
+  return (
+    <Tooltip label={label} {...(keys ? { shortcut: keys } : {})}>
+      <Button variant="ghost" size="icon-sm" aria-label={label} aria-pressed={pressed} disabled={disabled} onClick={onClick}><Icon name={icon} /></Button>
+    </Tooltip>
+  );
+}
+
 export function SectionScreen({ c, app, view, field }: { c: Controller; app: AppInfo | null; view: SectionView; field: Ref<HTMLInputElement> }) {
   const ui = c.ui;
   const rows = useMemo(() => shownRows(ui, view), [ui, view, c.layout]);
@@ -92,13 +109,16 @@ export function SectionScreen({ c, app, view, field }: { c: Controller; app: App
   // Beside Options in a wide window; under the header in a narrow one, whose row wraps (the header's does not, and would run off the page).
   const wide = useMedia('(width >= 860px)');
   const toggle = layout ? flatToggle(layout) : null;
-  const flat = layout && toggle ? (
-    <Button
-      variant="ghost" size="sm" aria-pressed={toggle.pressed} disabled={!layout.enabled}
-      title="Every project in one list, with its full path: the order by size runs over the whole list"
+  // Where the list is narrow (the inspector docked beside it) the tools of the header are their icons; in the row of tools under it
+  // the layout keeps its word.
+  const compact = useListRoom(c, view) === 'narrow';
+  const flatTool = (inHeader: boolean) => (layout && toggle ? (
+    <HeaderTool
+      label={toggle.label} icon="bulletList" pressed={toggle.pressed} disabled={!layout.enabled} compact={inHeader && compact}
+      hint="Every project in one list, with its full path: the order by size runs over the whole list"
       onClick={() => { void c.send(view.section, optionIntent(view.section, layout, toggle.next)); }}
-    ><Icon name="bulletList" />{toggle.label}</Button>
-  ) : null;
+    />
+  ) : null);
 
   if (view.report !== null) return <Report c={c} section={view.section} report={view.report} />;
 
@@ -128,7 +148,7 @@ export function SectionScreen({ c, app, view, field }: { c: Controller; app: App
           onClick={() => { c.runAction(view, addDev.id); }}
         >{addDev.label}</Button>
       ) : null}
-      {wide ? null : flat}
+      {wide ? null : flatTool(false)}
     </>
   );
   return (
@@ -137,13 +157,16 @@ export function SectionScreen({ c, app, view, field }: { c: Controller; app: App
       subtitle={view.subtitle}
       actions={
         <>
-          {wide ? flat : null}
-          <Button variant="ghost" size="sm" aria-pressed={ui.inspector === 'details'} title="The details of the selected row (i)" onClick={() => c.toggleInspector('details')}><Icon name="info" />Details</Button>
+          {wide ? flatTool(true) : null}
+          <HeaderTool label="Details" icon="info" keys="i" hint="The details of the selected row" compact={compact}
+            pressed={ui.inspector === 'details'} onClick={() => c.toggleInspector('details')} />
           {hasMap(view) ? (
-            <Button variant="ghost" size="sm" aria-pressed={ui.inspector === 'map'} title="The list as a map: each item as large as its size (m)" onClick={() => c.toggleInspector('map')}><Icon name="stats" />Map</Button>
+            <HeaderTool label="Map" icon="stats" keys="m" hint="The list as a map: each item as large as its size" compact={compact}
+              pressed={ui.inspector === 'map'} onClick={() => c.toggleInspector('map')} />
           ) : null}
           {hasOptions ? (
-            <Button variant="ghost" size="sm" aria-pressed={ui.inspector === 'options'} title="The options of this section (o)" onClick={() => c.toggleInspector('options')}><Icon name="settings" />Options</Button>
+            <HeaderTool label="Options" icon="settings" keys="o" hint="The options of this section" compact={compact}
+              pressed={ui.inspector === 'options'} onClick={() => c.toggleInspector('options')} />
           ) : null}
         </>
       }

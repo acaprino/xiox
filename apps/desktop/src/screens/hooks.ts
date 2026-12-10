@@ -1,6 +1,10 @@
-// Small hooks of the screens that draw nothing: the controller as a store, and a wait that a quick answer never shows.
+// Small hooks of the screens that draw nothing: the controller as a store, a wait that a quick answer never shows, and the room the
+// list has.
 import { createContext, useContext, useEffect, useState, useSyncExternalStore } from 'react';
+import { useMedia } from '@acaprino/sigrid';
 import type { Controller } from '../controller.ts';
+import { inspectorKind, listRoom, type ListRoom } from '../policy.ts';
+import type { SectionView } from '../types.ts';
 
 export const ControllerContext = createContext<Controller | null>(null);
 
@@ -24,4 +28,16 @@ export function useAfter(active: boolean, ms: number = LOADING_DELAY_MS): boolea
     return () => clearTimeout(timer);
   }, [active, ms]);
   return active && late;
+}
+
+/**
+ * The room the list has (`policy.ts`, `listRoom`): the list is narrow, not the window, where the inspector docks beside it (from
+ * 1000px) and takes its width. The list and the tools of its header read the same answer.
+ */
+export function useListRoom(c: Controller, view: SectionView): ListRoom {
+  const roomy = useMedia('(width >= 620px)');
+  const docks = useMedia('(width >= 1000px)');
+  const roomyBeside = useMedia('(width >= 1200px)');
+  const widest = useMedia('(width >= 1440px)');
+  return listRoom({ roomy, docks, roomyBeside, widest }, inspectorKind(c.ui.inspector, view) !== null);
 }

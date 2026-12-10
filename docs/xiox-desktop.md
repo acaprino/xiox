@@ -120,7 +120,9 @@ row under the bar, and a sidebar narrower than its place folds into a drawer or 
 
 **Title bar and buttons.** The Xiox wordmark, the views (`Cleanup`, `Registry`, `Developers`, `Settings`, each also a command of the palette) and `Commands`. The buttons
 of the open section (`Analyze`, `Clean 8 items`, `Find issues`, `Refresh`, ...) sit under the list,
-the main one last and in the accent colour. A small key next to a
+the main one last. The accent colour marks the one to press next, and never a greyed-out one: before an analysis it is
+`Analyze` (`Find issues` in Registry), and again when an analysis found nothing; once something is found the main one,
+when it can be pressed; none while a job runs. A small key next to a
 label says which key presses it. A button that cannot be used right now is greyed out; the chapters
 below say when. A reason a button is greyed out is its hint.
 
@@ -203,7 +205,8 @@ Developers and Storage have it, Registry, which has no sizes, does not.
 - `Tab` reaches the tiles one by one and `Enter` presses one; `Esc` or `m` closes the map.
 
 The panel stays beside the list and can be dragged wider (its width is remembered). While it is docked in a window narrower than
-1200 px the list keeps the name, with the level under it, and the size.
+1200 px the list keeps the name, with the level under it, and the size, and `Details`, `Map` and `Options` are their icons
+alone, named on hover and on focus. Dates in the list never break across two lines.
 
 **Notices.** Coloured one-line strips above the list: a result, a warning, or an error or
 refusal. A strip that has more to say holds a `Show 2 more lines` row: reach it with `Tab` and press
@@ -340,7 +343,8 @@ start ticked. At least one must be ticked (*Tick at least one category to look t
 
 **Find issues** (`a`). Scans the ticked kinds, one at a time (the progress bar says which). It
 does not change anything. The list shows `Issue` and `Registry key`; the detail adds the `data`
-(the missing path). **Every issue the scan finds starts ticked**: untick what you want to keep,
+(the missing path). Unless the list is wide, `Registry key` is left out of the list, so that the path under each issue has the
+room to be read; the key is in the detail. **Every issue the scan finds starts ticked**: untick what you want to keep,
 or press `None` and tick only what you want. Nothing is changed until you press
 `Fix selected` and answer the question.
 

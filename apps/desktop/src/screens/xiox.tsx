@@ -8,7 +8,7 @@ import { Empty, Note } from '@acaprino/sigrid/components';
 import { Button, Progress, Text } from '@acaprino/sigrid/primitives';
 import { Controller, type ViewId } from '../controller.ts';
 import { footerEntries } from '../commands.ts';
-import { barActions, disabledReason } from '../policy.ts';
+import { accentedAction, barActions, disabledReason } from '../policy.ts';
 import { shownRows } from '../state.ts';
 import { useXioxCommands } from './commands.tsx';
 import { Confirm } from './confirm.tsx';
@@ -65,6 +65,7 @@ function Window() {
   const shown = useShown(c);
   const row = view === undefined ? null : c.detailRow(view, shown);
   const actions = view === undefined ? [] : barActions(view);
+  const accent = view === undefined ? null : accentedAction(view);
 
   let screen;
   if (settings && c.about !== null) {
@@ -102,7 +103,7 @@ function Window() {
             return (
               <Button
                 key={action.id}
-                variant={action.primary && view.report === null ? 'default' : 'outline'}
+                variant={action.id === accent ? 'default' : 'outline'}
                 disabled={!action.enabled || c.drivePending(view.section)}
                 title={reason ?? undefined}
                 aria-describedby={reason === null ? undefined : `why-${action.id}`}

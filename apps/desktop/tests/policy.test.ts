@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { barActions, disabledReason, emptyAction, flatToggle, inspectorKind, layoutChoice, panelOptions, storageAddDevAction } from '../src/policy.ts';
+import { accentedAction, analysed, barActions, disabledReason, emptyAction, flatToggle, inspectorKind, keptColumns, layoutChoice, listRoom, panelOptions, storageAddDevAction, type Widths } from '../src/policy.ts';
 import type { ActionView, DialogView, OptionView, SectionView } from '../src/types.ts';
 
 const action = (id: string, enabled: boolean, label = id): ActionView => ({ id, label, key: null, enabled, primary: false });
@@ -93,4 +93,34 @@ test('the panel that was asked for opens only where it has something to show', (
   for (const [section, name, asked, kind] of cases) assert.equal(inspectorKind(asked, state(section, name)), kind, `${section}:${name} asked ${asked}`);
   assert.equal(inspectorKind('warnings', { ...state('cleanup', 'analyzed'), warnings: ['A browser is open.'] }), 'warnings');
   assert.equal(inspectorKind('warnings', { ...state('cleanup', 'analyzed'), warnings: [] }), null);
+});
+
+test('the accent is on an action that can be pressed: the start of the work until something is found, then the primary one', () => {
+  const state = (section: string, name: string): SectionView => states[section]?.[name] ?? assert.fail(`no ${section}:${name}`);
+  const cases: [string, string, string | null][] = [
+    // Before an analysis the primary action cannot be pressed: the one that starts the work has the accent.
+    ['cleanup', 'idle', 'analyze'], ['registry', 'idle', 'scan'], ['developers', 'idle', 'analyze'], ['storage', 'idle', 'analyze'],
+    ['cleanup', 'analyzed', 'clean'], ['registry', 'analyzed', 'fix'], ['developers', 'projects', 'clean'], ['storage', 'drive', 'open'],
+    // While a job runs, under a dialog and beside a report, nothing in the bar has the accent.
+    ['cleanup', 'analyzing', null], ['cleanup', 'confirm', null], ['cleanup', 'report', null], ['developers', 'cancelled', null],
+    // Something found and nothing ticked: the primary action waits for a tick, and the accent does not go back to the analysis
+    // (it does where the analysis found nothing: then a new one is the next thing to do).
+    ['registry', 'fixed', null], ['developers', 'copies', null],
+  ];
+  for (const [section, name, id] of cases) assert.equal(accentedAction(state(section, name)), id, `${section}:${name}`);
+  assert.equal(analysed(state('cleanup', 'idle')), false, 'Cleanup lists its categories before anything is measured');
+  assert.equal(analysed(state('registry', 'fixed')), true);
+});
+
+test('the list keeps the columns its room has: the name and the size when narrow, no Registry key until it is wide', () => {
+  const widths = (width: number): Widths => ({ roomy: width >= 620, docks: width >= 1000, roomyBeside: width >= 1200, widest: width >= 1440 });
+  const rooms = [340, 620, 1000, 1200, 1440].map((width) => [listRoom(widths(width), false), listRoom(widths(width), true)]);
+  // Under 1000px the inspector covers the list instead of docking beside it.
+  assert.deepEqual(rooms, [['narrow', 'narrow'], ['mid', 'mid'], ['mid', 'narrow'], ['wide', 'mid'], ['wide', 'wide']]);
+  const titles = (section: string, name: string, room: Parameters<typeof keptColumns>[1]): string[] =>
+    keptColumns(states[section]?.[name] ?? assert.fail(`no ${section}:${name}`), room).map((column) => column.title);
+  assert.deepEqual(titles('registry', 'analyzed', 'wide'), ['Issue', 'Registry key']);
+  assert.deepEqual(titles('registry', 'analyzed', 'mid'), ['Issue']);
+  assert.deepEqual(titles('developers', 'projects', 'mid'), ['Project · folder', 'Last use', 'Level', 'Size'], 'a date is short: it stays');
+  assert.deepEqual(titles('developers', 'projects', 'narrow'), ['Project · folder', 'Size']);
 });

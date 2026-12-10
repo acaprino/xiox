@@ -3,7 +3,7 @@
 
 import { hasMap } from './maps.ts';
 import type { UiState } from './state.ts';
-import type { ActionView, DialogView, OptionView, SectionView } from './types.ts';
+import type { ActionView, ColumnView, DialogView, OptionView, SectionView } from './types.ts';
 
 type ChoiceOption = Extract<OptionView, { kind: 'choice' }>;
 
@@ -40,6 +40,54 @@ export function inspectorKind(asked: UiState['inspector'], view: Pick<SectionVie
 
 /** The actions that start the work of a section: an empty list offers the one that is enabled. */
 const START_ACTIONS: ReadonlySet<string> = new Set(['analyze', 'scan']);
+
+/**
+ * Whether the list holds what an analysis found. Cleanup lists its categories before anything is measured, so it has found
+ * something once a row has a size; every other list is empty until its analysis.
+ */
+export function analysed(view: Pick<SectionView, 'section' | 'rows'>): boolean {
+  return view.section === 'cleanup' ? view.rows.some((row) => row.bytes !== null) : view.rows.length > 0;
+}
+
+/**
+ * The action the bar draws in the accent, one at most and never one that cannot be pressed: the primary one Rust names when it
+ * can be pressed, else, while nothing has been found, the one that starts the work. None while a job runs or beside a report.
+ */
+export function accentedAction(view: Pick<SectionView, 'section' | 'rows' | 'actions' | 'job' | 'report'>): string | null {
+  if (view.report !== null || view.job !== null) return null;
+  const primary = view.actions.find((a) => a.primary);
+  if (primary?.enabled) return primary.id;
+  const start = view.actions.find((a) => START_ACTIONS.has(a.id) && a.enabled);
+  return start !== undefined && !analysed(view) ? start.id : null;
+}
+
+/**
+ * How much room the list has. `narrow` (a narrow window, or the inspector docked beside the list under 1200px) keeps the name and
+ * the size, and the tools of the header are their icons; `mid` leaves out the long cells a row's Details already show; `wide`
+ * (from 1440px, or from 1200px with nothing docked beside the list) shows every column.
+ */
+export type ListRoom = 'narrow' | 'mid' | 'wide';
+
+export interface Widths { roomy: boolean; docks: boolean; roomyBeside: boolean; widest: boolean }
+
+export function listRoom(widths: Widths, inspectorOpen: boolean): ListRoom {
+  const beside = inspectorOpen && widths.docks;
+  if (!widths.roomy || (beside && !widths.roomyBeside)) return 'narrow';
+  return widths.widest || (widths.roomyBeside && !beside) ? 'wide' : 'mid';
+}
+
+/**
+ * Sections whose cells are long text: a Registry key is as long as a path, the same on many rows, and in each row's Details. Where
+ * the list is not wide it would take the room of the name and of the path under it, which is what tells one row from another.
+ */
+const LONG_CELLS: ReadonlySet<SectionView['section']> = new Set(['registry']);
+
+/** The columns the list draws in the room it has, in the view's order. */
+export function keptColumns(view: Pick<SectionView, 'section' | 'columns'>, room: ListRoom): ColumnView[] {
+  if (room === 'narrow') return view.columns.filter((column) => column.kind === 'name' || column.kind === 'size');
+  if (room === 'mid' && LONG_CELLS.has(view.section)) return view.columns.filter((column) => column.kind !== 'cell');
+  return view.columns;
+}
 
 /** Actions shown in the window bar. Reports keep actions that work there. Storage keeps folder navigation in its panel. */
 export function barActions(view: Pick<SectionView, 'section' | 'actions' | 'report'>): ActionView[] {
