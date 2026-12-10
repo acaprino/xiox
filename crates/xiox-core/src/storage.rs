@@ -673,17 +673,12 @@ impl StorageState {
     }
 
     /// The size the `Share of drive` of the list is of: the drive's, for a drive or a folder in it. None for the highlights,
-    /// which say no share, and for a drive walked folder by folder, whose shares are `—` (its sizes are only lower bounds).
+    /// which say no share. A drive walked folder by folder has it too: its sizes are lower bounds, and so is a share of the
+    /// drive, where a share of the rows alone would say too much.
     fn share_of(&self) -> Option<u64> {
         let total = match self.browsing.folders.last() {
             Some(folder) => self.capacity(&folder.path),
-            None => {
-                let drive = self.current_drive()?;
-                if drive.backend == "walk" {
-                    return None;
-                }
-                drive.total_bytes
-            }
+            None => self.current_drive()?.total_bytes,
         };
         (total > 0).then_some(total)
     }
@@ -2015,7 +2010,11 @@ mod tests {
         walked.drives[0].backend = "walk".into();
         state.set_scan(walked, None);
         state.select("drive:C").unwrap();
-        assert_eq!(state.view(false).share_of, None, "a drive walked folder by folder says no share (`—`)");
+        assert_eq!(
+            state.view(false).share_of,
+            Some(500_000_000_000),
+            "a walked drive's sizes are lower bounds: a share of the drive is too, a share of the rows would say too much"
+        );
     }
 
     #[test]

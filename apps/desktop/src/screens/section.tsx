@@ -75,8 +75,9 @@ function DrivePicker({ c, view, insideFolder }: { c: Controller; view: SectionVi
 }
 
 /**
- * A tool of the header that opens or switches something, named in words; where the list is narrow it is its icon alone, named by
- * its label and its hint (Sigrid's `Tooltip`), so that four tools do not run onto two lines beside the title.
+ * A tool of the header that opens or switches something, named in words with its hint on hover; where the list is narrow it is its
+ * icon alone, named by its label and its key (Sigrid's `Tooltip`, which a disabled button does not show), so that four tools do not
+ * run onto two lines beside the title.
  */
 function HeaderTool({ label, hint, icon, keys, pressed, compact, disabled = false, onClick }: {
   label: string; hint: string; icon: IconName; keys?: string; pressed: boolean; compact: boolean; disabled?: boolean; onClick: () => void;

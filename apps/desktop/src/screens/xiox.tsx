@@ -103,7 +103,7 @@ function Window() {
             return (
               <Button
                 key={action.id}
-                variant={action.id === accent ? 'default' : 'outline'}
+                variant={action.id === accent && !c.drivePending(view.section) ? 'default' : 'outline'}
                 disabled={!action.enabled || c.drivePending(view.section)}
                 title={reason ?? undefined}
                 aria-describedby={reason === null ? undefined : `why-${action.id}`}
