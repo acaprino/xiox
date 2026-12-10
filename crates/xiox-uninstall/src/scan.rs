@@ -622,8 +622,10 @@ fn small_text(p: &Path, limit: usize) -> Option<String> {
     }
     Some(if let Some(rest) = bytes.strip_prefix(&[0xFF, 0xFE]) {
         let u: Vec<u16> = rest
-            .chunks_exact(2)
-            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|c| u16::from_le_bytes(*c))
             .collect();
         String::from_utf16_lossy(&u)
     } else {
@@ -659,8 +661,10 @@ pub fn link_points_into(file: &Path, dir: &str) -> bool {
         })
         .collect();
     let u16s: Vec<u16> = bytes
-        .chunks_exact(2)
-        .map(|c| u16::from_le_bytes([c[0], c[1]]))
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|c| u16::from_le_bytes(*c))
         .collect();
     let wide = String::from_utf16_lossy(&u16s).replace('\0', " ");
     mentions_dir(&ansi, dir) || mentions_dir(&wide, dir)
