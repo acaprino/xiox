@@ -21,7 +21,7 @@ pub(crate) mod claude_plugins;
 mod global;
 pub(crate) mod python_bytecode;
 
-pub use global::{DriveCleaned, DriveScanPrefs, Scan as DriveScan};
+pub use global::{DriveCleaned, DriveScanPrefs, Effort as DriveEffort, Scan as DriveScan};
 
 #[cfg(test)]
 mod intent_tests;
@@ -30,7 +30,10 @@ pub mod prefs;
 mod script_tests;
 #[cfg(test)]
 mod tests;
+mod timing;
 mod view;
+
+pub use timing::Timing;
 
 // Why an intent is refused (English: the page shows them as they are). The first ones are
 // Developers' own, so both sections say the same thing.
@@ -96,6 +99,8 @@ pub enum CleanMsg {
     DriveScanned(DriveScan),
     /// Esito della pulizia delle cartelle scelte da «All drives».
     DriveCleaned(DriveCleaned),
+    /// Where the analysis spent its time, sent at its end.
+    Timed(Timing),
     Done,
 }
 
@@ -195,6 +200,8 @@ pub struct CleanupState {
     drive_scan_id: u64,
     drive_found: global::Scan,
     drive_ran: bool,
+    /// Where the last analysis spent its time.
+    analysis_timing: Option<Timing>,
     drive_selected: BTreeSet<usize>,
     drive_cleaned: Option<DriveCleaned>,
     drive_roots: Option<Vec<PathBuf>>,
@@ -296,6 +303,7 @@ impl CleanupState {
             drive_scan_id: 0,
             drive_found: global::Scan::default(),
             drive_ran: false,
+            analysis_timing: None,
             drive_selected: BTreeSet::new(),
             drive_cleaned: None,
             drive_roots: None,
@@ -504,6 +512,7 @@ impl CleanupState {
         self.drive_scan_id = NEXT_DRIVE_SCAN.fetch_add(1, Ordering::Relaxed);
         self.drive_found = global::Scan::default();
         self.drive_ran = false;
+        self.analysis_timing = None;
         self.drive_selected.clear();
         self.drive_cleaned = None;
         self.native_found.clear();
@@ -809,6 +818,7 @@ impl CleanupState {
                     CleanMsg::DriveCleaned(cleaned) => {
                         self.drive_cleaned = Some(cleaned);
                     }
+                    CleanMsg::Timed(timing) => self.analysis_timing = Some(timing),
                     CleanMsg::Done => done = true,
                 }
             }
@@ -1561,6 +1571,19 @@ fn real_job(job: CleanJob, outbox: Outbox<CleanMsg>) {
     if has_drive_analyze {
         cover_builtin_targets(&cats, &mut covered);
     }
+    let started = Instant::now();
+    // The drives' file tables are read beside the catalog: by the time the walk starts it knows which folders to open.
+    let drive_roots = match &drive_scan {
+        Some(global::DriveJob::Analyze { roots, .. }) => roots.clone().unwrap_or_else(global::scan::roots),
+        _ => Vec::new(),
+    };
+    let hints = match &drive_scan {
+        Some(global::DriveJob::Analyze { prefs, .. }) => {
+            let (roots, prefs, cancel) = (drive_roots.clone(), *prefs, cancel.clone());
+            Some(std::thread::spawn(move || global::Hints::read(&roots, prefs, &cancel)))
+        }
+        _ => None,
+    };
     for (k, &i) in cats.iter().enumerate() {
         let name = cleaner::CATEGORIES[i].name;
         if files_cancel.is_cancelled() || cancel.load(Ordering::SeqCst) {
@@ -1712,32 +1735,33 @@ fn real_job(job: CleanJob, outbox: Outbox<CleanMsg>) {
             ));
         },
     );
-    if let Some(global::DriveJob::Analyze {
-        roots,
-        prefs,
-        limits,
-    }) = drive_scan
-    {
+    let catalog = started.elapsed();
+    let mut drives = None;
+    if let Some(global::DriveJob::Analyze { prefs, limits, .. }) = drive_scan {
+        // A table that could not be read (the thread died with it) leaves its drive to the plain walk.
+        let hints = hints.and_then(|reading| reading.join().ok()).unwrap_or_default();
         if !files_cancel.is_cancelled() && !cancel.load(Ordering::SeqCst) {
-            let roots = roots.unwrap_or_else(global::scan::roots);
-            let root_count = roots.len().max(1) as f32;
             let drive_guard = global::guard();
-            let found = global::scan::scan_filtered(
-                &roots,
-                &drive_guard,
-                &cancel,
+            let search = global::Search {
+                guard: &drive_guard,
+                cancel: &cancel,
                 limits,
                 prefs,
-                &covered,
-                |index, root| {
-                    outbox.send(CleanMsg::Progress(
-                        format!("Scanning {}", root.display()),
-                        0.7 + 0.3 * (index as f32 / root_count),
-                    ));
-                },
-            );
+                covered: &covered,
+                hints: &hints,
+            };
+            let found = search.run(&drive_roots, |part, folder| {
+                outbox.send(CleanMsg::Progress(
+                    format!("Scanning {}", folder.display()),
+                    0.7 + 0.3 * part,
+                ));
+            });
+            drives = Some(found.effort);
             outbox.send(CleanMsg::DriveScanned(found));
         }
+    }
+    if !also_clean {
+        outbox.send(CleanMsg::Timed(Timing { catalog, drives }));
     }
     outbox.send(CleanMsg::Done);
 }

@@ -3,6 +3,8 @@
 //! selections, bulk select-all, «Don't ask again» and automatic cleaning, and delete only
 //! files whose identity was verified during the current analysis.
 
+pub(crate) mod hints;
+pub(crate) mod names;
 pub(crate) mod scan;
 #[cfg(test)]
 mod tests;
@@ -15,8 +17,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use xiox_rules::safedelete::delete_idle_previewed_file;
 use xiox_rules::{Env, Guard};
 
-pub(crate) use scan::{CoveredPaths, Group, Limits, KIND_ORDER};
-pub use scan::{DriveScanPrefs, Scan};
+pub(crate) use hints::Hints;
+pub(crate) use scan::{CoveredPaths, Group, Limits, Search, KIND_ORDER};
+pub use scan::{DriveScanPrefs, Effort, Scan};
 
 /// Maximum drive-discovered folder rows rendered at once inside Cleanup's «All drives» group.
 /// Search filters all scanned groups before this cap is applied.

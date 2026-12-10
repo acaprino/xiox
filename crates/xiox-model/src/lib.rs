@@ -532,7 +532,7 @@ pub fn fmt_size(bytes: u64) -> String {
 }
 
 /// Duration as "350 ms", "42 s", "3 min 05 s", "1 h 02 min".
-fn fmt_duration(ms: u64) -> String {
+pub fn fmt_duration(ms: u64) -> String {
     if ms < 1000 {
         return format!("{ms} ms");
     }
