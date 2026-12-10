@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { formatAlertWhen, formatBytes, formatDuration, ramText, formatWhen } from '../src/format.ts';
+import { formatAlertWhen, formatBytes, formatDuration, oneWord, ramText, formatWhen } from '../src/format.ts';
 
 test('formatBytes matches the engine sizes in English', () => {
   assert.equal(formatBytes(0), '0 B'); assert.equal(formatBytes(512), '512 B'); assert.equal(formatBytes(1023), '1023 B');
@@ -28,4 +28,9 @@ test('recent alerts lead with their age and keep the exact local time', () => {
   assert.equal(formatAlertWhen(alert, alert + 3 * day), `3 days ago (${date})`);
   assert.equal(formatAlertWhen(alert, alert + 7 * day), date);
   assert.equal(formatAlertWhen(alert, alert - minute), date);
+});
+
+test('a figure and its unit hold together as one word', () => {
+  assert.equal(oneWord('32.76 GB'), '32.76\u00a0GB');
+  assert.equal(oneWord('512'), '512');
 });

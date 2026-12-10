@@ -9,8 +9,9 @@ import { DataTable, type DataColumn, type DataSelection, type DataSort } from '@
 import { Badge, Button, Cell, Cluster, Column, Spacer, Text } from '@acaprino/sigrid/primitives';
 import { listKey } from '../commands.ts';
 import type { Controller } from '../controller.ts';
-import { formatBytes } from '../format.ts';
+import { formatBytes, oneWord } from '../format.ts';
 import { actionIntent, bulkIntent } from '../intents.ts';
+import { inspectorKind } from '../policy.ts';
 import { activeSort, headerBytes, rowDepths, rowParents } from '../rows.ts';
 import { bulkCheck, bulkLocked, currentFocus, foldedGroups } from '../state.ts';
 import type { ColumnView, RowView, SectionView } from '../types.ts';
@@ -48,7 +49,10 @@ function Name({ c, row, withLevel, busy }: { c: Controller; row: RowView; withLe
   );
 }
 
-/** The category's line: its name and what is ticked in it, then how many files it holds and how much they add up to. */
+/**
+ * The category's line: its name and what is ticked in it, then how many files it holds and how much they add up to (one word: the
+ * note beside it is what gives way in a narrow list, never the size onto two lines).
+ */
 function Group({ row, note, narrow }: { row: RowView; note: string; narrow: boolean }) {
   return (
     <Cell grow>
@@ -57,7 +61,7 @@ function Group({ row, note, narrow }: { row: RowView; note: string; narrow: bool
         {note && !narrow ? <Text variant="muted" truncate>{note}</Text> : null}
         <Spacer />
         {row.cells[0] && !narrow ? <Text variant="muted">{row.cells[0]}</Text> : null}
-        {row.bytes !== null ? <Text>{formatBytes(row.bytes)}</Text> : null}
+        {row.bytes !== null ? <Text>{oneWord(formatBytes(row.bytes))}</Text> : null}
       </Cluster>
     </Cell>
   );
@@ -129,7 +133,12 @@ export function List({ c, view, rows }: { c: Controller; view: SectionView; rows
   const parents = useMemo(() => rowParents(view.rows), [view]);
   const folded = foldedGroups(ui, view);
   const depths = useMemo(() => rowDepths(view.rows), [view]);
-  const narrow = !useMedia('(width >= 620px)');
+  // Narrow is the list, not the window: from 1000px the inspector docks beside the list and takes its width, and under 1200px that
+  // leaves the list as little room as a narrow window does.
+  const roomy = useMedia('(width >= 620px)');
+  const docks = useMedia('(width >= 1000px)');
+  const roomyBeside = useMedia('(width >= 1200px)');
+  const narrow = !roomy || (inspectorKind(ui.inspector, view) !== null && docks && !roomyBeside);
   const columns = useMemo(() => columnsOf(c, view, narrow), [c, view, narrow]);
   const focus = currentFocus(ui, view);
   const byId = useMemo(() => new Map(view.rows.map((r) => [r.id, r])), [view]);

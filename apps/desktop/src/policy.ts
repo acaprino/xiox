@@ -1,6 +1,8 @@
 // Small pure decisions of the views, apart from the screens so that tests/policy.test.ts can state them: why an action is
 // disabled, which action an empty list offers. (Whether a confirmation deletes for good is the view's `permanent`, not a reading of its words.)
 
+import { hasMap } from './maps.ts';
+import type { UiState } from './state.ts';
 import type { ActionView, DialogView, OptionView, SectionView } from './types.ts';
 
 type ChoiceOption = Extract<OptionView, { kind: 'choice' }>;
@@ -24,6 +26,16 @@ export function flatToggle(layout: ChoiceOption): { label: string; pressed: bool
 export function panelOptions(view: Pick<SectionView, 'nav' | 'section' | 'options'>): OptionView[] {
   const kinds = view.nav.length === 0 && view.section === 'registry';
   return view.options.filter((o) => !(kinds && o.kind === 'toggle') && !(o.kind === 'choice' && o.id === 'layout'));
+}
+
+/**
+ * What the inspector shows of this view: what the person asked for, unless there is nothing of it here (the warnings of an
+ * analysis that has none, the map of a list with no sizes, anything beside a report, which has the whole content).
+ */
+export function inspectorKind(asked: UiState['inspector'], view: Pick<SectionView, 'rows' | 'report' | 'warnings'>): UiState['inspector'] {
+  if (view.report !== null) return null;
+  if ((asked === 'warnings' && view.warnings.length === 0) || (asked === 'map' && !hasMap(view))) return null;
+  return asked;
 }
 
 /** The actions that start the work of a section: an empty list offers the one that is enabled. */

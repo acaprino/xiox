@@ -483,6 +483,59 @@ try {
     await page.close();
   }
 
+  // ---- the list as a map, and the ring of the report --------------------------------------------------------------------------------
+  {
+    const page = await open(1000, 640);
+    const map = page.getByRole('figure', { name: /by size$/ });
+    const button = page.getByRole('button', { name: 'Map', exact: true });
+    await go(page, 'cleanup', 'idle');
+    expect(await button.count() === 0, 'Cleanup offers a map before anything has a size');
+    await go(page, 'cleanup', 'analyzed');
+    await button.click();
+    await map.waitFor();
+    expect(await button.getAttribute('aria-pressed') === 'true', 'the Map button is not pressed while the map is open');
+    expect(await page.getByRole('treegrid', { name: 'Cleanup' }).isVisible(), 'the map took the place of the list');
+    // A tile of a category that is out of sight: its row takes the selection and the list goes to its category.
+    const firefox = map.getByRole('button', { name: /Mozilla Firefox – Cache/ });
+    await firefox.click();
+    await page.locator('tr[aria-current=true]').filter({ hasText: 'Mozilla Firefox – Cache' }).waitFor({ timeout: 3000 })
+      .catch(() => failures.push('a press on a tile of the map did not select its row'));
+    expect(await page.locator('tr[aria-current=true]').filter({ hasText: 'Mozilla Firefox – Cache' }).isVisible(), 'the row of the pressed tile is not in sight');
+    expect(await firefox.getAttribute('aria-pressed') === 'true', 'the tile of the selected row is not marked');
+    expect((await calls(page)).every(([, kind]) => kind !== 'explore'), 'a tile of Cleanup asked Storage to open a folder');
+    await fit(page, 'cleanup map 1000x640');
+    await page.screenshot({ path: `${out}cleanup-map.png` });
+    // The key closes it and opens it again; a list with nothing to weigh has no map, and the panel is back with the next that has.
+    await page.getByRole('treegrid', { name: 'Cleanup' }).focus();
+    await page.keyboard.press('m');
+    await map.waitFor({ state: 'detached' });
+    await page.keyboard.press('m');
+    await map.waitFor();
+    await go(page, 'registry', 'analyzed');
+    expect(await map.count() === 0 && await button.count() === 0, 'Registry, which has no sizes, shows a map');
+
+    // Storage: a tile of a folder opens it, as its row does.
+    await go(page, 'storage', 'highlights');
+    await map.waitFor();
+    await clear(page);
+    await map.getByRole('button', { name: /Downloads folder/ }).click();
+    await settle(page);
+    expect(await sent(page, 'storage', 'explore', (a) => a.intent.row === 'hl:downloads'), 'a folder tile of the Storage map sent no explore');
+    await page.getByRole('row', { name: /recordings/ }).waitFor();
+    await fit(page, 'storage map 1000x640');
+    await page.screenshot({ path: `${out}storage-map.png` });
+
+    // The report: where the freed space was, as a ring beside the figures, only when more than one category freed something.
+    const ring = page.getByRole('figure', { name: 'Space freed by category' });
+    await go(page, 'cleanup', 'report');
+    await ring.waitFor({ timeout: 5000 }).catch(() => failures.push('the Cleanup report has no ring of its categories'));
+    expect(await map.count() === 0, 'a report keeps the map open beside it');
+    await fit(page, 'cleanup report ring 1000x640');
+    await go(page, 'developers', 'report');
+    expect(await ring.count() === 0, 'a report with one category draws a ring');
+    await page.close();
+  }
+
   // ---- Settings, the palette and the scheme -----------------------------------------------------------------------------------------
   {
     const page = await open(1280, 800);

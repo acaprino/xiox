@@ -8,6 +8,11 @@ export function formatBytes(n: number): string {
   return `${n} B`;
 }
 
+/** A figure and its unit as one word («32.76 GB»): where the room runs out it is not broken onto two lines. */
+export function oneWord(text: string): string {
+  return text.replaceAll(' ', '\u00a0');
+}
+
 export function formatDuration(ms: number): string {
   if (ms < 1000) return `${ms} ms`;
   const s = Math.floor(ms / 1000);

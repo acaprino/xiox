@@ -8,6 +8,7 @@ import { Panel } from '@acaprino/sigrid/layout';
 import { Button, Cell, Icon, Progress } from '@acaprino/sigrid/primitives';
 import type { Controller } from '../controller.ts';
 import { actionIntent, optionIntent, searchIntent } from '../intents.ts';
+import { hasMap } from '../maps.ts';
 import { disabledReason, emptyAction, flatToggle, layoutChoice, panelOptions, storageAddDevAction } from '../policy.ts';
 import { foldedGroups, searching, shownRows } from '../state.ts';
 import type { AppInfo, SectionView } from '../types.ts';
@@ -138,6 +139,9 @@ export function SectionScreen({ c, app, view, field }: { c: Controller; app: App
         <>
           {wide ? flat : null}
           <Button variant="ghost" size="sm" aria-pressed={ui.inspector === 'details'} title="The details of the selected row (i)" onClick={() => c.toggleInspector('details')}><Icon name="info" />Details</Button>
+          {hasMap(view) ? (
+            <Button variant="ghost" size="sm" aria-pressed={ui.inspector === 'map'} title="The list as a map: each item as large as its size (m)" onClick={() => c.toggleInspector('map')}><Icon name="stats" />Map</Button>
+          ) : null}
           {hasOptions ? (
             <Button variant="ghost" size="sm" aria-pressed={ui.inspector === 'options'} title="The options of this section (o)" onClick={() => c.toggleInspector('options')}><Icon name="settings" />Options</Button>
           ) : null}

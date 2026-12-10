@@ -71,7 +71,11 @@ test('the footer lists the list\'s keys, the sort and each action with its key, 
       assert.equal(entries(section, state), `Esc:Close ${actionCommandId(analyze)}`);
     }
   }
-  assert.equal(footerEntries(viewWith('cleanup')).length, 4, 'with no action: the list\'s keys and the sort');
+  for (const [section, state] of [['storage', 'drive'], ['storage', 'highlights'], ['developers', 'copies']] as const) {
+    assert.ok(!entries(section, state).includes('Space'), `${section}:${state} has no box: Space is not named`);
+  }
+  assert.ok(entries('cleanup', 'idle').includes('Space:Tick'));
+  assert.equal(footerEntries(viewWith('cleanup')).length, 3, 'with no rows and no action: the keys that move and fold, and the sort');
 });
 
 test('a dialog button ignores held keys and keys within 300 ms of the dialog opening, never Escape or Tab', () => {

@@ -63,7 +63,10 @@ eligible files within your profile that were neither changed nor created within 
 the Recycle Bin, operations requiring administrator rights, entries with warnings, cookies, passwords, histories,
 forms, sessions, recent files, Winapp2 rules and registry actions. The temporary
 folder is the one Windows gives your account, whatever `TEMP` a terminal or a script has set. An entry whose program runs waits for next time; nothing is cleaned
-while a Xiox window is open, or in the first ten minutes after sign-in. The first cleaning comes an
+while a Xiox window is open, in the first ten minutes after sign-in, or while a game, a full-screen program or
+a presentation has the screen: the cleaning then waits for it to end. When the disk of your profile is nearly
+full (the level the `Disk almost full` alert warns at), a weekly or monthly schedule is brought forward to once a day, and
+the notification says so. The first cleaning comes an
 hour after it is switched on, and each one says what it freed in a notification and in `Recent alerts`.
 An upgrade from the separate checklist keeps the frequency and pauses the old schedule. Switch on
 `Clean automatically` to use the selection in Cleanup.
@@ -100,7 +103,7 @@ boxes, the keys, what each button does) is the same either way.
 │ Cleaning…  ████████░░░░  64%  Windows temporary files                        │  progress (while a job runs)
 │ Xiox is cleaning the profile of “…”, not that of “…” …                       │  profile strip (when it applies)
 ├────────────┬───────────────────────────────────────────────────────────────┤
-│ Categories │ title ................................  Details i  Options o │
+│ Categories │ title ........................  Details i  Map m  Options o │
 │ System     │ ☐  ITEM ▲          LEVEL        FILES        SIZE ▼            │  list
 │ Explorer   │ ☑  SYSTEM                       30,389     11.29 GB            │
 │ …          │   ☑ Windows temporary files     18,204      4.10 GB            │
@@ -185,6 +188,23 @@ something in.
 `blocked` line with the reason. Some rows add lines below, for example which browser profile
 holds how many cookies.
 
+**Map.** In the same place, with `Map` (above the list, beside `Details`) or `m`: the list as a map, each row a tile as large as
+its size, so what weighs most is seen at once. The button is there once the list has sizes to compare (after `Analyze`): Cleanup,
+Developers and Storage have it, Registry, which has no sizes, does not.
+
+- In Cleanup the tiles stand inside their category and take the colour of their level (`Recommended` green, `Optional` blue, `Caution`
+  amber, `Danger` red, a row that can only be looked at grey); under the map each level has its total. In Developers and Storage each
+  tile has a colour of its own.
+- A tile says its name, its size and its share of what the map shows. In Storage that share is of the rows listed, while the `Share`
+  column of the list is of the whole drive: the two differ.
+- The map shows the 24 largest rows, the rest as one grey tile; the rows under a project or an entry are inside its tile.
+- Press a tile to go to its row: the list opens its category, scrolls there and selects it, and the tile is ringed while its row is the
+  selected one. In Storage a tile of a folder that can be opened opens it, as its name in the list does, and the map follows the list.
+- `Tab` reaches the tiles one by one and `Enter` presses one; `Esc` or `m` closes the map.
+
+The panel stays beside the list and can be dragged wider (its width is remembered). While it is docked in a window narrower than
+1200 px the list keeps the name, with the level under it, and the size.
+
 **Notices.** Coloured one-line strips above the list: a result, a warning, or an error or
 refusal. A strip that has more to say holds a `Show 2 more lines` row: reach it with `Tab` and press
 `Enter` or `Space` to open the extra lines under it, and again to close them. A result that
@@ -192,7 +212,8 @@ only half worked (some keys not fixed) is shown in the warning colour,
 not as a success.
 
 **Footer.** The keys of the open section that work now (`↑↓ move · space tick · ←→ fold · s order · a analyze · ↵ clean · ctrl f search · f6 next region`) and,
-in some sections, a line about the selection (`Selected in Projects: 6.80 GB · 2 folders`).
+in some sections, a line about the selection (`Selected in Projects: 6.80 GB · 2 folders`). `space tick` is named only where a row
+has a box: not in Storage, nor in a list that is only shown.
 
 While a job runs the lists are frozen: you cannot tick or untick anything, because the
 selection is what the job is working on.
@@ -275,6 +296,27 @@ than plain files. Each has a `Caution` warning that you read in the confirmation
   shadow copies, and **refuses on an SSD**. The files it writes live in a hidden folder that is
   always removed, even if the run is cancelled; if Windows crashes mid-run, the app removes the
   leftover folder the next time it starts.
+
+**All drives.** With `Scan all drives for extra files` on (in `Options`, on by default), `Analyze` also looks through
+every local fixed drive for leftovers outside the categories above and lists the folders that hold them under `All
+drives`: temporary files and unfinished downloads (`.tmp`, `.temp`, `.crdownload`, `.part`, `.partial`), logs and
+diagnostics (`.log`, rotated logs, `.etl`, crash dumps, `.hprof`), generated caches (GPU, shader and code caches, npm's),
+and, only when you ask for them, folders shown for review (backups, session histories, offline web data), which can
+never be ticked. These folders start unticked at the Caution level, are left out of `Select all`, of automatic cleaning
+and of "Don't ask again", and the confirmation lists their files one by one. A file is removed only if it is still the
+one the analysis saw and no program has it open.
+
+- *What is not a leftover.* A `.dmp` is listed only when it starts as a Windows crash dump does: other programs give
+  that extension to exports of their data. A `.log` that sits beside the files of a database (a browser's LevelDB
+  stores, Windows' ESE stores, SQL Server, MySQL) is that database's journal and is never listed. The folders of version
+  control, of keys (`.ssh`, `.gnupg`, `.aws`, `.kube`) and of cloud drives are never entered, and `Windows` is left to the
+  categories above.
+- *How long it takes.* While the catalog is analyzed, Xiox reads the file table (MFT) of each NTFS drive, which it
+  can do as administrator, and learns which folders hold something it looks for: the search then opens those folders
+  and skips the rest of the disk, and the progress bar says how far it is. A drive that is not NTFS, or a window
+  without administrator rights, is walked folder by folder as before. An analysis longer than five seconds ends with
+  a line that says where the time went: the catalog, the drives, whether their index could be read, how many folders
+  were opened and how long the files took to check.
 
 **Blocked entries.** An entry whose program is running cannot be ticked: *Close Google Chrome
 to clean*. Close the program and analyze again. An entry that needs administrator rights shows
@@ -521,7 +563,7 @@ replaces the list:
 | `Sent to the Recycle Bin` | what went to the Recycle Bin (shown only when something did) |
 | the counts | `Files deleted`, `Folders deleted`, `Duration` |
 | notes | for example *Some files could not be removed. They are listed below.* |
-| `By category` | the freed size per category, largest first |
+| `By category` | the freed size per category, largest first; when more than one category freed something, a ring beside the figures shows their shares (the six largest, the rest as `Other`), with the total in its centre |
 | `Skipped (n)` | what was left alone, one line each: the item and the reason (*In use by another program*, *Left: protected or unreadable*, *Not started: the cleanup was cancelled*); the full path is on a line of its own under it |
 | `Failed (n)` | what was tried and refused (*Access denied*) |
 | `Items (n)` | in Cleanup: for each entry the size freed, how many were removed, how many were left and a note; a caret opens the details (which cookies were kept, what stayed in use, ...) |
@@ -587,6 +629,7 @@ that is greyed out ignores its key.
 | `Space` | tick or untick the selected row, or every row under the selected heading (not while a job runs, not on a blocked row) |
 | `s` / `S` | order the list by the next column / turn the order round |
 | `i` / `o` | open or close the inspector on the details of the selected row / on the options of the section |
+| `m` | open or close the map of the list (where the list has sizes) |
 | `a` | `Analyze` in Cleanup and Developers, `Find issues` in Registry |
 | `Enter` | in the list, the section's main button: `Clean` or `Fix selected`; it opens the confirmation (a focused button presses itself) |
 | `Esc` | in this order: the open menu, palette or inspector; the confirmation (its `Cancel`); leave a text field; close the report; cancel the running job |
@@ -598,7 +641,7 @@ The footer shows the keys of the open section, taken from the command registry, 
 and what the keys do agree. The commands are Sigrid's registry (`useCommand`): `Ctrl`+`K` lists them all, with the actions of the open section.
 
 **Tab order.** The title bar (the views; the switch of light and dark; the `Commands` button; the window buttons), the categories of
-the sidebar, then the main panel (in `Projects` the button `Flat`, then `Details` and `Options`, the search box,
+the sidebar, then the main panel (in `Projects` the button `Flat`, then `Details`, `Map` and `Options`, the search box,
 the list with its top check box), the inspector when it is
 open, and last the buttons of the section. The list is **one** Tab stop: once in it, move with the
 arrows and tick with `Space`; the boxes and carets of its rows are for the mouse. The inspector

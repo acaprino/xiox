@@ -5,6 +5,7 @@
 
 import { api, errorText, onView } from './api.ts';
 import { actionIntent, toggleIntent } from './intents.ts';
+import { pathTo } from './maps.ts';
 import { cycleSort, nextSort } from './rows.ts';
 import { acceptView, createGate, createInflight, createUi, currentFocus, foldedGroups, type UiState } from './state.ts';
 import type { AboutView, AutoClean, AnyIntent, AppInfo, ConfirmationsView, RowView, SectionId, SectionView, SentinelSettings, SentinelView } from './types.ts';
@@ -257,8 +258,8 @@ export class Controller {
     this.relaid();
   }
 
-  /** The inspector on the details of the focused row, the section's options or the analysis' warnings; the same one again closes it. */
-  toggleInspector(kind: 'details' | 'options' | 'warnings'): void {
+  /** The inspector on the details of the focused row, the section's options, the analysis' warnings or the map of the list; the same one again closes it. */
+  toggleInspector(kind: NonNullable<UiState['inspector']>): void {
     this.ui.inspector = this.ui.inspector === kind ? null : kind;
     this.changed();
   }
@@ -277,6 +278,20 @@ export class Controller {
     this.ui.focus[this.ui.section] = id;
     this.ui.spy[this.ui.section] = id;
     this.scroll = id;
+    this.relaid();
+  }
+
+  /** A part of the map was pressed: its row takes the selection, in sight (what it hangs under is opened, the list goes to its category). */
+  showRow(id: string): void {
+    const view = this.view;
+    if (view === undefined) return;
+    const { group, folders } = pathTo(view.rows, id);
+    for (const folded of group === null ? folders : [group, ...folders]) this.ui.fold.set(folded, false);
+    this.ui.focus[view.section] = id;
+    if (group !== null) {
+      this.ui.spy[view.section] = group;
+      this.scroll = group;
+    }
     this.relaid();
   }
 

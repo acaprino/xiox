@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { barActions, disabledReason, emptyAction, flatToggle, layoutChoice, panelOptions, storageAddDevAction } from '../src/policy.ts';
+import { barActions, disabledReason, emptyAction, flatToggle, inspectorKind, layoutChoice, panelOptions, storageAddDevAction } from '../src/policy.ts';
 import type { ActionView, DialogView, OptionView, SectionView } from '../src/types.ts';
 
 const action = (id: string, enabled: boolean, label = id): ActionView => ({ id, label, key: null, enabled, primary: false });
@@ -78,4 +78,19 @@ test('the layout is one small button, pressed for the flat list, that asks for t
   const layout = (value: string): Extract<OptionView, { kind: 'choice' }> => ({ kind: 'choice', id: 'layout', label: 'Layout', value, enabled: true, choices: [{ id: 'tree', label: 'Tree' }, { id: 'flat', label: 'Flat' }] });
   assert.deepEqual(flatToggle(layout('tree')), { label: 'Flat', pressed: false, next: 'flat' });
   assert.deepEqual(flatToggle(layout('flat')), { label: 'Flat', pressed: true, next: 'tree' });
+});
+
+test('the panel that was asked for opens only where it has something to show', () => {
+  const state = (section: string, name: string): SectionView => states[section]?.[name] ?? assert.fail(`no ${section}:${name}`);
+  const cases: [string, string, Parameters<typeof inspectorKind>[0], ReturnType<typeof inspectorKind>][] = [
+    ['cleanup', 'analyzed', null, null], ['cleanup', 'analyzed', 'details', 'details'], ['cleanup', 'analyzed', 'options', 'options'],
+    ['cleanup', 'analyzed', 'map', 'map'], ['storage', 'drive', 'map', 'map'],
+    // A map that was open stays asked for, and closes where the list has nothing to weigh: it is back with the next list that has.
+    ['cleanup', 'idle', 'map', null], ['registry', 'analyzed', 'map', null], ['cleanup', 'idle', 'details', 'details'],
+    // A report takes the whole content: no panel beside it.
+    ['cleanup', 'report', 'map', null], ['cleanup', 'report', 'details', null],
+  ];
+  for (const [section, name, asked, kind] of cases) assert.equal(inspectorKind(asked, state(section, name)), kind, `${section}:${name} asked ${asked}`);
+  assert.equal(inspectorKind('warnings', { ...state('cleanup', 'analyzed'), warnings: ['A browser is open.'] }), 'warnings');
+  assert.equal(inspectorKind('warnings', { ...state('cleanup', 'analyzed'), warnings: [] }), null);
 });

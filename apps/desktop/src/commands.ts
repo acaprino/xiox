@@ -1,7 +1,7 @@
 // The keys of the app's own, decided apart from the screens so that node can test them: the keys of the list, the action that a key
 // asks of a view, the keys the foot names, and the hold a confirmation keeps on Enter and Space for a moment after it opens.
 // The commands themselves are Sigrid's `useCommand` (src/screens/commands.tsx): they give the keys of the window (`a` Analyze, `s` the
-// order, `i` Details, `o` Options, Escape) their names in the palette (Ctrl+K), and the shell's views and look come with the shell.
+// order, `i` Details, `o` Options, `m` Map, Escape) their names in the palette (Ctrl+K), and the shell's views and look come with the shell.
 // Enter is never a command: it presses the focused button, and on the list it presses the primary action (`listKey`).
 
 import type { ActionView, SectionView } from './types.ts';
@@ -20,6 +20,7 @@ export const COMMAND = {
   sortReverse: 'xiox.sort.reverse',
   details: 'xiox.details',
   options: 'xiox.options',
+  map: 'xiox.map',
   escape: 'xiox.escape',
 } as const;
 
@@ -44,9 +45,11 @@ export function actionForKey(view: SectionView, key: ActionKey): ActionView | nu
  */
 export function footerEntries(view: SectionView): Array<string | Hint> {
   const report = view.report !== null;
+  // Space is named where a row has a box: a list that only shows (Storage, the copies) has nothing to tick.
+  const ticks = view.rows.some((row) => row.check !== 'none');
   const entries: Array<string | Hint> = report
     ? [{ keys: 'Esc', label: 'Close' }]
-    : [{ keys: '↑ ↓', label: 'Move' }, { keys: 'Space', label: 'Tick' }, { keys: '← →', label: 'Fold' }, COMMAND.sort];
+    : [{ keys: '↑ ↓', label: 'Move' }, ...(ticks ? [{ keys: 'Space', label: 'Tick' }] : []), { keys: '← →', label: 'Fold' }, COMMAND.sort];
   for (const action of view.actions) {
     if (report && !action.enabled) continue;
     // Enter is named while it can press something: a disabled Clean answers nothing.
