@@ -1,15 +1,20 @@
 // The report that replaces the list when a clean has finished (or was cancelled): what was freed, what was skipped or failed, and each
-// item. It is drawn from the ReportView alone; the page adds the headings and the number formatting.
-import { Fragment } from 'react';
+// item. It is drawn from the ReportView alone; the page adds the headings and the number formatting, and beside the categories' figures a
+// ring of their shares (`charts.tsx`) where more than one freed something.
+import { Fragment, lazy, Suspense } from 'react';
 import { useMedia } from '@acaprino/sigrid';
 import { Disclosure, DescriptionList, Note } from '@acaprino/sigrid/components';
-import { Button, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Text, TextList, Column, Section } from '@acaprino/sigrid/primitives';
+import { Button, Grid, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Text, TextList, Column, Section } from '@acaprino/sigrid/primitives';
 import { Panel } from '@acaprino/sigrid/layout';
 import type { Controller } from '../controller.ts';
 import { formatBytes, formatDuration } from '../format.ts';
 import { buttonIntent } from '../intents.ts';
+import { categorySlices } from '../maps.ts';
 import type { ReportLine, ReportView, SectionId } from '../types.ts';
 import { Notice, noteTone } from './notices.tsx';
+
+/** The ring comes with Sigrid's charts, which the window does not wait for: they load when a chart is first shown. */
+const CategoryRing = lazy(() => import('./charts.tsx').then((charts) => ({ default: charts.CategoryRing })));
 
 const count = (n: number): string => n.toLocaleString('en-US');
 
@@ -54,6 +59,7 @@ function Lines({ title, lines, compact }: { title: string; lines: ReportLine[]; 
 
 export function Report({ c, section, report }: { c: Controller; section: SectionId; report: ReportView }) {
   const compact = !useMedia('(width >= 860px)');
+  const slices = categorySlices(report.byCategory);
   return (
     <Panel
       title={report.title}
@@ -80,16 +86,21 @@ export function Report({ c, section, report }: { c: Controller; section: Section
         {report.saved === null ? null : <Note tone={noteTone(report.saved.ok ? 'ok' : 'warn')} title={report.saved.text} />}
         {report.byCategory.length === 0 ? null : (
           <Section title="By category" level={3}>
-            <Table aria-label="By category">
-              <TableBody>
-                {report.byCategory.map(([name, bytes]) => (
-                  <TableRow key={name}>
-                    <TableCell><Text truncate>{name}</Text></TableCell>
-                    <TableCell align="end">{formatBytes(bytes)}</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+            <Grid>
+              <Table aria-label="By category">
+                <TableBody>
+                  {report.byCategory.map(([name, bytes]) => (
+                    <TableRow key={name}>
+                      <TableCell><Text truncate>{name}</Text></TableCell>
+                      <TableCell align="end">{formatBytes(bytes)}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+              {slices.length === 0 ? null : (
+                <Suspense fallback={null}><CategoryRing slices={slices} freedBytes={report.freedBytes} /></Suspense>
+              )}
+            </Grid>
           </Section>
         )}
         <Lines title="Skipped" lines={report.skipped} compact={compact} />

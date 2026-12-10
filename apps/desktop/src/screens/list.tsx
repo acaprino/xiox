@@ -4,16 +4,17 @@
 // folder of the projects folds, and a project opens its folders to clean. The keys of the table are Sigrid's (arrows, Home, End, Left and
 // Right to fold); the page takes only Space (tick) and Enter (the primary action).
 import { useEffect, useMemo, useRef } from 'react';
-import { useMedia } from '@acaprino/sigrid';
 import { DataTable, type DataColumn, type DataSelection, type DataSort } from '@acaprino/sigrid/table';
 import { Badge, Button, Cell, Cluster, Column, Spacer, Text } from '@acaprino/sigrid/primitives';
 import { listKey } from '../commands.ts';
 import type { Controller } from '../controller.ts';
-import { formatBytes } from '../format.ts';
+import { formatBytes, oneDate, oneWord } from '../format.ts';
 import { actionIntent, bulkIntent } from '../intents.ts';
+import { keptColumns, type ListRoom } from '../policy.ts';
 import { activeSort, headerBytes, rowDepths, rowParents } from '../rows.ts';
 import { bulkCheck, bulkLocked, currentFocus, foldedGroups } from '../state.ts';
 import type { ColumnView, RowView, SectionView } from '../types.ts';
+import { useListRoom } from './hooks.ts';
 
 const sizeText = (row: RowView): string => (row.bytes !== null ? formatBytes(row.bytes) : (row.sizeText ?? '—'));
 
@@ -48,7 +49,10 @@ function Name({ c, row, withLevel, busy }: { c: Controller; row: RowView; withLe
   );
 }
 
-/** The category's line: its name and what is ticked in it, then how many files it holds and how much they add up to. */
+/**
+ * The category's line: its name and what is ticked in it, then how many files it holds and how much they add up to (one word: the
+ * note beside it is what gives way in a narrow list, never the size onto two lines).
+ */
 function Group({ row, note, narrow }: { row: RowView; note: string; narrow: boolean }) {
   return (
     <Cell grow>
@@ -57,7 +61,7 @@ function Group({ row, note, narrow }: { row: RowView; note: string; narrow: bool
         {note && !narrow ? <Text variant="muted" truncate>{note}</Text> : null}
         <Spacer />
         {row.cells[0] && !narrow ? <Text variant="muted">{row.cells[0]}</Text> : null}
-        {row.bytes !== null ? <Text>{formatBytes(row.bytes)}</Text> : null}
+        {row.bytes !== null ? <Text>{oneWord(formatBytes(row.bytes))}</Text> : null}
       </Cluster>
     </Cell>
   );
@@ -65,31 +69,34 @@ function Group({ row, note, narrow }: { row: RowView; note: string; narrow: bool
 
 /**
  * The columns the view says: a name, cells, a level, a size. A press on a heading asks for that order (the page puts the rows in it).
- * Where the list is narrow it keeps two (the name, with the level under it, and the size): a name needs room to be read.
+ * The list draws those its room keeps (`keptColumns`): narrow, the name with the level under it and the size, since a name needs room
+ * to be read. A cell keeps its place in the row whether its column is drawn or not; a date in it stays on one line.
  */
-function columnsOf(c: Controller, view: SectionView, narrow: boolean): DataColumn<RowView>[] {
+function columnsOf(c: Controller, view: SectionView, room: ListRoom): DataColumn<RowView>[] {
+  const narrow = room === 'narrow';
+  const kept = new Set(keptColumns(view, room));
   let cell = 0;
-  const kept = narrow ? view.columns.filter((column) => column.kind === 'name' || column.kind === 'size') : view.columns;
-  return kept.map((column: ColumnView): DataColumn<RowView> => {
-    const common = { id: column.title, header: column.title, label: column.title, sortValue: () => null };
-    switch (column.kind) {
-      case 'name': return { ...common, grow: true, cell: (row) => <Name c={c} row={row} withLevel={narrow} busy={view.job !== null} /> };
-      case 'cell': {
-        const at = cell++;
-        return { ...common, cell: (row) => <Text>{row.cells[at] ?? ''}</Text> };
-      }
-      case 'count': {
-        const at = cell++;
-        return { ...common, align: 'end', cell: (row) => <Text>{row.cells[at] ?? ''}</Text> };
-      }
-      case 'level': return { ...common, cell: (row) => (row.level && row.kind !== 'group' ? <Level level={row.level} /> : null) };
-      case 'size': return {
-        ...common,
-        align: 'end',
-        cell: (row) => <Text>{row.kind === 'header' ? bytesOfHeader(view, row) : ((view.section === 'storage' ? row.sizeText : null) ?? sizeText(row))}</Text>,
-      };
-    }
+  return view.columns.flatMap((column: ColumnView): DataColumn<RowView>[] => {
+    const at = column.kind === 'cell' || column.kind === 'count' ? cell++ : -1;
+    if (!kept.has(column)) return [];
+    return [columnOf(c, view, column, at, narrow)];
   });
+}
+
+/** One column; `at` is the place of its text in a row's cells. */
+function columnOf(c: Controller, view: SectionView, column: ColumnView, at: number, narrow: boolean): DataColumn<RowView> {
+  const common = { id: column.title, header: column.title, label: column.title, sortValue: () => null };
+  switch (column.kind) {
+    case 'name': return { ...common, grow: true, cell: (row) => <Name c={c} row={row} withLevel={narrow} busy={view.job !== null} /> };
+    case 'cell': return { ...common, cell: (row) => <Text>{oneDate(row.cells[at] ?? '')}</Text> };
+    case 'count': return { ...common, align: 'end', cell: (row) => <Text>{row.cells[at] ?? ''}</Text> };
+    case 'level': return { ...common, cell: (row) => (row.level && row.kind !== 'group' ? <Level level={row.level} /> : null) };
+    case 'size': return {
+      ...common,
+      align: 'end',
+      cell: (row) => <Text>{row.kind === 'header' ? bytesOfHeader(view, row) : ((view.section === 'storage' ? row.sizeText : null) ?? sizeText(row))}</Text>,
+    };
+  }
 }
 
 /** What the rows under a sub-heading add up to, in its own line. */
@@ -129,8 +136,9 @@ export function List({ c, view, rows }: { c: Controller; view: SectionView; rows
   const parents = useMemo(() => rowParents(view.rows), [view]);
   const folded = foldedGroups(ui, view);
   const depths = useMemo(() => rowDepths(view.rows), [view]);
-  const narrow = !useMedia('(width >= 620px)');
-  const columns = useMemo(() => columnsOf(c, view, narrow), [c, view, narrow]);
+  const room = useListRoom(c, view);
+  const narrow = room === 'narrow';
+  const columns = useMemo(() => columnsOf(c, view, room), [c, view, room]);
   const focus = currentFocus(ui, view);
   const byId = useMemo(() => new Map(view.rows.map((r) => [r.id, r])), [view]);
   const busy = view.job !== null || c.drivePending(view.section);

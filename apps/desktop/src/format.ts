@@ -8,6 +8,21 @@ export function formatBytes(n: number): string {
   return `${n} B`;
 }
 
+/** A figure and its unit as one word («32.76 GB»): where the room runs out it is not broken onto two lines. */
+export function oneWord(text: string): string {
+  return text.replaceAll(' ', '\u00a0');
+}
+
+const DATE = /^\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2})?$/;
+
+/**
+ * A date of a cell («2026-09-14», «2026-11-29 09:05») on one line: a browser may break after a hyphen, and a word joiner after
+ * each one stops it. Any other text is left as it is, free to wrap.
+ */
+export function oneDate(text: string): string {
+  return DATE.test(text) ? oneWord(text.replaceAll('-', '-\u2060')) : text;
+}
+
 export function formatDuration(ms: number): string {
   if (ms < 1000) return `${ms} ms`;
   const s = Math.floor(ms / 1000);

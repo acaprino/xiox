@@ -14,6 +14,7 @@ use crate::cleanup::{CleanView, CleanupState};
 use crate::confirmations::Confirmations;
 use crate::dev::{self, DevState, NO_DIALOG};
 use crate::notify::{SectionId, SharedNotifier};
+use crate::programs::ProgramsState;
 use crate::regstate::RegistryState;
 use crate::storage::StorageState;
 use crate::view::*;
@@ -39,6 +40,7 @@ pub struct Core {
     pub registry: RegistryState,
     pub dev: DevState,
     pub storage: StorageState,
+    pub programs: ProgramsState,
     pub confirmations: Confirmations,
     admin: bool,
     /// (account of the process, account of the Windows session) when they differ.
@@ -92,6 +94,7 @@ impl Core {
             registry,
             dev,
             storage: StorageState::new(),
+            programs: ProgramsState::new(),
             confirmations: Confirmations::in_memory(),
             admin: o.admin,
             mismatch: None,
@@ -106,6 +109,12 @@ impl Core {
     /// Replaces the Storage section state (tests with fake storage workers).
     pub fn with_storage(mut self, storage: StorageState) -> Self {
         self.storage = storage;
+        self
+    }
+
+    /// Replaces the Programs section state (tests with fake workers).
+    pub fn with_programs(mut self, programs: ProgramsState) -> Self {
+        self.programs = programs;
         self
     }
 
@@ -165,6 +174,10 @@ impl Core {
         if s == SectionId::Storage {
             self.poll(SectionId::Cleanup);
         }
+        if s == SectionId::Programs {
+            self.poll(SectionId::Programs);
+            self.programs.list_if_never(self.notifier.clone());
+        }
         self.view(s)
     }
 
@@ -180,6 +193,7 @@ impl Core {
             SectionId::Registry => self.registry.view(),
             SectionId::Developers => self.dev.view(self.admin),
             SectionId::Storage => self.storage_view(),
+            SectionId::Programs => self.programs.view(),
         };
         self.rev += 1;
         v.rev = self.rev;
@@ -205,6 +219,7 @@ impl Core {
             SectionId::Registry => self.registry.poll(),
             SectionId::Developers => self.dev.poll(),
             SectionId::Storage => self.storage.poll(),
+            SectionId::Programs => self.programs.poll(),
         }
     }
 
@@ -405,6 +420,30 @@ impl Core {
         Ok(self.view(SectionId::Storage))
     }
 
+    pub fn programs(&mut self, i: ProgramsIntent) -> Result<SectionView, String> {
+        self.poll(SectionId::Programs);
+        let n = self.notifier.clone();
+        let st = &mut self.programs;
+        match i {
+            ProgramsIntent::Select { category } => st.select(category),
+            ProgramsIntent::Analyze => st.analyze(n),
+            ProgramsIntent::Search { text } => st.set_search(&text),
+            ProgramsIntent::SetShowSystem { on } => st.set_show_system(on, n),
+            ProgramsIntent::SetQuiet { on } => st.set_quiet(on),
+            ProgramsIntent::SetBackup { on } => st.set_backup(on),
+            ProgramsIntent::SetRecycle { on } => st.set_recycle(on),
+            ProgramsIntent::OpenConfirm { row, force } => st.open_confirm(&row, force),
+            ProgramsIntent::Review { row } => st.review_log(&row, n),
+            ProgramsIntent::DeleteLog { row } => st.delete_log(&row),
+            ProgramsIntent::Toggle { row } => st.toggle(&row),
+            ProgramsIntent::SelectAll { on } => st.select_all(on),
+            ProgramsIntent::OpenRemove => st.open_remove(),
+            ProgramsIntent::Confirm => st.confirm(n),
+            ProgramsIntent::CloseDialog => st.close(n),
+        }?;
+        Ok(self.view(SectionId::Programs))
+    }
+
     /// A folder for Developers to analyze too. The folder comes from the picker the command opens in
     /// Rust; the page never names one.
     pub fn add_root(&mut self, dir: PathBuf) -> Result<SectionView, String> {
@@ -420,7 +459,7 @@ impl Core {
         match s {
             SectionId::Cleanup => self.cleanup.report_text(),
             SectionId::Developers => self.dev.report_text(),
-            SectionId::Registry | SectionId::Storage => None,
+            SectionId::Registry | SectionId::Storage | SectionId::Programs => None,
         }
     }
 
@@ -429,7 +468,7 @@ impl Core {
         match s {
             SectionId::Cleanup => self.cleanup.set_saved(text, ok),
             SectionId::Developers => self.dev.set_saved(text, ok),
-            SectionId::Registry | SectionId::Storage => {}
+            SectionId::Registry | SectionId::Storage | SectionId::Programs => {}
         }
         self.view(s)
     }

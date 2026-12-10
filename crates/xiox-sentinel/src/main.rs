@@ -6,6 +6,8 @@
 //! `--check <project>` are the watcher's jobs, and `--clean` the automatic cleaning, run as its children.
 
 #[cfg(windows)]
+mod record;
+#[cfg(windows)]
 mod watch;
 #[cfg(windows)]
 mod win;

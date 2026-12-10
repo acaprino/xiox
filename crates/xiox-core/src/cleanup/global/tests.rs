@@ -1,5 +1,6 @@
+use super::hints::Hints;
 use super::scan::{
-    scan, scan_filtered, CoveredPaths, DriveScanPrefs, File, Group, Kind, Limits, Scan,
+    scan, scan_filtered, CoveredPaths, DriveScanPrefs, File, Group, Kind, Limits, Scan, Search,
 };
 use super::{
     clean_selected, guard, row as drive_row, DriveCleaned, DriveCleanedItem, DriveJob,
@@ -7,7 +8,7 @@ use super::{
 };
 use crate::cleanup::{
     apply_drive_cleaned, CleanEnd, CleanJob, CleanMsg, CleanView, CleanupState, CleanupWorkers,
-    DRIVE_SCAN_GROUP,
+    Timing, DRIVE_SCAN_GROUP,
 };
 use crate::confirmations::Confirmations;
 use crate::notify::{NoNotifier, Outbox};
@@ -839,4 +840,170 @@ fn cancelled_scan_panic_report_overflow_failures_and_corrupt_prefs_surface_hones
         .options
         .iter()
         .any(|o| matches!(o, OptionView::Text { text, tone: Tone::Error, .. } if text.starts_with("Saved choices could not be loaded:"))));
+}
+
+/// The names of the files admitted for removal, sorted.
+fn admitted(found: &Scan) -> Vec<String> {
+    let mut names: Vec<String> = found
+        .groups
+        .iter()
+        .flat_map(|group| &group.files)
+        .map(|file| file.path.file_name().unwrap().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
+}
+
+fn write_tree(root: &std::path::Path, files: &[(&str, &[u8])]) {
+    for (name, contents) in files {
+        let path = root.join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, contents).unwrap();
+    }
+}
+
+#[test]
+fn a_database_journal_is_not_a_log_and_a_dump_is_told_by_its_content() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    write_tree(
+        root,
+        &[
+            ("browser/Local Storage/leveldb/000003.log", b"journal"),
+            ("browser/Local Storage/leveldb/CURRENT", b"MANIFEST-000001"),
+            ("browser/Local Storage/leveldb/MANIFEST-000001", b"manifest"),
+            ("search/edb.log", b"journal"),
+            ("search/edb00001.log", b"journal"),
+            ("search/edb.chk", b"checkpoint"),
+            ("search/Windows.edb", b"store"),
+            ("app/setup.log", b"a log"),
+            // A folder named as a marker is no marker: only a file says a database is here.
+            ("app/current/run.log", b"a log"),
+            ("dumps/crash.dmp", b"MDMP\x93\xa7\0\0the rest"),
+            ("dumps/kernel.dmp", b"PAGEDU64the rest"),
+            ("dumps/export.dmp", b"\x03\x01EXPORT:V19.00"),
+            ("dumps/short.dmp", b"MD"),
+            ("downloads/setup.exe.crdownload", b"half a file"),
+        ],
+    );
+    let found = scan(
+        &[root.to_path_buf()],
+        &Guard::new(&Env::default()),
+        &AtomicBool::new(false),
+        Limits::DEFAULT,
+        |_, _| {},
+    );
+    assert_eq!(
+        admitted(&found),
+        ["crash.dmp", "kernel.dmp", "run.log", "setup.exe.crdownload", "setup.log"]
+    );
+    let downloads = found.groups.iter().find(|group| group.kind == Kind::Downloads).unwrap();
+    assert_eq!((downloads.folder.as_path(), downloads.count), (root.join("downloads").as_path(), 1));
+    assert!(
+        found.groups.iter().all(|group| !group.folder.ends_with("leveldb") && !group.folder.ends_with("search")),
+        "a database's folder is not listed for its journals"
+    );
+
+    // Unfinished downloads follow the choice of temporary files.
+    let no_temporary = DriveScanPrefs { temporary: false, ..DriveScanPrefs::default() };
+    let found = scan_filtered(
+        &[root.to_path_buf()],
+        &Guard::new(&Env::default()),
+        &AtomicBool::new(false),
+        Limits::DEFAULT,
+        no_temporary,
+        &CoveredPaths::default(),
+        |_, _| {},
+    );
+    assert_eq!(admitted(&found), ["crash.dmp", "kernel.dmp", "run.log", "setup.log"]);
+}
+
+#[test]
+fn with_an_index_only_the_folders_that_lead_somewhere_are_opened() {
+    use xiox_disktree::Node;
+
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    write_tree(
+        root,
+        &[
+            ("keep/app/one.log", b"log"),
+            ("home/GPUCache/blob", b"cache"),
+            ("home/GPUCache/sub/blob2", b"cache"),
+            ("skip/deep/two.log", b"written after the table was read"),
+        ],
+    );
+    let dir = |parent: u32, name: &str| Node {
+        parent,
+        is_dir: true,
+        reparse: false,
+        name: Some(name.into()),
+        size: 0,
+        alloc: 0,
+    };
+    // What the drive's table said: 0 the root, 1 keep, 2 app (it holds a log), 3 home, 4 GPUCache, 5 sub, 6 skip,
+    // 7 deep. It knows no wanted file under `skip`.
+    let nodes = [
+        dir(0, ""),
+        dir(0, "keep"),
+        dir(1, "app"),
+        dir(0, "home"),
+        dir(3, "GPUCache"),
+        dir(4, "sub"),
+        dir(0, "skip"),
+        dir(6, "deep"),
+    ];
+    let guard = Guard::new(&Env::default());
+    let cancel = AtomicBool::new(false);
+    let covered = CoveredPaths::default();
+    let hints = Hints::of_nodes(root, &nodes, &[2], DriveScanPrefs::all());
+    let search = Search {
+        guard: &guard,
+        cancel: &cancel,
+        limits: Limits::DEFAULT,
+        prefs: DriveScanPrefs::all(),
+        covered: &covered,
+        hints: &hints,
+    };
+    let shares = std::cell::RefCell::new(Vec::new());
+    let found = search.run(&[root.to_path_buf()], |share, _| shares.borrow_mut().push(share));
+    assert_eq!(admitted(&found), ["blob", "blob2", "one.log"]);
+    let effort = found.effort;
+    assert_eq!(
+        (effort.opened, effort.folders, effort.indexed, effort.roots, effort.checked),
+        (6, 7, 1, 1, 3),
+        "the root, keep, app, home, GPUCache and sub: never skip"
+    );
+    assert!(shares.borrow().iter().all(|share| (0.0..=1.0).contains(share)));
+
+    // With no index every folder is opened, and the file the table did not know is found.
+    let whole = scan(&[root.to_path_buf()], &guard, &cancel, Limits::DEFAULT, |_, _| {});
+    assert_eq!(admitted(&whole), ["blob", "blob2", "one.log", "two.log"]);
+    assert_eq!((whole.effort.opened, whole.effort.indexed, whole.effort.roots), (8, 0, 1));
+}
+
+#[test]
+fn a_long_analysis_says_where_its_time_went() {
+    let temp = tempfile::tempdir().unwrap();
+    fs::write(temp.path().join("old.log"), "log").unwrap();
+    let mut state = state_for(temp.path().to_path_buf());
+    state.analyze(Arc::new(NoNotifier)).unwrap();
+    wait_idle(&mut state);
+    let told = |state: &CleanupState| {
+        state
+            .view(false)
+            .notices
+            .iter()
+            .any(|notice| notice.tone == Tone::Info && notice.text.starts_with("The analysis took"))
+    };
+    // The figures are set by hand: how long a runner takes is not this test's matter.
+    let long = Timing { catalog: Duration::from_secs(61), drives: None };
+    state.analysis_timing = Some(Timing { catalog: Duration::from_secs(1), drives: None });
+    assert!(!told(&state), "a short analysis says nothing");
+    state.analysis_timing = Some(long);
+    assert!(told(&state));
+    // The next analysis starts with no figure of the last one.
+    state.analyze(Arc::new(NoNotifier)).unwrap();
+    wait_idle(&mut state);
+    assert_ne!(state.analysis_timing.map(|timing| timing.total()), Some(long.total()));
 }

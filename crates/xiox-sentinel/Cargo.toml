@@ -1,6 +1,6 @@
 [package]
 name = "xiox-sentinel"
-version = "0.5.1"
+version = "0.6.0"
 edition = "2024"
 license = "Apache-2.0"
 description = "Xiox in the notification area: opens the window, starts with Windows"
@@ -14,6 +14,7 @@ xiox-git = { path = "../xiox-git" }
 xiox-model = { path = "../xiox-model" }
 xiox-observer = { path = "../xiox-observer" }
 xiox-project = { path = "../xiox-project" }
+xiox-uninstall = { path = "../xiox-uninstall" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 

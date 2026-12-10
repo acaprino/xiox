@@ -1,0 +1,23 @@
+[package]
+name = "sgombro"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+ab_glyph = "0.2.32"
+chrono = "0.4.45"
+epaint_default_fonts = "0.38"
+png = "0.18.1"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+trash = "5.4.0"
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_System_Diagnostics_ToolHelp", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_Security", "Win32_System_Registry", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_Console"] }
+winreg = "0.56.0"
+
+[lib]
+name = "sgombro"
+path = "src/lib.rs"
+
+[[bin]]
+name = "sgombro"
+path = "src/main.rs"

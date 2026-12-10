@@ -16,7 +16,7 @@ mkdirSync(out, { recursive: true });
 
 const fixture = JSON.parse(readFileSync(`${here}../fixtures/views.json`, 'utf8'));
 export const STATES = Object.entries(fixture.views).flatMap(([section, states]) => Object.keys(states).map((state) => [section, state]));
-const TITLES = { cleanup: 'Cleanup', registry: 'Registry', developers: 'Developers', storage: 'Storage' };
+const TITLES = { cleanup: 'Cleanup', registry: 'Registry', developers: 'Developers', storage: 'Storage', programs: 'Programs' };
 /** The widths where the frame changes (340 is the smallest, 620 and 860 and 1000 are its steps) and a wide one. */
 const SIZES = [[340, 700], [620, 700], [1000, 640], [1440, 900]];
 
@@ -483,6 +483,94 @@ try {
     await page.close();
   }
 
+  // ---- the list as a map, and the ring of the report --------------------------------------------------------------------------------
+  {
+    const page = await open(1000, 640);
+    const map = page.getByRole('figure', { name: /by size$/ });
+    const button = page.getByRole('button', { name: 'Map', exact: true });
+    await go(page, 'cleanup', 'idle');
+    expect(await button.count() === 0, 'Cleanup offers a map before anything has a size');
+    await go(page, 'cleanup', 'analyzed');
+    await button.click();
+    await map.waitFor();
+    expect(await button.getAttribute('aria-pressed') === 'true', 'the Map button is not pressed while the map is open');
+    expect(await page.getByRole('treegrid', { name: 'Cleanup' }).isVisible(), 'the map took the place of the list');
+    // A tile of a category that is out of sight: its row takes the selection and the list goes to its category.
+    const firefox = map.getByRole('button', { name: /Mozilla Firefox – Cache/ });
+    await firefox.click();
+    await page.locator('tr[aria-current=true]').filter({ hasText: 'Mozilla Firefox – Cache' }).waitFor({ timeout: 3000 })
+      .catch(() => failures.push('a press on a tile of the map did not select its row'));
+    expect(await page.locator('tr[aria-current=true]').filter({ hasText: 'Mozilla Firefox – Cache' }).isVisible(), 'the row of the pressed tile is not in sight');
+    expect(await firefox.getAttribute('aria-pressed') === 'true', 'the tile of the selected row is not marked');
+    expect((await calls(page)).every(([, kind]) => kind !== 'explore'), 'a tile of Cleanup asked Storage to open a folder');
+    await fit(page, 'cleanup map 1000x640');
+    await page.screenshot({ path: `${out}cleanup-map.png` });
+    // The key closes it and opens it again; a list with nothing to weigh has no map, and the panel is back with the next that has.
+    await page.getByRole('treegrid', { name: 'Cleanup' }).focus();
+    await page.keyboard.press('m');
+    await map.waitFor({ state: 'detached' });
+    await page.keyboard.press('m');
+    await map.waitFor();
+    await go(page, 'registry', 'analyzed');
+    expect(await map.count() === 0 && await button.count() === 0, 'Registry, which has no sizes, shows a map');
+
+    // Storage: a tile of a folder opens it, as its row does.
+    await go(page, 'storage', 'highlights');
+    await map.waitFor();
+    await clear(page);
+    await map.getByRole('button', { name: /Downloads folder/ }).click();
+    await settle(page);
+    expect(await sent(page, 'storage', 'explore', (a) => a.intent.row === 'hl:downloads'), 'a folder tile of the Storage map sent no explore');
+    await page.getByRole('row', { name: /recordings/ }).waitFor();
+    await fit(page, 'storage map 1000x640');
+    await page.screenshot({ path: `${out}storage-map.png` });
+
+    // The report: where the freed space was, as a ring beside the figures, only when more than one category freed something.
+    const ring = page.getByRole('figure', { name: 'Space freed by category' });
+    await go(page, 'cleanup', 'report');
+    await ring.waitFor({ timeout: 5000 }).catch(() => failures.push('the Cleanup report has no ring of its categories'));
+    expect(await map.count() === 0, 'a report keeps the map open beside it');
+    await fit(page, 'cleanup report ring 1000x640');
+    await go(page, 'developers', 'report');
+    expect(await ring.count() === 0, 'a report with one category draws a ring');
+    await page.close();
+  }
+
+  // ---- Programs: an uninstall, the review of what it left, and the report ----------------------------------------------------------
+  {
+    const page = await open(1280, 800);
+    await go(page, 'programs', 'desktop');
+    await page.getByRole('row', { name: /Zapper/ }).first().click();
+    await clear(page);
+    await page.getByRole('button', { name: 'Uninstall', exact: true }).click();
+    await settle(page);
+    expect(await sent(page, 'programs', 'openConfirm', (a) => a.intent.force === false && a.intent.row.endsWith('Zapper')), 'Uninstall sent no openConfirm of the program in the selection');
+    const question = page.getByRole('dialog');
+    await question.waitFor();
+    const confirm = question.getByRole('button', { name: 'Uninstall Zapper' });
+    expect(await confirm.count() === 1, 'the question has no «Uninstall Zapper»');
+    await page.waitForTimeout(400);
+    await confirm.click();
+    await settle(page);
+    expect(await sent(page, 'programs', 'confirm'), '«Uninstall Zapper» sent no confirm');
+    await go(page, 'programs', 'review');
+    await clear(page);
+    await tick(page.getByRole('checkbox', { name: /ProgramData\\Zapper/ }).first());
+    await settle(page);
+    expect(await sent(page, 'programs', 'toggle', (a) => a.intent.row === 'x:0'), 'a leftover box sent no toggle');
+    await page.getByRole('button', { name: /^Remove/ }).first().click();
+    await settle(page);
+    expect(await sent(page, 'programs', 'openRemove'), 'Remove sent no openRemove');
+    await page.getByRole('dialog').waitFor();
+    await page.screenshot({ path: `${out}programs-remove.png` });
+    await go(page, 'programs', 'report');
+    await fit(page, 'programs report');
+    await page.screenshot({ path: `${out}programs-report.png` });
+    await go(page, 'programs', 'installs');
+    await page.screenshot({ path: `${out}programs-installs.png` });
+    await page.close();
+  }
+
   // ---- Settings, the palette and the scheme -----------------------------------------------------------------------------------------
   {
     const page = await open(1280, 800);
@@ -529,7 +617,7 @@ try {
     const palette = page.getByRole('dialog');
     await palette.waitFor();
     const text = await palette.innerText();
-    for (const word of ['Go to Cleanup', 'Go to Registry', 'Go to Developers', 'Go to Storage', 'Light', 'Dark']) expect(text.includes(word), `the palette lacks ${word}`);
+    for (const word of ['Go to Cleanup', 'Go to Registry', 'Go to Developers', 'Go to Storage', 'Go to Programs', 'Light', 'Dark']) expect(text.includes(word), `the palette lacks ${word}`);
     await page.getByRole('option', { name: /Light/ }).first().click().catch(() => page.keyboard.type('Light'));
     await page.keyboard.press('Enter');
     await settle(page, 400);

@@ -12,7 +12,7 @@ use xiox_core::app::Core;
 use xiox_core::notify::SectionId;
 use xiox_core::view::{
     AboutView, AppInfo, CleanupIntent, ConfirmationsView, DevIntent, RegistryIntent, SectionView,
-    SentinelView, StorageIntent,
+    ProgramsIntent, SentinelView, StorageIntent,
 };
 
 fn sentinel_error(message: String) -> CmdError {
@@ -90,6 +90,10 @@ impl Backend for RealBackend {
 
     fn storage(&self, i: StorageIntent) -> CmdResult<SectionView> {
         self.core().storage(i).map_err(CmdError::refused)
+    }
+
+    fn programs(&self, i: ProgramsIntent) -> CmdResult<SectionView> {
+        self.core().programs(i).map_err(CmdError::refused)
     }
 
     fn add_root(&self, dir: PathBuf) -> CmdResult<SectionView> {

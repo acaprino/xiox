@@ -114,6 +114,7 @@ pub struct SentinelView {
     pub in_tray: bool,
     pub start_with_windows: bool,
     pub watch: bool,
+    pub record_installs: bool,
     /// Newest first; text to show only (the tray program writes them without administrator rights).
     pub alerts: Vec<xiox_model::Alert>,
     pub auto: xiox_model::AutoClean,
@@ -401,6 +402,10 @@ pub struct SectionView {
     /// Drive choices from the Developers analysis, including additional roots found in its results.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub drives: Vec<ChoiceItem>,
+    /// The size the list's shares are of (in Storage, the drive's): a map of the list gives each part its share of it, as
+    /// the list does. None where the list says no share.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub share_of: Option<u64>,
     #[serde(deserialize_with = "required")]
     pub dialog: Option<DialogView>,
     #[serde(deserialize_with = "required")]
@@ -483,6 +488,69 @@ pub enum RegistryIntent {
     Fix { backup: bool },
     CloseDialog,
 }
+
+/// The three lists of Programs: desktop programs, Store apps, installations the monitor recorded.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum ProgramsCategory {
+    Desktop,
+    Store,
+    Installs,
+}
+
+/// What the Programs page can ask. `row` is a row id of the view on screen: `p:<program>` in the lists,
+/// `l:<log>` among the installations, `x:<n>` and `g:<n>` in the review of the leftovers.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub enum ProgramsIntent {
+    Select {
+        category: ProgramsCategory,
+    },
+    Analyze,
+    Search {
+        text: String,
+    },
+    SetShowSystem {
+        on: bool,
+    },
+    SetQuiet {
+        on: bool,
+    },
+    SetBackup {
+        on: bool,
+    },
+    SetRecycle {
+        on: bool,
+    },
+    /// Opens the question before a program's removal; `force` skips its own uninstaller.
+    OpenConfirm {
+        row: String,
+        force: bool,
+    },
+    /// Shows what a recorded installation created and is still there.
+    Review {
+        row: String,
+    },
+    DeleteLog {
+        row: String,
+    },
+    Toggle {
+        row: String,
+    },
+    SelectAll {
+        on: bool,
+    },
+    /// Opens the question before the ticked leftovers are removed.
+    OpenRemove,
+    Confirm,
+    CloseDialog,
+}
+
 
 /// The three lists of Developers: `projects` | `worktrees` | `sessions`.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -748,6 +816,7 @@ mod tests {
         SectionView {
             section: SectionId::Developers,
             rev: 7,
+            share_of: Some(512),
             job: Some(JobView {
                 label: "Cleaning…".into(),
                 fraction: 0.5,

@@ -435,7 +435,7 @@ test('the mock keeps the sentinel switches it is given', () => {
   const first = model.sentinel();
   assert.deepEqual([first.available, first.inTray, first.startWithWindows, first.watch], [true, true, false, false]);
   assert.ok(first.alerts.length >= 2, 'the fixture has recent alerts');
-  const changed = model.setSentinel({ inTray: true, startWithWindows: true, watch: true });
+  const changed = model.setSentinel({ inTray: true, startWithWindows: true, watch: true, recordInstalls: false });
   assert.deepEqual([changed.startWithWindows, changed.watch], [true, true]);
   assert.deepEqual(changed.alerts, first.alerts, 'the switches do not touch the alerts');
 });

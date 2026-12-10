@@ -11,7 +11,7 @@ use xiox_app::tray::{AutoClean, SentinelSettings};
 use xiox_core::notify::SectionId;
 use xiox_core::view::{
     AboutView, AppInfo, CleanupIntent, ConfirmationsView, DevIntent, RegistryIntent, SectionView,
-    SentinelView, StorageIntent,
+    ProgramsIntent, SentinelView, StorageIntent,
 };
 
 pub trait Backend: Send + Sync + 'static {
@@ -23,6 +23,7 @@ pub trait Backend: Send + Sync + 'static {
     fn registry(&self, i: RegistryIntent) -> CmdResult<SectionView>;
     fn developers(&self, i: DevIntent) -> CmdResult<SectionView>;
     fn storage(&self, i: StorageIntent) -> CmdResult<SectionView>;
+    fn programs(&self, i: ProgramsIntent) -> CmdResult<SectionView>;
     /// A folder for Developers to analyze too. The path comes from the folder picker the command opens
     /// in Rust, never from the page.
     fn add_root(&self, dir: PathBuf) -> CmdResult<SectionView>;

@@ -153,6 +153,7 @@ impl CleanupState {
             actions: self.actions_view(),
             drive: None,
             drives: Vec::new(),
+            share_of: None,
             search: (!busy && report.is_none()).then(|| SearchView {
                 placeholder: "Search all categories".into(),
                 value: self.rule_search.clone(),
@@ -889,17 +890,20 @@ impl CleanupState {
                 },
                 OptionView::Toggle {
                     id: "driveTemp".into(),
-                    label: "Temporary files (.tmp, .temp)".into(),
+                    label: "Temporary files and unfinished downloads (.tmp, .temp, .crdownload, .part)".into(),
                     on: self.drive_prefs.temporary,
                     enabled: sub_enabled,
                     hint: None,
                 },
                 OptionView::Toggle {
                     id: "driveLogs".into(),
-                    label: "Logs and diagnostics (.log, .dmp, .etl)".into(),
+                    label: "Logs and diagnostics (.log, .dmp, .etl, .hprof)".into(),
                     on: self.drive_prefs.logs,
                     enabled: sub_enabled,
-                    hint: None,
+                    hint: Some(
+                        "A .dmp is listed only when it is a Windows crash dump. A .log beside a database's files is its journal and is never listed."
+                            .into(),
+                    ),
                 },
                 OptionView::Toggle {
                     id: "driveCaches".into(),
@@ -1133,6 +1137,9 @@ impl CleanupState {
                     ),
                 );
             }
+        }
+        if let Some(text) = self.analysis_timing.as_ref().and_then(Timing::note) {
+            push(Tone::Info, text);
         }
         notices
     }

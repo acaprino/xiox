@@ -1,0 +1,98 @@
+{
+  "version": 7,
+  "name": "IObitUninstaler",
+  "request": "app di disintalalzione iper approfondita in windows, con cleanup totale e backup opzionale e daemon di analisi quando si sintalla qualcosa per rilevare modifich eal sistema e poterle elimianr edopo la disisntallazione eentuale",
+  "target": {
+    "kind": "local",
+    "path": "C:\\Program Files (x86)\\IObit\\IObit Uninstaller\\IObitUninstaler.exe"
+  },
+  "stack": "Rust + egui (eframe)",
+  "status": "ready",
+  "note": "Ready: 2 of 3 checks pass; 1 comparison remains unverified. 1 question about the original is still open.",
+  "created_ms": 1796895479838,
+  "updated_ms": 1796898309646,
+  "checks": [
+    {
+      "round": 1,
+      "check": "build",
+      "passed": true,
+      "similarity": null,
+      "note": "Build succeeded.",
+      "artifacts": [],
+      "at_ms": 1796898124465
+    },
+    {
+      "round": 1,
+      "check": "app-screenshot",
+      "passed": true,
+      "similarity": null,
+      "note": "The program starts and draws (1180×760).",
+      "artifacts": [
+        "checks\\round-0\\screenshot.png"
+      ],
+      "at_ms": 1796898127084
+    },
+    {
+      "round": 1,
+      "check": "mechanics",
+      "passed": true,
+      "similarity": null,
+      "note": "app/mechanics.json has 29 values (20 with a source, 9 estimated). The sheet is readable; its behavior is unverified. No runtime measurement was compared with these values. A source literal or a core-loop self-test alone cannot establish that the build uses them.",
+      "artifacts": [],
+      "at_ms": 1796898127093,
+      "unknowns": [
+        "Mechanics behavior has not been measured against app/mechanics.json."
+      ]
+    },
+    {
+      "round": 2,
+      "check": "build",
+      "passed": true,
+      "similarity": null,
+      "note": "Build succeeded.",
+      "artifacts": [],
+      "at_ms": 1796898124465
+    },
+    {
+      "round": 2,
+      "check": "app-screenshot",
+      "passed": true,
+      "similarity": null,
+      "note": "The program starts and draws (1180×760).",
+      "artifacts": [
+        "checks\\round-0\\screenshot.png"
+      ],
+      "at_ms": 1796898127084
+    },
+    {
+      "round": 2,
+      "check": "mechanics",
+      "passed": true,
+      "similarity": null,
+      "note": "app/mechanics.json has 29 values (20 with a source, 9 estimated). The sheet is readable; its behavior is unverified. No runtime measurement was compared with these values. A source literal or a core-loop self-test alone cannot establish that the build uses them.",
+      "artifacts": [],
+      "at_ms": 1796898127093,
+      "unknowns": [
+        "Mechanics behavior has not been measured against app/mechanics.json."
+      ]
+    }
+  ],
+  "agent_session": "2c28ec74-9f71-4feb-9bff-fffae7467c3e",
+  "agent_session_by": "claude-code",
+  "agent_session_deep": true,
+  "capture_deep": true,
+  "allowed_actions": [],
+  "last_reply": "Il programma pronto da usare è `C:\\Users\\alfio\\Documents\\Craft Anything\\iobituninstaler\\app\\target\\release\\sgombro.exe`. Per lanciarlo da qualsiasi cartella del terminale, copialo in una cartella che sta nel PATH, per esempio `C:\\Tools`. La documentazione completa è nel file `README.md` della stessa cartella `app`.",
+  "asset_budget_usd": 5.0,
+  "generate_assets": false,
+  "approvals": {
+    "web": "allow",
+    "commands": "allow",
+    "outside_files": "allow",
+    "publish": "allow",
+    "delete_outside": "allow",
+    "system": "allow",
+    "other_tools": "allow"
+  },
+  "decompiled": true
+}

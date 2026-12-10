@@ -20,7 +20,8 @@
     "crates/xiox-rules/Cargo.toml",
     "crates/xiox-scanner/Cargo.toml",
     "crates/xiox-sentinel/Cargo.toml",
-    "crates/xiox-sessions/Cargo.toml"
+    "crates/xiox-sessions/Cargo.toml",
+    "crates/xiox-uninstall/Cargo.toml"
   ],
   "locks": [
     "Cargo.lock"
@@ -41,14 +42,15 @@
     "xiox-rules",
     "xiox-scanner",
     "xiox-sentinel",
-    "xiox-sessions"
+    "xiox-sessions",
+    "xiox-uninstall"
   ],
   "prepare": [
     "npm ci",
     "npx playwright install chromium",
     "npm run smoke",
     "npx vite build --config apps/desktop/vite.config.ts",
-    "set TEMP=%RUNNER_TEMP%&& set TMP=%RUNNER_TEMP%&& cargo test --locked -p xiox-ui -p xiox-core -p xiox-app -p xiox-git -p xiox-project -p xiox-cli -p xiox-sentinel -p xiox-observer -p xiox-rules -p xiox-scanner -p xiox-cleaner -p xiox-disktree -p xiox-engine -p xiox-model -p xiox-mukade -p xiox-sessions"
+    "set TEMP=%RUNNER_TEMP%&& set TMP=%RUNNER_TEMP%&& cargo test --locked -p xiox-ui -p xiox-core -p xiox-app -p xiox-git -p xiox-project -p xiox-cli -p xiox-sentinel -p xiox-observer -p xiox-rules -p xiox-scanner -p xiox-cleaner -p xiox-disktree -p xiox-engine -p xiox-model -p xiox-mukade -p xiox-sessions -p xiox-uninstall"
   ],
   "npm": ".",
   "jobs": 4,

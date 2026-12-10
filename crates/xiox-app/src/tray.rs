@@ -118,13 +118,13 @@ mod tests {
     #[test]
     fn defaults_keep_the_tray_and_do_not_start_with_windows() {
         let dir = tempfile::tempdir().unwrap();
-        assert_eq!(load(&store(&dir)), SentinelSettings { in_tray: true, start_with_windows: false, watch: false });
+        assert_eq!(load(&store(&dir)), SentinelSettings { in_tray: true, start_with_windows: false, watch: false, record_installs: false });
     }
 
     #[test]
     fn start_with_windows_needs_the_tray() {
-        assert!(!SentinelSettings { in_tray: false, start_with_windows: true, watch: false }.starts_with_windows());
-        assert!(SentinelSettings { in_tray: true, start_with_windows: true, watch: false }.starts_with_windows());
+        assert!(!SentinelSettings { in_tray: false, start_with_windows: true, watch: false, record_installs: false }.starts_with_windows());
+        assert!(SentinelSettings { in_tray: true, start_with_windows: true, watch: false, record_installs: false }.starts_with_windows());
         assert!(!SentinelSettings::default().starts_with_windows());
     }
 
@@ -140,17 +140,20 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = store(&dir);
         store.write(CLEANUP, &serde_json::json!({ "kept": 1 })).unwrap();
-        let chosen = SentinelSettings { in_tray: false, start_with_windows: true, watch: true };
+        let chosen = SentinelSettings { in_tray: false, start_with_windows: true, watch: true, record_installs: false };
         save(&store, chosen).unwrap();
         assert_eq!(load(&store), chosen);
         assert_eq!(store.read::<serde_json::Value>(CLEANUP), Some(serde_json::json!({ "kept": 1 })));
     }
 
     #[test]
-    fn watching_is_off_by_default_and_needs_the_tray() {
+    fn watching_and_recording_are_off_by_default_and_need_the_tray() {
         assert!(!SentinelSettings::default().watch);
-        assert!(!SentinelSettings { in_tray: false, start_with_windows: false, watch: true }.watches());
+        assert!(!SentinelSettings { in_tray: false, start_with_windows: false, watch: true, record_installs: false }.watches());
         assert!(SentinelSettings { watch: true, ..Default::default() }.watches());
+        assert!(!SentinelSettings { in_tray: false, record_installs: true, ..Default::default() }.records_installs());
+        assert!(SentinelSettings { record_installs: true, ..Default::default() }.records_installs());
+        assert!(!SentinelSettings::default().records_installs(), "recording is asked for, never on by itself");
     }
 
     #[test]

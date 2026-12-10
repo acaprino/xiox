@@ -10,7 +10,7 @@
         "npx tsc --noEmit",
         "npm test",
         "cargo metadata --format-version 1 >/dev/null && git diff --exit-code Cargo.lock",
-        "cargo test --locked -p xiox-disktree -p xiox-sessions"
+        "cargo test --locked -p xiox-disktree -p xiox-sessions -p xiox-uninstall"
       ],
       "artifact": { "name": "cargo-lock", "path": "Cargo.lock" }
     },

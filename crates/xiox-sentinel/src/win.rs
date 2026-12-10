@@ -14,12 +14,13 @@ use windows_sys::Win32::Security::{GetTokenInformation, TOKEN_ELEVATION, TOKEN_Q
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Threading::{
-    CreateEventW, CreateMutexW, GetCurrentProcess, OpenMutexW, OpenProcess, OpenProcessToken, PROCESS_MODE_BACKGROUND_BEGIN,
-    PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW, SYNCHRONIZATION_SYNCHRONIZE, SetEvent, SetPriorityClass, WaitForSingleObject,
+    CreateEventW, CreateMutexW, GetCurrentProcess, GetCurrentThread, OpenMutexW, OpenProcess, OpenProcessToken, PROCESS_MODE_BACKGROUND_BEGIN,
+    PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW, SYNCHRONIZATION_SYNCHRONIZE, SetEvent, SetPriorityClass, SetThreadPriority,
+    THREAD_MODE_BACKGROUND_BEGIN, WaitForSingleObject,
 };
 use windows_sys::Win32::UI::Shell::{
     ExtractIconExW, NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_INFO, NIM_ADD, NIM_DELETE, NIM_MODIFY, NIN_BALLOONUSERCLICK, NOTIFYICONDATAW,
-    Shell_NotifyIconW, ShellExecuteW,
+    QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotificationState, Shell_NotifyIconW, ShellExecuteW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AllowSetForegroundWindow, AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow, DispatchMessageW, FindWindowW,
@@ -72,10 +73,25 @@ fn wide(s: impl AsRef<OsStr>) -> Vec<u16> {
     s.as_ref().encode_wide().chain(Some(0)).collect()
 }
 
+/// The calling thread reads the disk below everything the person is doing (the recorder's snapshots).
+pub fn thread_background() {
+    // SAFETY: the pseudo handle of this thread. A refusal leaves the thread at its priority.
+    unsafe { SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN) };
+}
+
 /// A watcher's job reads the disk and takes memory below everything the person is doing.
 pub fn go_background() {
     // SAFETY: the pseudo handle of this process. A refusal leaves the priority the parent gave.
     unsafe { SetPriorityClass(GetCurrentProcess(), PROCESS_MODE_BACKGROUND_BEGIN) };
+}
+
+/// A full-screen program, a game or a presentation has the screen. Windows holds its own notifications back then,
+/// and an automatic cleaning waits: `false` when Windows does not say.
+pub fn screen_taken() -> bool {
+    let mut state = 0;
+    // SAFETY: a valid out pointer.
+    let answered = unsafe { SHQueryUserNotificationState(&mut state) } >= 0;
+    answered && matches!(state, QUNS_BUSY | QUNS_RUNNING_D3D_FULL_SCREEN | QUNS_PRESENTATION_MODE)
 }
 
 /// This process runs raised; `true` also when the token cannot be read, so that it then ends.
@@ -210,11 +226,13 @@ pub fn run(dir: &Path, names: &Names) {
         apply_run_key(load(&Store::beside_exe()), dir);
         SetTimer(window, 1, TICK_MS, None);
         let (waiting, handle) = (tray.waiting.clone(), window as usize);
-        crate::watch::start(dir, tray.paused.clone(), move |new| {
+        let told = move |new: Vec<_>| {
             waiting.lock().unwrap_or_else(|e| e.into_inner()).extend(new);
             // The window lives as long as the message loop; once it is gone the post only fails.
             PostMessageW(handle as HWND, WM_ALERTS, 0, 0);
-        });
+        };
+        crate::watch::start(dir, tray.paused.clone(), told.clone());
+        crate::record::start(tray.paused.clone(), told);
         let mut msg: MSG = std::mem::zeroed();
         while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
             TranslateMessage(&msg);

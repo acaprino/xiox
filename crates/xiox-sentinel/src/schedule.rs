@@ -29,6 +29,28 @@ pub fn clean_due(cleaned_at: i64, every_ms: i64, started_ms: i64, now_ms: i64, e
     interval_due && due(started_ms, CLEAN_AFTER_START, now_ms)
 }
 
+/// A nearly full disk does not wait for the day of the schedule: while it lasts, cleaning comes once a day.
+pub const LOW_SPACE_EVERY: i64 = 24 * 60 * MINUTE;
+
+/// Why a cleaning starts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reason {
+    Schedule,
+    /// The disk of the profile is nearly full.
+    LowSpace,
+}
+
+/// Whether a cleaning starts now, and why. A nearly full disk keeps the waits of the schedule (the hour after it is
+/// switched on, the minutes after a start) and shortens its interval to a day. A schedule kept from before the time
+/// of switching on was recorded has no hour to count from, and keeps to its days.
+pub fn clean_reason(cleaned_at: i64, every_ms: i64, started_ms: i64, now_ms: i64, enabled_at_ms: Option<i64>, low_space: bool) -> Option<Reason> {
+    if clean_due(cleaned_at, every_ms, started_ms, now_ms, enabled_at_ms) {
+        return Some(Reason::Schedule);
+    }
+    let sooner = low_space && enabled_at_ms.is_some() && clean_due(cleaned_at, every_ms.min(LOW_SPACE_EVERY), started_ms, now_ms, enabled_at_ms);
+    sooner.then_some(Reason::LowSpace)
+}
+
 /// The "last cleaning" to remember when cleaning is first seen switched on, so that the first one comes in an hour.
 pub fn first_clean(every_ms: i64, now_ms: i64) -> i64 {
     now_ms - every_ms + FIRST_CLEAN_IN
@@ -139,6 +161,29 @@ mod tests {
         assert!(!clean_due(T + 2 * FIRST_CLEAN_IN, WEEK, 0, T + FIRST_CLEAN_IN - 1, Some(T)), "clock rollback cannot bypass the activation delay");
         assert!(clean_due(T + FIRST_CLEAN_IN / 2, WEEK, 0, T + FIRST_CLEAN_IN, Some(T)), "a run before the activation deadline belongs to the old schedule");
         assert!(!clean_due(T + FIRST_CLEAN_IN, WEEK, 0, T + 2 * FIRST_CLEAN_IN, Some(T)), "the regular interval follows the first run");
+    }
+
+    #[test]
+    fn a_nearly_full_disk_brings_the_cleaning_forward_to_once_a_day() {
+        const DAY: i64 = 24 * 60 * MINUTE;
+        const WEEK: i64 = 7 * DAY;
+        let on = Some(T);
+        let first = T + FIRST_CLEAN_IN;
+        for (what, cleaned_at, now, enabled_at, low, expected) in [
+            ("the schedule's own day", T, T + WEEK, on, false, Some(Reason::Schedule)),
+            ("the schedule comes first when both hold", T, T + WEEK, on, true, Some(Reason::Schedule)),
+            ("the hour after switching on is waited for", 0, first - 1, on, true, None),
+            ("the first cleaning is the schedule's", 0, first, on, true, Some(Reason::Schedule)),
+            ("a day after the last cleaning", first, first + DAY, on, true, Some(Reason::LowSpace)),
+            ("not twice in a day", first, first + DAY - 1, on, true, None),
+            ("a disk with room keeps to the week", first, first + DAY, on, false, None),
+            ("a schedule with no time of switching on keeps to its days", first_clean(WEEK, T), first - 1, None, true, None),
+        ] {
+            assert_eq!(clean_reason(cleaned_at, WEEK, 0, now, enabled_at, low), expected, "{what}");
+        }
+        // Right after a start nothing is cleaned, low or not; and a daily schedule is not made longer.
+        assert_eq!(clean_reason(first, WEEK, first + DAY, first + DAY + MINUTE, on, true), None);
+        assert_eq!(clean_reason(first, DAY / 2, 0, first + DAY / 2, on, true), Some(Reason::Schedule));
     }
 
     #[test]

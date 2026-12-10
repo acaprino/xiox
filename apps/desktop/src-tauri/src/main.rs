@@ -247,6 +247,7 @@ fn main() {
             commands::registry,
             commands::developers,
             commands::storage,
+            commands::programs,
             commands::developers_add_root,
             commands::save_report,
         ])

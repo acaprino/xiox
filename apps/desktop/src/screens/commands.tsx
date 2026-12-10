@@ -1,5 +1,5 @@
 // The commands of the window that are Xiox's own, declared with Sigrid's `useCommand`: the keys of the list (`s` the order, `i` Details,
-// `o` Options), the action of the open view (`a` Analyze, Find issues), and Escape. The palette (Ctrl+K) lists them with the shell's,
+// `m` the map, `o` Options), the action of the open view (`a` Analyze, Find issues), and Escape. The palette (Ctrl+K) lists them with the shell's,
 // and the foot names the ones that work now. The views, the look and the search are the shell's. A key that types belongs to a field,
 // and a confirmation that is open owns the keyboard: Sigrid keeps both (`useCommand`), and `when` keeps the rest.
 import { useCommand } from '@acaprino/sigrid/assemblies';
@@ -7,6 +7,7 @@ import { Icon } from '@acaprino/sigrid/primitives';
 import { actionCommandId, actionForKey, actionKeys, COMMAND } from '../commands.ts';
 import type { Controller } from '../controller.ts';
 import { actionIntent, buttonIntent } from '../intents.ts';
+import { hasMap } from '../maps.ts';
 import { panelOptions } from '../policy.ts';
 import type { ActionView, SectionView } from '../types.ts';
 
@@ -46,9 +47,15 @@ export function useXioxCommands(c: Controller): void {
   useAction(c, view, 'open');
   useAction(c, view, 'addDev');
   useAction(c, view, 'cancel');
+  useAction(c, view, 'uninstall');
+  useAction(c, view, 'force');
+  useAction(c, view, 'review');
+  useAction(c, view, 'deleteLog');
+  useAction(c, view, 'remove');
   useCommand({ id: COMMAND.sort, label: 'Order by the next column', group: 'List', keys: 's', icon: <Icon name="moveDown" />, when: listed, run: () => c.cycleSort(false) });
   useCommand({ id: COMMAND.sortReverse, label: 'Turn the order round', group: 'List', keys: 'Shift+S', icon: <Icon name="moveUp" />, when: listed, run: () => c.cycleSort(true) });
   useCommand({ id: COMMAND.details, label: 'Show the details of the row', group: 'List', keys: 'i', icon: <Icon name="info" />, when: listed, checked: c.ui.inspector === 'details', run: () => c.toggleInspector('details') });
+  useCommand({ id: COMMAND.map, label: 'Show the list as a map', group: 'List', keys: 'm', icon: <Icon name="stats" />, when: listed && hasMap(view), checked: c.ui.inspector === 'map', run: () => c.toggleInspector('map') });
   useCommand({ id: COMMAND.options, label: 'Show the options of the section', group: 'List', keys: 'o', icon: <Icon name="settings" />, when: listed && panelOptions(view).length > 0, checked: c.ui.inspector === 'options', run: () => c.toggleInspector('options') });
   useCommand({ id: COMMAND.escape, label: 'Cancel or close', group: 'List', keys: 'Escape', run: () => escape(c) });
 }

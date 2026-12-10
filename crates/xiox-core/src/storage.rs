@@ -665,10 +665,22 @@ impl StorageState {
             search: None,
             drive: None,
             drives: Vec::new(),
+            share_of: self.share_of(),
             dialog: None,
             report: None,
             footer: self.footer(),
         }
+    }
+
+    /// The size the `Share of drive` of the list is of: the drive's, for a drive or a folder in it. None for the highlights,
+    /// which say no share. A drive walked folder by folder has it too: its sizes are lower bounds, and so is a share of the
+    /// drive, where a share of the rows alone would say too much.
+    fn share_of(&self) -> Option<u64> {
+        let total = match self.browsing.folders.last() {
+            Some(folder) => self.capacity(&folder.path),
+            None => self.current_drive()?.total_bytes,
+        };
+        (total > 0).then_some(total)
     }
 
     fn current_drive(&self) -> Option<&DriveInfo> {
@@ -1981,6 +1993,28 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
         assert!(!state.busy());
+    }
+
+    #[test]
+    fn the_view_names_the_size_its_shares_are_of_where_the_list_says_one() {
+        let mut state = StorageState::new();
+        state.set_scan(sample_scan(), None);
+        assert_eq!(state.view(false).share_of, None, "the highlights say no share");
+        state.select("drive:C").unwrap();
+        let drive = state.view(false);
+        assert_eq!(drive.share_of, Some(500_000_000_000), "the shares of a drive are of its size");
+        let users = drive.rows.iter().find(|row| row.name == "Users").unwrap();
+        assert_eq!(users.cells[1], "40%", "200 GB of 500 GB: the share a map of the list gives too");
+
+        let mut walked = sample_scan();
+        walked.drives[0].backend = "walk".into();
+        state.set_scan(walked, None);
+        state.select("drive:C").unwrap();
+        assert_eq!(
+            state.view(false).share_of,
+            Some(500_000_000_000),
+            "a walked drive's sizes are lower bounds: a share of the drive is too, a share of the rows would say too much"
+        );
     }
 
     #[test]

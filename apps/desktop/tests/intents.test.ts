@@ -135,3 +135,36 @@ test('developer actions carry the drive shown when the action was chosen', () =>
   assert.deepEqual(bulkIntent('developers', false, 'D'), { kind: 'selectAll', on: false, drive: 'D' });
   assert.deepEqual(toggleIntent('developers', 'p:1', 'D'), { kind: 'toggle', row: 'p:1', drive: 'D' });
 });
+
+test('Programs acts on the program or install the selection is on, and asks its questions with its own buttons', () => {
+  const row = 'p:HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Zapper';
+  const cases: [string, string | null, unknown][] = [
+    ['analyze', null, { kind: 'analyze' }],
+    ['uninstall', row, { kind: 'openConfirm', row, force: false }],
+    ['force', row, { kind: 'openConfirm', row, force: true }],
+    ['review', 'l:1', { kind: 'review', row: 'l:1' }],
+    ['deleteLog', 'l:1', { kind: 'deleteLog', row: 'l:1' }],
+    ['remove', null, { kind: 'openRemove' }],
+    ['close', null, { kind: 'closeDialog' }],
+    // Without a row under the selection there is nothing to act on.
+    ['uninstall', null, null],
+    ['review', null, null],
+  ];
+  for (const [id, focus, want] of cases) assert.deepEqual(actionIntent('programs', id, focus), want, `${id} on ${focus}`);
+  assert.equal(actionIntent('cleanup', 'uninstall', row), null, 'only Programs uninstalls');
+  assert.deepEqual(buttonIntent('programs', 'uninstall'), { kind: 'confirm' });
+  assert.deepEqual(buttonIntent('programs', 'remove'), { kind: 'confirm' });
+  assert.deepEqual(buttonIntent('programs', 'cancel'), { kind: 'closeDialog' });
+  assert.equal(buttonIntent('developers', 'remove'), null);
+  assert.deepEqual(optionIntent('programs', toggle('showSystem'), true), { kind: 'setShowSystem', on: true });
+  assert.deepEqual(optionIntent('programs', toggle('quiet'), false), { kind: 'setQuiet', on: false });
+  assert.deepEqual(optionIntent('programs', toggle('backup'), false), { kind: 'setBackup', on: false });
+  assert.deepEqual(optionIntent('programs', toggle('recycle'), true), { kind: 'setRecycle', on: true });
+  assert.equal(optionIntent('programs', toggle('driveScan'), true), null);
+  assert.deepEqual(selectIntent('programs', 'store'), { kind: 'select', category: 'store' });
+  assert.deepEqual(selectIntent('programs', 'installs'), { kind: 'select', category: 'installs' });
+  assert.equal(selectIntent('programs', 'projects'), null);
+  assert.deepEqual(searchIntent('programs', 'zap'), { kind: 'search', text: 'zap' });
+  assert.deepEqual(toggleIntent('programs', 'x:0'), { kind: 'toggle', row: 'x:0' });
+  assert.deepEqual(bulkIntent('programs', true), { kind: 'selectAll', on: true });
+});

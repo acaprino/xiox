@@ -4699,7 +4699,7 @@ dependencies = [
 
 [[package]]
 name = "xiox-app"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -4716,7 +4716,7 @@ dependencies = [
 
 [[package]]
 name = "xiox-cleaner"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "rayon",
  "tempfile",
@@ -4729,7 +4729,7 @@ dependencies = [
 
 [[package]]
 name = "xiox-cli"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "chrono",
  "embed-resource",
@@ -4744,7 +4744,7 @@ dependencies = [
 
 [[package]]
 name = "xiox-core"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "chrono",
  "idna",
@@ -4762,11 +4762,12 @@ dependencies = [
  "xiox-project",
  "xiox-rules",
  "xiox-sessions",
+ "xiox-uninstall",
 ]
 
 [[package]]
 name = "xiox-disktree"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "windows-sys 0.61.2",
  "xiox-cleaner",
@@ -4775,21 +4776,21 @@ dependencies = [
 
 [[package]]
 name = "xiox-engine"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "xiox-model",
 ]
 
 [[package]]
 name = "xiox-git"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "xiox-model",
 ]
 
 [[package]]
 name = "xiox-model"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -4798,7 +4799,7 @@ dependencies = [
 
 [[package]]
 name = "xiox-mukade"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -4811,7 +4812,7 @@ dependencies = [
 
 [[package]]
 name = "xiox-observer"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -4822,7 +4823,7 @@ dependencies = [
 
 [[package]]
 name = "xiox-project"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "rayon",
  "serde",
@@ -4844,7 +4845,7 @@ dependencies = [
 
 [[package]]
 name = "xiox-rules"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "roxmltree",
  "tempfile",
@@ -4855,7 +4856,7 @@ dependencies = [
 
 [[package]]
 name = "xiox-scanner"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "filesize",
  "rayon",
@@ -4865,7 +4866,7 @@ dependencies = [
 
 [[package]]
 name = "xiox-sentinel"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -4879,11 +4880,12 @@ dependencies = [
  "xiox-model",
  "xiox-observer",
  "xiox-project",
+ "xiox-uninstall",
 ]
 
 [[package]]
 name = "xiox-sessions"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "serde_json",
  "tempfile",
@@ -4894,7 +4896,7 @@ dependencies = [
 
 [[package]]
 name = "xiox-ui"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "imago-shell",
  "serde",
@@ -4906,6 +4908,18 @@ dependencies = [
  "windows-sys 0.61.2",
  "xiox-app",
  "xiox-core",
+]
+
+[[package]]
+name = "xiox-uninstall"
+version = "0.6.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tempfile",
+ "trash",
+ "windows-sys 0.61.2",
+ "winreg",
 ]
 
 [[package]]
