@@ -17,7 +17,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 pub(crate) mod cache_files;
-pub(crate) mod claude_plugins;
+pub(crate) mod copies;
 mod global;
 pub(crate) mod python_bytecode;
 
@@ -205,7 +205,6 @@ pub struct CleanupState {
     drive_selected: BTreeSet<usize>,
     drive_cleaned: Option<DriveCleaned>,
     drive_roots: Option<Vec<PathBuf>>,
-    analyzed_without_rules: bool,
 }
 
 /// Tutto ciò che il thread di analisi e pulizia riceve: la scelta fatta all'avvio e i segnali di
@@ -307,7 +306,6 @@ impl CleanupState {
             drive_selected: BTreeSet::new(),
             drive_cleaned: None,
             drive_roots: None,
-            analyzed_without_rules: false,
         }
     }
 
@@ -381,7 +379,9 @@ impl CleanupState {
             .filter(|item| self.rule_sel.contains(&rules::native_key(item)))
     }
 
-    fn selected_rule_options(&self) -> impl Iterator<Item = (&xiox_rules::Cleaner, &xiox_rules::Opt)> {
+    fn selected_rule_options(
+        &self,
+    ) -> impl Iterator<Item = (&xiox_rules::Cleaner, &xiox_rules::Opt)> {
         self.rules
             .iter()
             .flat_map(|rs| &rs.cleaners)
@@ -397,7 +397,9 @@ impl CleanupState {
     }
 
     /// Options that may run during cleanup. The worker checks for open apps before each item.
-    fn confirm_rule_options(&self) -> impl Iterator<Item = (&xiox_rules::Cleaner, &xiox_rules::Opt)> {
+    fn confirm_rule_options(
+        &self,
+    ) -> impl Iterator<Item = (&xiox_rules::Cleaner, &xiox_rules::Opt)> {
         self.selected_rule_options()
             .filter(|(_, o)| o.unsupported.is_none())
     }
@@ -485,8 +487,6 @@ impl CleanupState {
                 .collect(),
             drive: chosen_drive,
         };
-        self.analyzed_without_rules =
-            !also_clean && self.rules.is_none() && self.rules_rx.is_some();
         self.clean_end = None;
         // «Clean free space» gira dopo tutto il resto (anche le opzioni
         // dinamiche), perché sovrascriva anche ciò che le altre voci cancellano.
@@ -746,17 +746,6 @@ impl CleanupState {
                         self.confirm_keys.clear();
                         self.confirm_drive_files.clear();
                         self.confirm_review_page = 0;
-                        // A full-disk scan started before the catalog rules finished loading could
-                        // not deduplicate against those rules: drop it so duplicates do not linger.
-                        if self.analyzed_without_rules
-                            && self.clean_view == CleanView::Analyzed
-                            && !self.busy()
-                        {
-                            self.drive_found = global::Scan::default();
-                            self.drive_ran = false;
-                            self.drive_selected.clear();
-                            self.analyzed_without_rules = false;
-                        }
                     }
                     Ok(rules::RulesMsg::Updated(outcome)) => self.winapp2_update = Some(outcome),
                     Err(TryRecvError::Empty) => break,
@@ -808,12 +797,8 @@ impl CleanupState {
                         self.native_found.push((key, label, f));
                     }
                     CleanMsg::DriveScanned(scan) => {
-                        if self.analyzed_without_rules && self.rules.is_some() {
-                            self.analyzed_without_rules = false;
-                        } else {
-                            self.drive_found = scan;
-                            self.drive_ran = true;
-                        }
+                        self.drive_found = scan;
+                        self.drive_ran = true;
                     }
                     CleanMsg::DriveCleaned(cleaned) => {
                         self.drive_cleaned = Some(cleaned);
@@ -1182,10 +1167,17 @@ impl CleanupState {
         self.rule_search = text.to_string();
     }
 
+    fn loading_rules(&self) -> bool {
+        self.rules.is_none() && self.rules_rx.is_some()
+    }
+
     /// «Analyze»: scans all present items read-only (including unticked, Caution, and running apps),
     /// nothing deleted. A report on screen is replaced.
     pub fn analyze(&mut self, notifier: SharedNotifier) -> Result<(), String> {
         self.unlocked()?;
+        if self.loading_rules() {
+            return Err("Loading cleanup rules. Wait for Analyze to become available.".into());
+        }
         self.start(false, notifier);
         Ok(())
     }
@@ -1205,7 +1197,16 @@ impl CleanupState {
                 })
                 .flatten()
         };
-        rules::preview_notes(&selected, &shown)
+        let mut notes = rules::preview_notes(&selected, &shown);
+        for item in selected.into_iter().filter(|item| copies::manual(item.id)) {
+            let key = rules::native_key(item);
+            if let Some((_, _, found)) = self.native_found.iter().find(|(k, _, _)| *k == key) {
+                notes.extend(found.candidates.iter().map(|copy| {
+                    format!("{} ({})", copy.path.display(), sys::fmt_size(copy.bytes))
+                }));
+            }
+        }
+        notes
     }
 
     /// Caution items `(label, warning)` in the scope of the confirmation.
@@ -1281,7 +1282,12 @@ impl CleanupState {
                     .unwrap_or_else(|| sys::fmt_size(f.bytes)),
                 None => "—".into(),
             };
-            entries.push((bytes, item.label.to_string(), size));
+            let label = if copies::recycles(item.id) {
+                format!("{} (Recycle Bin)", item.label)
+            } else {
+                item.label.to_string()
+            };
+            entries.push((bytes, label, size));
         }
         for (c, o) in self.confirm_rule_options() {
             let label = rules::row_label(c, o);
@@ -1342,6 +1348,11 @@ impl CleanupState {
         Ok(())
     }
 
+    fn always_confirm(&self) -> bool {
+        !self.drive_selected.is_empty()
+            || self.selected_natives().any(|item| copies::manual(item.id))
+    }
+
     /// Opens the confirmation dialog, or starts cleaning directly when every selected item was
     /// already confirmed with "Don't ask again" in the past. Selections that include «All drives»
     /// items always open the confirmation dialog.
@@ -1358,7 +1369,7 @@ impl CleanupState {
             return Err(NOTHING.into());
         }
         let keys = self.selected_confirm_keys();
-        if self.drive_selected.is_empty() && confirmed.all_cleanup_confirmed(&keys) {
+        if !self.always_confirm() && confirmed.all_cleanup_confirmed(&keys) {
             self.start(true, notifier);
             return Ok(());
         }
@@ -1384,8 +1395,8 @@ impl CleanupState {
         if !self.confirm_clean {
             return Err(NO_DIALOG.into());
         }
-        if !self.confirm_drive_files.is_empty() {
-            return Err("Drive scan items always require confirmation.".into());
+        if self.always_confirm() {
+            return Err("These items always require confirmation.".into());
         }
         self.confirm_remember = on;
         Ok(())
@@ -1422,8 +1433,7 @@ impl CleanupState {
         if !self.confirm_cautions.is_empty() && !self.confirm_ack {
             return Err(NOT_READY.into());
         }
-        let has_drive = !self.confirm_drive_files.is_empty();
-        let remember = self.confirm_remember && !has_drive;
+        let remember = self.confirm_remember && !self.always_confirm();
         let keys = std::mem::take(&mut self.confirm_keys);
         self.confirm_clean = false;
         self.confirm_ack = false;
@@ -1493,7 +1503,6 @@ impl CleanupState {
         self.drive_ran = false;
         self.drive_selected.clear();
         self.drive_cleaned = None;
-        self.analyzed_without_rules = false;
     }
 
     /// Opens the cookie keep list in the editor (the real one starts it: call it off the UI thread).
@@ -1574,13 +1583,17 @@ fn real_job(job: CleanJob, outbox: Outbox<CleanMsg>) {
     let started = Instant::now();
     // The drives' file tables are read beside the catalog: by the time the walk starts it knows which folders to open.
     let drive_roots = match &drive_scan {
-        Some(global::DriveJob::Analyze { roots, .. }) => roots.clone().unwrap_or_else(global::scan::roots),
+        Some(global::DriveJob::Analyze { roots, .. }) => {
+            roots.clone().unwrap_or_else(global::scan::roots)
+        }
         _ => Vec::new(),
     };
     let hints = match &drive_scan {
         Some(global::DriveJob::Analyze { prefs, .. }) => {
             let (roots, prefs, cancel) = (drive_roots.clone(), *prefs, cancel.clone());
-            Some(std::thread::spawn(move || global::Hints::read(&roots, prefs, &cancel)))
+            Some(std::thread::spawn(move || {
+                global::Hints::read(&roots, prefs, &cancel)
+            }))
         }
         _ => None,
     };
@@ -1711,7 +1724,9 @@ fn real_job(job: CleanJob, outbox: Outbox<CleanMsg>) {
     let lprogress = |k: usize, text: String| {
         outbox.send(CleanMsg::Progress(
             text,
-            scale((cats.len() + natives.len() + dynamic.len() + drive_step_offset + k) as f32 / total),
+            scale(
+                (cats.len() + natives.len() + dynamic.len() + drive_step_offset + k) as f32 / total,
+            ),
         ));
     };
     native::run_natives(
@@ -1739,7 +1754,9 @@ fn real_job(job: CleanJob, outbox: Outbox<CleanMsg>) {
     let mut drives = None;
     if let Some(global::DriveJob::Analyze { prefs, limits, .. }) = drive_scan {
         // A table that could not be read (the thread died with it) leaves its drive to the plain walk.
-        let hints = hints.and_then(|reading| reading.join().ok()).unwrap_or_default();
+        let hints = hints
+            .and_then(|reading| reading.join().ok())
+            .unwrap_or_default();
         if !files_cancel.is_cancelled() && !cancel.load(Ordering::SeqCst) {
             let drive_guard = global::guard();
             let search = global::Search {

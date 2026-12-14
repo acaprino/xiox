@@ -44,7 +44,10 @@ impl Fixture {
     }
 
     fn installed(&self, paths: &[PathBuf]) {
-        let installs: Vec<_> = paths.iter().map(|path| json!({"installPath": path})).collect();
+        let installs: Vec<_> = paths
+            .iter()
+            .map(|path| json!({"installPath": path}))
+            .collect();
         write(
             &self.root.join("installed_plugins.json"),
             json!({"version": 2, "plugins": {"test@catalog": installs}}).to_string(),
@@ -72,6 +75,92 @@ fn write(path: &Path, contents: impl AsRef<[u8]>) {
 }
 
 struct TestBin(PathBuf);
+
+fn junction(link: &Path, target: &Path) {
+    let status = std::process::Command::new("cmd")
+        .args(["/d", "/c", "mklink", "/J"])
+        .arg(link)
+        .arg(target)
+        .status()
+        .unwrap();
+    assert!(status.success());
+}
+
+fn release(package: &Path, version: &str) -> PathBuf {
+    let target = "x86_64-pc-windows-msvc";
+    let dir = package.join("releases").join(format!("{version}-{target}"));
+    write(&dir.join("bin/codex.exe"), "exe");
+    write(
+        &dir.join("codex-package.json"),
+        json!({
+            "layoutVersion": 1, "version": version, "target": target,
+            "variant": "codex", "entrypoint": "bin/codex.exe"
+        })
+        .to_string(),
+    );
+    dir
+}
+
+#[test]
+fn codex_respects_each_current_link_and_rechecks_it_before_recycling() {
+    let f = Fixture::new();
+    let root = Path::new(f.env.get("userprofile").unwrap()).join(r".codex\packages");
+    let standalone = root.join("standalone");
+    let daemon = root.join("app-server-daemon");
+    let old = release(&standalone, "0.9.9");
+    let current = release(&standalone, "0.10.0");
+    let next = release(&standalone, "0.11.0");
+    let invalid = release(&standalone, "0.8.0");
+    write(&invalid.join("codex-package.json"), "{}");
+    let active = release(&daemon, "0.9.9");
+    release(&daemon, "0.10.0");
+    for (package, selected) in [(&standalone, &current), (&daemon, &active)] {
+        write(
+            &package.join("auto-update-version"),
+            selected.file_name().unwrap().to_str().unwrap(),
+        );
+        junction(&package.join("current"), selected);
+    }
+    let ctx = f.ctx();
+    let found = analyze(&ctx, Kind::Codex);
+    assert_eq!(found.count, 1, "{found:?}");
+    assert_eq!(found.candidates[0].path, old);
+    let bin = TestBin(f.root.join("fake-bin"));
+    assert_eq!(clean(&ctx, Kind::Codex, &found, &bin, &|| true).removed, 0);
+    fs::remove_dir(standalone.join("current")).unwrap();
+    assert_eq!(analyze(&ctx, Kind::Codex).count, 0);
+    junction(&standalone.join("current"), &old);
+    assert_eq!(clean(&ctx, Kind::Codex, &found, &bin, &|| false).removed, 0);
+    assert!(old.exists() && next.exists() && active.exists() && invalid.exists());
+}
+
+#[test]
+fn pnpm_finds_home_and_drive_stores_without_touching_projects_or_unrelated_files() {
+    let f = Fixture::new();
+    let ctx = f.ctx();
+    let home = PathBuf::from(f.env.get("userprofile").unwrap());
+    let drive = home.join("drive");
+    for root in [&home, &drive] {
+        let store = root.join(r".pnpm-store\v10");
+        write(&store.join("files/ab").join("c".repeat(126)), "pkg");
+        write(
+            &store
+                .join("index/ab")
+                .join(format!("{}-pkg@1.json", "d".repeat(62))),
+            "{}",
+        );
+        write(&store.join("projects/keep"), "project");
+        write(&store.join("keep.txt"), "keep");
+    }
+    let paths = pnpm::stores(ctx.env, vec![drive.clone(), home.clone()]);
+    assert_eq!(paths.len(), 4);
+    let scan = || measure(&ctx, Kind::Pnpm, paths.clone());
+    let preview = scan();
+    assert_eq!((preview.count, preview.bytes), (4, 10));
+    write(&home.join(".pnpm-store/v10/files/notes.txt"), "keep");
+    junction(&drive.join(".pnpm-store/v10/index/ff"), &f.root);
+    assert_eq!(scan().count, 2);
+}
 
 impl Trash for TestBin {
     fn to_bin(&self, path: &Path) -> Result<(), String> {
@@ -102,7 +191,11 @@ fn keeps_recent_installed_and_protected_versions() {
     assert_eq!(fresh.count, 1, "{fresh:?}");
     let bin = TestBin(fixture.root.join("test-bin"));
     let result = clean(&fixture.ctx(), Kind::Version, &fresh, &bin, &|| false);
-    assert_eq!((result.removed, result.freed, result.recycled), (1, 0, 6), "{result:?}");
+    assert_eq!(
+        (result.removed, result.freed, result.recycled),
+        (1, 0, 6),
+        "{result:?}"
+    );
     assert!(!selected.exists() && active.exists() && recent.exists() && protected.exists());
 }
 
@@ -146,7 +239,9 @@ fn matches_remote_catalogs_and_their_staging_clones() {
     let bin = TestBin(fixture.root.join("test-bin"));
     let result = clean(&ctx, Kind::Marketplace, &found, &bin, &|| false);
     assert_eq!(result.removed, 1, "{result:?}");
-    assert!(!stage.exists() && remote.exists() && local.exists() && unknown.exists() && reused.exists());
+    assert!(
+        !stage.exists() && remote.exists() && local.exists() && unknown.exists() && reused.exists()
+    );
     assert!(bin.0.join(r"owner-catalog..~zkcwjq\.git\HEAD").is_file());
 }
 
@@ -158,9 +253,15 @@ fn refuses_a_replaced_or_running_candidate() {
     let found = analyze(&ctx, Kind::Version);
     assert_eq!(found.count, 1);
     let bin = TestBin(fixture.root.join("test-bin"));
-    assert_eq!(clean(&ctx, Kind::Version, &found, &bin, &|| true).removed, 0);
+    assert_eq!(
+        clean(&ctx, Kind::Version, &found, &bin, &|| true).removed,
+        0
+    );
     fs::rename(&version, fixture.root.join("original")).unwrap();
     assert_eq!(fixture.version("v1", "1000"), version);
-    assert_eq!(clean(&ctx, Kind::Version, &found, &bin, &|| false).removed, 0);
+    assert_eq!(
+        clean(&ctx, Kind::Version, &found, &bin, &|| false).removed,
+        0
+    );
     assert!(version.is_dir());
 }

@@ -120,6 +120,8 @@ pub struct Found {
     pub bytes: u64,
     pub count: u64,
     pub skipped_dirs: u64,
+    /// Temp files kept by the age filter. Never included in the removal list.
+    pub recent_bytes: u64,
 }
 
 #[derive(Default, Clone)]
@@ -187,6 +189,9 @@ fn walk(dir: &Path, target: &Target, min_age: u64, now: SystemTime, out: &mut Fo
             let newest = md.modified().ok().into_iter().chain(md.created().ok()).max();
             if let Some(m) = newest {
                 if now.duration_since(m).unwrap_or(Duration::ZERO).as_secs() < min_age {
+                    if target.temp_age {
+                        out.recent_bytes = out.recent_bytes.saturating_add(md.len());
+                    }
                     continue;
                 }
             }
@@ -201,7 +206,7 @@ pub fn analyze(index: usize, only_old_temp: bool) -> Found {
     let cat = &CATEGORIES[index];
     if cat.kind == Kind::RecycleBin {
         let (bytes, count) = sys::recycle_bin_info();
-        return Found { files: vec![], bytes, count, skipped_dirs: 0 };
+        return Found { bytes, count, ..Default::default() };
     }
     analyze_targets(targets(index), only_old_temp)
 }
@@ -286,6 +291,21 @@ fn clean_files(found: &Found, roots: &[PathBuf], tick: &(dyn Fn(Tick) + Sync), c
 #[cfg(test)]
 mod tests {
     use super::wildcard;
+    #[test]
+    fn recent_temp_files_are_counted_but_kept_out_of_the_removal_list() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path();
+        std::fs::write(path.join("recent.tmp"), b"fresh").unwrap();
+        let scan = |only_old| super::analyze_targets(
+            super::targets_in(1, path, path, path, path), only_old,
+        );
+        let filtered = scan(true);
+        assert_eq!((filtered.recent_bytes, filtered.bytes), (5, 0));
+        assert!(filtered.files.is_empty());
+        let all = scan(false);
+        assert_eq!((all.recent_bytes, all.bytes), (0, 5));
+    }
+
     #[test]
     fn wild() {
         assert!(wildcard("*.log", "CBS.LOG"));
@@ -376,7 +396,7 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let p = t.path().join("a.tmp");
         std::fs::write(&p, b"x").unwrap();
-        let found = super::Found { files: vec![(p.clone(), 1)], bytes: 1, count: 1, skipped_dirs: 0 };
+        let found = super::Found { files: vec![(p.clone(), 1)], bytes: 1, count: 1, ..Default::default() };
         let cancel = xiox_cleaner::Cancel::default();
         cancel.cancel();
         let empty = t.path().join("vuota");

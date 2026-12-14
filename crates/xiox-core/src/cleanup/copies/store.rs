@@ -10,7 +10,6 @@ use xiox_model::{normalize_path, path_key};
 use xiox_rules::Env;
 
 use super::super::cache_files::{canonical_local_key, local_metadata, ordinary};
-use super::Kind;
 
 const INDEX_LIMIT: u64 = 8 * 1024 * 1024;
 const ORPHAN_AGE: Duration = Duration::from_secs(14 * 24 * 60 * 60);
@@ -48,9 +47,9 @@ enum Source {
 impl Source {
     fn is_remote(&self) -> bool {
         match self {
-            Self::GitHub { repo, .. } => repo
-                .split_once('/')
-                .is_some_and(|(owner, name)| !owner.is_empty() && !name.is_empty() && !name.contains('/')),
+            Self::GitHub { repo, .. } => repo.split_once('/').is_some_and(|(owner, name)| {
+                !owner.is_empty() && !name.is_empty() && !name.contains('/')
+            }),
             Self::Git { url, .. } => {
                 url.starts_with("https://")
                     || url.starts_with("http://")
@@ -65,7 +64,12 @@ impl Source {
 
     fn manifest(&self) -> &Path {
         match self {
-            Self::Git { path: Some(path), .. } | Self::GitHub { path: Some(path), .. } => path,
+            Self::Git {
+                path: Some(path), ..
+            }
+            | Self::GitHub {
+                path: Some(path), ..
+            } => path,
             _ => Path::new(r".claude-plugin\marketplace.json"),
         }
     }
@@ -73,19 +77,25 @@ impl Source {
     fn matches_origin(&self, url: &str) -> bool {
         let url = url.strip_suffix(".git").unwrap_or(url);
         match self {
-            Self::GitHub { repo, .. } => ["https://github.com/", "git@github.com:", "ssh://git@github.com/"]
-                .into_iter()
-                .any(|prefix| {
-                    url.strip_prefix(prefix)
-                        .is_some_and(|path| path.eq_ignore_ascii_case(repo))
-                }),
-            Self::Git { url: expected, .. } => expected.strip_suffix(".git").unwrap_or(expected) == url,
+            Self::GitHub { repo, .. } => [
+                "https://github.com/",
+                "git@github.com:",
+                "ssh://git@github.com/",
+            ]
+            .into_iter()
+            .any(|prefix| {
+                url.strip_prefix(prefix)
+                    .is_some_and(|path| path.eq_ignore_ascii_case(repo))
+            }),
+            Self::Git { url: expected, .. } => {
+                expected.strip_suffix(".git").unwrap_or(expected) == url
+            }
             Self::Other => false,
         }
     }
 }
 
-fn read_small(path: &Path, max: u64) -> Option<Vec<u8>> {
+pub(super) fn read_small(path: &Path, max: u64) -> Option<Vec<u8>> {
     let metadata = local_metadata(path)?;
     if !metadata.is_file() || metadata.len() > max {
         return None;
@@ -111,13 +121,21 @@ pub(super) struct Store {
 
 impl Store {
     pub(super) fn load(env: &Env) -> Option<Self> {
-        let root = env.get("claude_code_plugin_cache_dir").map(PathBuf::from).or_else(|| {
-            env.get("claude_config_dir")
-                .map(PathBuf::from)
-                .or_else(|| env.get("userprofile").map(|profile| Path::new(profile).join(".claude")))
-                .map(|config| config.join("plugins"))
-        })?;
-        if !local_metadata(&root)?.is_dir() || path_key(&fs::canonicalize(&root).ok()?) != path_key(&root) {
+        let root = env
+            .get("claude_code_plugin_cache_dir")
+            .map(PathBuf::from)
+            .or_else(|| {
+                env.get("claude_config_dir")
+                    .map(PathBuf::from)
+                    .or_else(|| {
+                        env.get("userprofile")
+                            .map(|profile| Path::new(profile).join(".claude"))
+                    })
+                    .map(|config| config.join("plugins"))
+            })?;
+        if !local_metadata(&root)?.is_dir()
+            || path_key(&fs::canonicalize(&root).ok()?) != path_key(&root)
+        {
             return None;
         }
         let index: InstallIndex = read_index(&root.join("installed_plugins.json"))?;
@@ -151,14 +169,7 @@ impl Store {
             && orphaned(version)
     }
 
-    pub(super) fn candidates(&self, kind: Kind, cancel: &AtomicBool) -> Vec<PathBuf> {
-        match kind {
-            Kind::Version => self.orphaned_versions(cancel),
-            Kind::Marketplace => self.marketplace_copies(),
-        }
-    }
-
-    fn orphaned_versions(&self, cancel: &AtomicBool) -> Vec<PathBuf> {
+    pub(super) fn orphaned_versions(&self, cancel: &AtomicBool) -> Vec<PathBuf> {
         let cache = self.root.join("cache");
         if !local_metadata(&cache).is_some_and(|md| md.is_dir()) {
             return Vec::new();
@@ -184,7 +195,8 @@ impl Store {
         if !local_metadata(&parent).is_some_and(|md| md.is_dir()) {
             return Vec::new();
         }
-        let Some(index) = read_index::<BTreeMap<String, Marketplace>>(&self.root.join("known_marketplaces.json"))
+        let Some(index) =
+            read_index::<BTreeMap<String, Marketplace>>(&self.root.join("known_marketplaces.json"))
         else {
             return Vec::new();
         };
@@ -193,7 +205,9 @@ impl Store {
             .filter(|entry| !entry.source.is_remote())
             .map(|entry| canonical_local_key(&entry.install_location))
             .collect::<Option<Vec<_>>>();
-        let Some(local) = local else { return Vec::new() };
+        let Some(local) = local else {
+            return Vec::new();
+        };
         let stages: Vec<_> = directories(&parent)
             .filter(|path| staging_name(path).is_some())
             .collect();
@@ -205,7 +219,9 @@ impl Store {
             };
             if !marketplace.source.is_remote()
                 || !entry.eq_ignore_ascii_case(&name)
-                || path.parent().is_none_or(|dir| path_key(dir) != path_key(&parent))
+                || path
+                    .parent()
+                    .is_none_or(|dir| path_key(dir) != path_key(&parent))
             {
                 continue;
             }
@@ -215,7 +231,8 @@ impl Store {
             if let Source::GitHub { repo, .. } = &marketplace.source {
                 let expected = repo.replace('/', "-");
                 for stage in &stages {
-                    if staging_name(stage).is_some_and(|prefix| prefix.eq_ignore_ascii_case(&expected))
+                    if staging_name(stage)
+                        .is_some_and(|prefix| prefix.eq_ignore_ascii_case(&expected))
                         && self.marketplace_copy(stage, &marketplace.source, &local)
                     {
                         copies.insert(stage.clone());
@@ -282,15 +299,21 @@ fn matches_origin(path: &Path, source: &Source) -> bool {
 }
 
 fn contains(parent: &str, path: &str) -> bool {
-    path == parent || path.strip_prefix(parent).is_some_and(|suffix| suffix.starts_with('\\'))
+    path == parent
+        || path
+            .strip_prefix(parent)
+            .is_some_and(|suffix| suffix.starts_with('\\'))
 }
 
-fn directories(root: &Path) -> impl Iterator<Item = PathBuf> {
-    fs::read_dir(root).into_iter().flatten().filter_map(|entry| {
-        let entry = entry.ok()?;
-        let metadata = entry.metadata().ok()?;
-        (ordinary(&metadata) && metadata.is_dir()).then(|| entry.path())
-    })
+pub(super) fn directories(root: &Path) -> impl Iterator<Item = PathBuf> {
+    fs::read_dir(root)
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| {
+            let entry = entry.ok()?;
+            let metadata = entry.metadata().ok()?;
+            (ordinary(&metadata) && metadata.is_dir()).then(|| entry.path())
+        })
 }
 
 fn orphaned(dir: &Path) -> bool {

@@ -6,6 +6,7 @@
 
 use super::*;
 use crate::view::*;
+use std::collections::BTreeMap;
 use std::path::Path;
 
 const MODE: &str = "permanently";
@@ -59,6 +60,56 @@ pub(super) use crate::view::eligible;
 pub(super) const SECTION_ROW: &str = "section:";
 const DRIVE_STATUS_ROW: &str = "drive-scan:status";
 
+/// Logical sizes across all categories, independent of search and the displayed folder limit.
+#[derive(Default)]
+struct Space {
+    found: u64,
+    blocked: u64,
+    selected: u64,
+    files: u64,
+    reasons: BTreeMap<String, u64>,
+}
+
+impl Space {
+    fn add(&mut self, bytes: u64, files: u64, selected: bool, reason: Option<String>) {
+        self.found = self.found.saturating_add(bytes);
+        if let Some(reason) = reason {
+            if bytes > 0 {
+                self.blocked = self.blocked.saturating_add(bytes);
+                let total = self.reasons.entry(reason).or_default();
+                *total = total.saturating_add(bytes);
+            }
+        } else if selected {
+            self.selected = self.selected.saturating_add(bytes);
+            self.files = self.files.saturating_add(files);
+        }
+    }
+
+    fn notice(&self, review_off: bool) -> NoticeView {
+        let mut more: Vec<_> = self
+            .reasons
+            .iter()
+            .map(|(reason, bytes)| format!("{} · {reason}", sys::fmt_size(*bytes)))
+            .collect();
+        if review_off {
+            more.push("To see Antigravity conversations and backups, turn on Review-only folders in Options and analyze again.".into());
+        }
+        more.push("Available includes unchecked items. Select Caution items individually.".into());
+        more.push("Sizes are estimates. Shared files and overlapping rules may count the same space twice.".into());
+        NoticeView {
+            tone: Tone::Info,
+            text: format!(
+                "{} found · {} available · {} blocked · {} selected",
+                sys::fmt_size(self.found),
+                sys::fmt_size(self.found.saturating_sub(self.blocked)),
+                sys::fmt_size(self.blocked),
+                sys::fmt_size(self.selected),
+            ),
+            more,
+        }
+    }
+}
+
 /// The label of the clean action and the first line of its confirmation: «Clean 8 items».
 fn clean_label(items: usize) -> String {
     format!("Clean {}", sys::plural(items, "item", "items"))
@@ -102,11 +153,14 @@ impl CleanupState {
     /// category a `NavItem` names, so no category is "open" and `active` is never set.
     pub fn view(&self, admin: bool) -> SectionView {
         let busy = self.busy();
+        let space = self.analysis_space();
         let report = self.report_view();
         let rows = self.list_rows(self.shown_groups(admin), busy);
         let items = rows
             .iter()
-            .filter(|r| matches!(r.kind, RowKind::Item | RowKind::Child) && r.id != DRIVE_STATUS_ROW)
+            .filter(|r| {
+                matches!(r.kind, RowKind::Item | RowKind::Child) && r.id != DRIVE_STATUS_ROW
+            })
             .count();
         let selected = rows
             .iter()
@@ -116,7 +170,7 @@ impl CleanupState {
             section: SectionId::Cleanup,
             rev: 0,
             job: self.job_view(),
-            status: self.status_view(),
+            status: self.status_view(&space),
             nav: self.nav_view(),
             options: self.options_view(),
             title: "Cleanup".into(),
@@ -148,7 +202,7 @@ impl CleanupState {
                 }),
             empty: self.empty_view(rows.is_empty() && report.is_none()),
             rows,
-            notices: self.notices_view(),
+            notices: self.notices_view(&space),
             warnings: Vec::new(),
             actions: self.actions_view(),
             drive: None,
@@ -158,9 +212,9 @@ impl CleanupState {
                 placeholder: "Search all categories".into(),
                 value: self.rule_search.clone(),
             }),
-            dialog: self.dialog_view(),
+            dialog: self.dialog_view(&space),
             report,
-            footer: self.footer_view(),
+            footer: self.footer_view(&space),
         }
     }
 
@@ -666,6 +720,16 @@ impl CleanupState {
         if let Some(f) = found {
             detail.push(("files".into(), sys::fmt_count(f.count)));
             detail.push(("size".into(), sys::fmt_size(f.bytes)));
+            if f.recent_bytes > 0 {
+                detail.push((
+                    "kept".into(),
+                    format!(
+                        "{} newer than {} hours",
+                        sys::fmt_size(f.recent_bytes),
+                        cleaner::TEMP_MIN_AGE_HOURS
+                    ),
+                ));
+            }
         }
         detail.extend([
             ("level".to_string(), level_text(level).to_string()),
@@ -727,7 +791,7 @@ impl CleanupState {
             };
             detail.push(("size".into(), size_val));
         }
-        let mode = if claude_plugins::recycles(item.id) {
+        let mode = if copies::recycles(item.id) {
             "to the Recycle Bin"
         } else {
             MODE
@@ -971,54 +1035,82 @@ impl CleanupState {
         })
     }
 
-    /// What is selected to delete: `(bytes, files)` over currently ticked and unblocked categories,
-    /// native items and options.
-    fn found_totals(&self) -> (u64, u64) {
-        let mut bytes = 0u64;
-        let mut files = 0u64;
+    fn analysis_space(&self) -> Space {
+        let mut space = Space::default();
+        if self.clean_view != CleanView::Analyzed || self.busy() {
+            return space;
+        }
         for (i, &on) in self.clean_sel.iter().enumerate() {
-            if let Some(f) = on.then(|| self.found_of(i)).flatten() {
-                bytes = bytes.saturating_add(f.bytes);
-                files = files.saturating_add(f.count);
+            if let Some(f) = self.found_of(i) {
+                space.add(f.bytes, f.count, on, None);
+                if f.recent_bytes > 0 {
+                    let reason = format!(
+                        "Temp files newer than {} hours",
+                        cleaner::TEMP_MIN_AGE_HOURS
+                    );
+                    space.add(f.recent_bytes, 0, false, Some(reason));
+                }
             }
         }
         for item in &self.natives {
-            if let Some(f) = self
-                .native_on(item)
-                .then(|| self.native_found_of(&rules::native_key(item)))
-                .flatten()
-            {
-                bytes = bytes.saturating_add(f.bytes);
-                files = files.saturating_add(f.files);
+            let key = rules::native_key(item);
+            if let Some(f) = self.native_found_of(&key) {
+                space.add(
+                    f.bytes,
+                    f.files,
+                    self.rule_sel.contains(&key),
+                    rules::native_blocked(item, &self.processes),
+                );
             }
         }
         if let Some(rs) = &self.rules {
-            for (c, o) in rules::active_choices(&rs.cleaners, &self.rule_sel, &self.processes) {
-                if let Some(f) = self.rule_found_of(&rules::key(c, o)) {
-                    bytes = bytes.saturating_add(f.bytes);
-                    files = files.saturating_add(f.count);
+            for c in &rs.cleaners {
+                for o in &c.options {
+                    let key = rules::key(c, o);
+                    if let Some(f) = self.rule_found_of(&key) {
+                        space.add(
+                            f.bytes,
+                            f.count,
+                            self.rule_sel.contains(&key),
+                            rules::blocked(c, o, &self.processes),
+                        );
+                    }
                 }
             }
         }
-        if self.clean_view == CleanView::Analyzed {
-            for &i in &self.drive_selected {
-                if let Some(group) = self.drive_found.groups.get(i) {
-                    bytes = bytes.saturating_add(global::verified_bytes(group));
-                    files = files.saturating_add(group.files.len() as u64);
+        if self.drive_prefs.enabled {
+            for (i, group) in self.drive_found.groups.iter().enumerate() {
+                if !self.drive_prefs.includes(group.kind)
+                    || (!self.drive_prefs.review_only && group.files.is_empty())
+                {
+                    continue;
+                }
+                let verified = global::verified_bytes(group);
+                space.add(
+                    verified,
+                    group.files.len() as u64,
+                    self.drive_selected.contains(&i),
+                    None,
+                );
+                if group.bytes > verified {
+                    let reason = group
+                        .kind
+                        .review_only()
+                        .unwrap_or("Protected or unverified files on local drives");
+                    space.add(group.bytes - verified, 0, false, Some(reason.to_string()));
                 }
             }
         }
-        (bytes, files)
+        space
     }
 
-    fn footer_view(&self) -> Option<String> {
+    fn footer_view(&self, space: &Space) -> Option<String> {
         if self.clean_view != CleanView::Analyzed || self.busy() {
             return None;
         }
-        let (bytes, _) = self.found_totals();
         Some(format!(
             "Selected: {} · {}",
-            sys::fmt_size(bytes),
+            sys::fmt_size(space.selected),
             sys::plural(self.clean_count(), "item", "items")
         ))
     }
@@ -1030,9 +1122,13 @@ impl CleanupState {
             + self.drive_cleaned.as_ref().map_or(0, |d| d.freed)
     }
 
-    fn status_view(&self) -> StatusView {
+    fn status_view(&self, space: &Space) -> StatusView {
         let (busy, cancelling) = (self.busy(), self.cancelling());
         let (badge, text) = match self.clean_view {
+            CleanView::Empty if self.loading_rules() => (
+                "Loading".into(),
+                "Reading cleanup rules before analysis".into(),
+            ),
             CleanView::Empty => (
                 "Ready".to_string(),
                 "Pick what to clean, then analyze".to_string(),
@@ -1046,13 +1142,10 @@ impl CleanupState {
                 .to_string(),
                 String::new(),
             ),
-            CleanView::Analyzed => {
-                let (bytes, files) = self.found_totals();
-                (
-                    analysis_title(false, self.clean_end).0.to_string(),
-                    to_delete_text(bytes, files),
-                )
-            }
+            CleanView::Analyzed => (
+                analysis_title(false, self.clean_end).0.to_string(),
+                to_delete_text(space.selected, space.files),
+            ),
             CleanView::Cleaned if busy => (
                 if cancelling { "Cancelling" } else { "Cleaning" }.to_string(),
                 format!("{} freed", sys::fmt_size(self.freed_so_far())),
@@ -1083,11 +1176,16 @@ impl CleanupState {
     }
 
     /// The analysis that was cut short says so; drive-scan caveats are surfaced alongside it.
-    fn notices_view(&self) -> Vec<NoticeView> {
+    fn notices_view(&self, space: &Space) -> Vec<NoticeView> {
         if self.clean_view != CleanView::Analyzed || self.busy() {
             return Vec::new();
         }
         let mut notices = Vec::new();
+        if self.clean_end == Some(CleanEnd::Done) {
+            notices.push(space.notice(
+                self.global_enabled && self.drive_prefs.enabled && !self.drive_prefs.review_only,
+            ));
+        }
         let mut push = |tone, text: String| {
             notices.push(NoticeView {
                 tone,
@@ -1180,7 +1278,7 @@ impl CleanupState {
 
     fn actions_view(&self) -> Vec<ActionView> {
         let busy = self.busy();
-        let can_analyze = !busy && !self.confirm_clean;
+        let can_analyze = !busy && !self.confirm_clean && !self.loading_rules();
         let can_clean =
             can_analyze && self.any_selected() && self.clean_view == CleanView::Analyzed;
         let action = |id: &str, label: String, key: &str, enabled, primary| ActionView {
@@ -1214,7 +1312,7 @@ impl CleanupState {
         v
     }
 
-    fn dialog_view(&self) -> Option<DialogView> {
+    fn dialog_view(&self, space: &Space) -> Option<DialogView> {
         if !self.confirm_clean {
             return None;
         }
@@ -1226,16 +1324,16 @@ impl CleanupState {
             primary,
         };
         let has_drive = !self.confirm_drive_files.is_empty();
-        let (bytes, files) = self.found_totals();
+        let (bytes, files) = (space.selected, space.files);
         let recycling = self
             .selected_natives()
-            .filter(|item| claude_plugins::recycles(item.id))
+            .filter(|item| copies::recycles(item.id))
             .count();
         let permanent = has_drive || recycling < self.confirm_rows.len();
         let text = match (recycling > 0, permanent, has_drive) {
-            (true, true, true) => "Claude Code plugin copies go to the Recycle Bin. Other selected files are deleted permanently. Review the files listed below; files that changed or are open for writing will be left in place.",
-            (true, true, false) => "Claude Code plugin copies go to the Recycle Bin. Other selected files are deleted permanently. Files in use are left where they are.",
-            (true, false, _) => "Selected Claude Code plugin copies go to the Recycle Bin. Empty it later to reclaim the space.",
+            (true, true, true) => "Items marked Recycle Bin go there. Other selected files are deleted permanently. Review the files below. Changed or busy files will be skipped.",
+            (true, true, false) => "Items marked Recycle Bin go there. Other selected files are deleted permanently. Files in use are left where they are.",
+            (true, false, _) => "Selected folders go to the Recycle Bin. Empty it later to reclaim the space.",
             (false, _, true) => "The selected files will be deleted permanently. Review the files listed below. Files that changed or are open for writing will be left in place.",
             (false, _, false) => "The selected files will be deleted permanently. Files in use are left where they are.",
         };
@@ -1249,7 +1347,12 @@ impl CleanupState {
             to_delete_text(bytes, files)
         };
         let mut summary = vec![clean_label(self.clean_count()), size];
-        let mut buttons = vec![button("continue", &clean_label(self.clean_count()), ready, true)];
+        let mut buttons = vec![button(
+            "continue",
+            &clean_label(self.clean_count()),
+            ready,
+            true,
+        )];
         let rows = if has_drive {
             let total = self.confirm_rows.len() + self.confirm_drive_files.len();
             let start = self.confirm_review_page * global::REVIEW_PAGE_SIZE;
@@ -1293,7 +1396,7 @@ impl CleanupState {
             }),
             cautions: self.confirm_cautions.clone(),
             ack: (!self.confirm_cautions.is_empty()).then_some(self.confirm_ack),
-            remember: (!has_drive).then_some(self.confirm_remember),
+            remember: (!self.always_confirm()).then_some(self.confirm_remember),
             error: None,
             // The confirming button says what it does and to what, as the action that opened the dialog does: "Clean 8 items".
             buttons,

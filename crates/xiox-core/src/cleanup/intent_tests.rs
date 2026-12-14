@@ -398,6 +398,92 @@ fn a_dialog_does_not_outlive_the_rules_it_was_opened_for() {
 // ---------- the view ----------
 
 #[test]
+fn analyze_waits_for_the_catalog_instead_of_skipping_package_caches() {
+    let mut st = state();
+    let (tx, rx) = channel();
+    st.rules = None;
+    st.rules_rx = Some(rx);
+    assert!(!action(&view(&st, false), "analyze").enabled);
+    assert!(st.analyze(notifier()).is_err());
+    assert!(!st.busy());
+    tx.send(rules::RulesMsg::Loaded(rule_set())).unwrap();
+    st.poll();
+    assert!(action(&view(&st, false), "analyze").enabled);
+}
+
+#[test]
+fn analysis_distinguishes_blocked_unselected_and_selected_even_during_search() {
+    let mut st = analyzed(QUIET);
+    st.found[1] = Some(cleaner::Found {
+        count: 1,
+        bytes: 10,
+        recent_bytes: 20,
+        ..Default::default()
+    });
+    st.rules.as_mut().unwrap().cleaners[0].running = vec!["node.exe".into()];
+    st.processes = vec!["node.exe".into()];
+    for (key, bytes) in [("t_tool/history", 40), ("w_alpha/cache", 80)] {
+        st.rule_found.push((
+            key.into(),
+            key.into(),
+            rules::RuleFound {
+                count: 1,
+                bytes,
+                ..Default::default()
+            },
+        ));
+    }
+    st.set_search("absent".into());
+    let v = view(&st, false);
+    let note = &v.notices[0];
+    assert_eq!(
+        note.text,
+        "150 B found · 90 B available · 60 B blocked · 10 B selected"
+    );
+    assert!(note.more.iter().any(|line| line.contains("node.exe")));
+    assert!(note.more.iter().any(|line| line.contains("24 hours")));
+    st.processes.clear();
+    assert_eq!(
+        view(&st, false).notices[0].text,
+        "150 B found · 130 B available · 20 B blocked · 10 B selected"
+    );
+}
+
+#[test]
+fn package_copies_require_a_fresh_manual_confirmation_and_go_to_the_bin() {
+    for item in copies::items()
+        .into_iter()
+        .filter(|item| copies::manual(item.id))
+    {
+        let mut st = analyzed(QUIET);
+        st.natives = vec![item];
+        st.processes.clear();
+        st.clean_sel.fill(false);
+        st.rule_sel.clear();
+        let key = rules::native_key(&item);
+        st.native_found.push((
+            key.clone(),
+            item.label.into(),
+            NativeFound {
+                bytes: 32,
+                files: 1,
+                items: vec!["preview".into()],
+                ..Default::default()
+            },
+        ));
+        st.select_all(true).unwrap();
+        assert!(!st.rule_sel.contains(&key));
+        st.select_all(false).unwrap();
+        st.toggle(&key).unwrap();
+        st.request_clean().unwrap();
+        let dialog = view(&st, false).dialog.unwrap();
+        assert!(dialog.text[0].contains("Recycle Bin"));
+        assert!(!dialog.permanent && dialog.remember.is_none());
+        assert!(st.set_remember(true).is_err());
+    }
+}
+
+#[test]
 fn cleanup_view_groups_levels_and_modes() {
     let mut st = state();
     let v = view(&st, false);

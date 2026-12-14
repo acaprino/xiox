@@ -113,7 +113,7 @@ pub fn all() -> Vec<NativeItem> {
     v.extend(crate::hibernate::items());
     v.extend(crate::rustup_clean::items());
     v.extend(crate::claude_versions::items());
-    v.extend(crate::cleanup::claude_plugins::items());
+    v.extend(crate::cleanup::copies::items());
     v.push(crate::cleanup::python_bytecode::item());
     v.extend(crate::wsl::items());
     v.extend(crate::wipe::items());

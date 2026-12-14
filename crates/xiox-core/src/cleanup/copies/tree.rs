@@ -23,7 +23,8 @@ pub(super) struct TreeSize {
 pub(super) fn inspect(path: &Path, kind: Kind, ctx: &NativeCtx) -> Option<(String, TreeSize)> {
     let id = candidate_id(path, ctx.guard)?;
     let (size, stamp) = measure(path, kind, ctx)?;
-    (candidate_id(path, ctx.guard)? == id).then(|| (format!("{}|{id:?}|{stamp}", path_key(path)), size))
+    (candidate_id(path, ctx.guard)? == id)
+        .then(|| (format!("{}|{id:?}|{stamp}", path_key(path)), size))
 }
 
 pub(super) fn candidate_id(path: &Path, guard: &Guard) -> Option<FolderId> {
@@ -45,17 +46,34 @@ fn measure(path: &Path, kind: Kind, ctx: &NativeCtx) -> Option<(TreeSize, u64)> 
             return None;
         }
         size.dirs += 1;
-        let mut entries = fs::read_dir(&dir).ok()?.collect::<Result<Vec<_>, _>>().ok()?;
+        let mut entries = fs::read_dir(&dir)
+            .ok()?
+            .collect::<Result<Vec<_>, _>>()
+            .ok()?;
         entries.sort_by_key(fs::DirEntry::file_name);
         for entry in entries {
             if ctx.cancel.load(Ordering::Relaxed) {
                 return None;
             }
             let md = entry.metadata().ok()?;
-            if !ordinary(&md) {
+            if !ordinary(&md)
+                || md.file_attributes()
+                    & windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_OFFLINE
+                    != 0
+            {
                 return None;
             }
             let child = entry.path();
+            if matches!(kind, Kind::Codex) && dir == path {
+                match child.file_name()?.to_str()? {
+                    "bin" | "codex-path" | "codex-resources" if md.is_dir() => {}
+                    "codex-package.json" if md.is_file() => {}
+                    _ => return None,
+                }
+            }
+            if matches!(kind, Kind::Pnpm) && !super::pnpm::store_entry(path, &child, md.is_dir()) {
+                return None;
+            }
             // A remote clone is recycled intact, including its own .git, but
             // all other protections also apply to the contents of that folder.
             let guarded = match (kind, child.strip_prefix(&git)) {
@@ -71,7 +89,13 @@ fn measure(path: &Path, kind: Kind, ctx: &NativeCtx) -> Option<(TreeSize, u64)> 
                 return None;
             }
             child.hash(&mut hasher);
-            (md.is_dir(), md.creation_time(), md.last_write_time(), md.len()).hash(&mut hasher);
+            (
+                md.is_dir(),
+                md.creation_time(),
+                md.last_write_time(),
+                md.len(),
+            )
+                .hash(&mut hasher);
             if md.is_dir() {
                 dirs.push(child);
             } else if md.is_file() {
