@@ -72,8 +72,7 @@ fn home(s: SectionId) -> &'static str {
 /// The states a dialog can be opened from.
 fn analyzed(s: SectionId) -> &'static [&'static str] {
     match s {
-        SectionId::Cleanup => &["analyzed", "interrupted"],
-        SectionId::Registry => &["analyzed"],
+        SectionId::Cleanup | SectionId::Registry => &["analyzed"],
         SectionId::Developers => &["projects", "worktrees", "copies", "sessions"],
         SectionId::Storage => &[],
         SectionId::Programs => &["desktop", "store"],
@@ -1168,6 +1167,9 @@ mod tests {
         intent(&mut m, SectionId::Cleanup, json!({ "kind": "analyze" }));
         intent(&mut m, SectionId::Cleanup, json!({ "kind": "cancel" }));
         assert_eq!(m.state_of(SectionId::Cleanup), "interrupted");
+        let refused = intent(&mut m, SectionId::Cleanup, json!({ "kind": "openConfirm" }));
+        assert!(refused.dialog.is_none());
+        assert!(refused.actions.iter().any(|a| a.id == "clean" && !a.enabled));
         intent(
             &mut m,
             SectionId::Developers,

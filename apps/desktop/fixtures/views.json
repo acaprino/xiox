@@ -12077,7 +12077,7 @@
             "id": "clean",
             "label": "Clean 8 items",
             "key": "Enter",
-            "enabled": true,
+            "enabled": false,
             "primary": true
           }
         ],
