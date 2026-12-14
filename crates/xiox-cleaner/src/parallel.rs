@@ -605,6 +605,17 @@ pub fn remove_files_parallel(
     tick: &(dyn Fn(Tick) + Sync),
     cancel: &Cancel,
 ) -> (u64, u64, Vec<(PathBuf, String)>, u64) {
+    remove_files_with(files, workers, tick, cancel, &|_, path, patient| remove_one_file(path, patient))
+}
+
+/// Execute the caller's checked deletion on the same pool, retaining cancellation and progress.
+pub fn remove_files_with(
+    files: &[(PathBuf, u64)],
+    workers: usize,
+    tick: &(dyn Fn(Tick) + Sync),
+    cancel: &Cancel,
+    remove: &(dyn Fn(usize, &Path, bool) -> Result<bool, String> + Sync),
+) -> (u64, u64, Vec<(PathBuf, String)>, u64) {
     let pool = match pool(workers) {
         Ok(p) => p,
         Err(e) => return (0, 0, files.iter().map(|(p, _)| (p.clone(), e.clone())).collect(), 0),
@@ -622,7 +633,7 @@ pub fn remove_files_parallel(
                     return;
                 }
                 let patient = failures.load(SeqCst) == 0;
-                let r = catch_unwind(AssertUnwindSafe(|| remove_one_file(p, patient)))
+                let r = catch_unwind(AssertUnwindSafe(|| remove(i, p, patient)))
                     .unwrap_or_else(|_| Err("internal error".into()));
                 match r {
                     Ok(true) => {

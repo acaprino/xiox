@@ -33,10 +33,10 @@ pub(crate) struct Hints {
 impl Hints {
     /// Reads the table of every root that is a whole drive. A drive that cannot be read (no administrator rights,
     /// not NTFS) gets no hint; a cancelled read leaves the rest without one, and the walk stops by itself.
-    pub(crate) fn read(roots: &[PathBuf], prefs: DriveScanPrefs, cancel: &AtomicBool) -> Hints {
+    pub(crate) fn read(roots: &[PathBuf], prefs: DriveScanPrefs, cancel: &std::sync::Arc<AtomicBool>) -> Hints {
         let started = Instant::now();
         let names = Names(prefs);
-        let progress = Progress::default();
+        let progress = Progress { cancel: cancel.clone(), ..Progress::default() };
         let mut by_root = HashMap::new();
         for root in roots {
             if cancel.load(Ordering::Relaxed) {

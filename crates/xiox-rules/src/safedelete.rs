@@ -48,6 +48,18 @@ pub fn preview_regular_file(path: &Path, guard: &Guard) -> Result<(String, u64),
     win::preview_regular_file(path, guard)
 }
 
+/// Directories change timestamps as their children are removed. Compare their stable identity.
+#[cfg(windows)]
+pub fn preview_directory(path: &Path, guard: &Guard) -> Result<(u64, [u8; 16]), String> {
+    win::directory(path, guard, None)
+}
+
+/// The filesystem itself refuses a directory that is no longer empty.
+#[cfg(windows)]
+pub fn delete_previewed_directory(path: &Path, guard: &Guard, expected: (u64, [u8; 16])) -> Result<(), String> {
+    win::directory(path, guard, Some(expected)).map(|_| ())
+}
+
 /// Verify the preview identity on the same handle used to delete the file.
 #[cfg(windows)]
 pub fn delete_previewed_file(path: &Path, guard: &Guard, expected: &str) -> Result<u64, String> {
@@ -190,6 +202,23 @@ mod win {
             Ok((key, bytes))
         };
         read().map_err(|e| format!("identity of {}: {e}", path.display()))
+    }
+
+    pub(super) fn directory(path: &Path, guard: &Guard, expected: Option<(u64, [u8; 16])>) -> Result<(u64, [u8; 16]), String> {
+        let access = if expected.is_some() { DELETE_ACCESS } else { FILE_READ_ATTRIBUTES };
+        let (handle, tag) = checked_handle(path, guard, access, SHARE_ALL)?;
+        if tag.attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT) != FILE_ATTRIBUTE_DIRECTORY {
+            return Err(format!("Not an ordinary directory: {}", path.display()));
+        }
+        let info: FILE_ID_INFO = info(&handle, FileIdInfo).map_err(|e| e.to_string())?;
+        let key = (info.VolumeSerialNumber, info.FileId.Identifier);
+        if let Some(expected) = expected {
+            if key != expected {
+                return Err(format!("Directory changed since Analyze: {}", path.display()));
+            }
+            finish_delete(path, &handle, &tag)?;
+        }
+        Ok(key)
     }
 
     pub(super) fn preview_regular_file(path: &Path, guard: &Guard) -> Result<(String, u64), String> {

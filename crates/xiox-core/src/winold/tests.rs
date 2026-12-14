@@ -702,7 +702,7 @@ fn live_winold_analysis_read_only() {
     let env = xiox_rules::Env::for_rules();
     let guard = xiox_rules::Guard::new(&env);
     let cancel = AtomicBool::new(false);
-    let ctx = NativeCtx { env: &env, cancel: &cancel, guard: &guard };
+    let ctx = NativeCtx { env: &env, cancel: &cancel, guard: &guard, projects: None };
     let item = items().into_iter().next().unwrap();
     let start = std::time::Instant::now();
     let found = (item.analyze)(&ctx);

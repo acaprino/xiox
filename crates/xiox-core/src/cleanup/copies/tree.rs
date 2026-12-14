@@ -46,12 +46,9 @@ fn measure(path: &Path, kind: Kind, ctx: &NativeCtx) -> Option<(TreeSize, u64)> 
             return None;
         }
         size.dirs += 1;
-        let mut entries = fs::read_dir(&dir)
-            .ok()?
-            .collect::<Result<Vec<_>, _>>()
-            .ok()?;
-        entries.sort_by_key(fs::DirEntry::file_name);
-        for entry in entries {
+        // A different enumeration order conservatively invalidates this preview.
+        for entry in fs::read_dir(&dir).ok()? {
+            let entry = entry.ok()?;
             if ctx.cancel.load(Ordering::Relaxed) {
                 return None;
             }
@@ -88,7 +85,7 @@ fn measure(path: &Path, kind: Kind, ctx: &NativeCtx) -> Option<(TreeSize, u64)> 
             if protected.is_some() {
                 return None;
             }
-            child.hash(&mut hasher);
+            child.strip_prefix(path).ok()?.hash(&mut hasher);
             (
                 md.is_dir(),
                 md.creation_time(),

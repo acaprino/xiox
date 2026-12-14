@@ -180,6 +180,13 @@ pub(crate) struct Group {
     pub files: Vec<File>,
     pub system_area: bool,
     pub unverified: u64,
+    pub limited_bytes: Option<u64>,
+}
+
+impl Group {
+    pub(crate) fn visible(&self, review: bool) -> bool {
+        review || !self.files.is_empty() || self.limited_bytes.is_some()
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -245,12 +252,26 @@ struct Directory {
     _hold: fs::File,
     path: PathBuf,
     scope: Option<Scope>,
-    entries: std::vec::IntoIter<std::io::Result<fs::DirEntry>>,
+    entries: fs::ReadDir,
     /// A database keeps its files here: a `.log` beside them is its journal, not a log.
-    database: bool,
+    database: Option<bool>,
 }
 
 impl Directory {
+    // A second, streaming pass is needed only for folders containing a potential journal.
+    fn has_database(&self, cancel: &AtomicBool) -> std::io::Result<bool> {
+        for entry in fs::read_dir(&self.path)? {
+            if cancel.load(Ordering::Relaxed) {
+                return Ok(true);
+            }
+            let entry = entry?;
+            if database_marker(&name(Path::new(&entry.file_name()))) && entry.file_type()?.is_file() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     fn open(path: PathBuf, scope: Option<Scope>) -> std::io::Result<Self> {
         let metadata = fs::symlink_metadata(&path)?;
         if !metadata.is_dir() || !local_entry(&metadata) {
@@ -265,18 +286,12 @@ impl Directory {
         if !metadata.is_dir() || !local_entry(&metadata) {
             return Err(std::io::ErrorKind::InvalidInput.into());
         }
-        // Read whole before any file is judged: what a `.log` is depends on the files beside it.
-        let entries: Vec<_> = fs::read_dir(&path)?.collect();
-        let database = entries.iter().flatten().any(|entry| {
-            database_marker(&name(Path::new(&entry.file_name())))
-                && entry.file_type().is_ok_and(|kind| kind.is_file())
-        });
         Ok(Self {
             _hold: hold,
+            entries: fs::read_dir(&path)?,
             path,
             scope,
-            entries: entries.into_iter(),
-            database,
+            database: None,
         })
     }
 }
@@ -409,7 +424,7 @@ impl Search<'_> {
         }
         result.groups = groups.into_values().collect();
         if !self.prefs.review_only {
-            result.groups.retain(|group| !group.files.is_empty());
+            result.groups.retain(|group| group.visible(false));
         }
         result.groups.sort_by(|a, b| {
             b.bytes
@@ -485,6 +500,17 @@ impl Search<'_> {
                 }
                 continue;
             }
+            if journal_name(&leaf) {
+                if dir.database.is_none() {
+                    dir.database = Some(dir.has_database(self.cancel).unwrap_or_else(|_| {
+                        result.unreadable += 1;
+                        true
+                    }));
+                }
+                if dir.database == Some(true) {
+                    continue;
+                }
+            }
             let extension_kind = file_kind(&leaf);
             let classification = dir
                 .scope
@@ -499,7 +525,6 @@ impl Search<'_> {
             };
             if !self.prefs.includes(kind)
                 || extension_kind.is_some_and(|ext| !self.prefs.includes(ext))
-                || (dir.database && journal_name(&leaf))
                 || self.covered.contains(&path)
             {
                 continue;
@@ -533,6 +558,7 @@ impl Search<'_> {
                     files: Vec::new(),
                     system_area: false,
                     unverified: 0,
+                    limited_bytes: None,
                 });
             group.count += 1;
             group.bytes = group.bytes.saturating_add(metadata.len());
@@ -542,6 +568,7 @@ impl Search<'_> {
                     group.system_area = true;
                 } else if previews_left == 0 {
                     result.limited = true;
+                    group.limited_bytes = Some(group.limited_bytes.unwrap_or(0).saturating_add(metadata.len()));
                 } else {
                     let asked = Instant::now();
                     let preview = preview_regular_file(&path, self.guard);

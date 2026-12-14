@@ -226,7 +226,7 @@ impl CleanupState {
             .filter(|_| self.clean_view == CleanView::Analyzed)
     }
 
-    fn native_found_of(&self, key: &str) -> Option<&native::NativeFound> {
+    pub(super) fn native_found_of(&self, key: &str) -> Option<&native::NativeFound> {
         self.native_found
             .iter()
             .find(|(k, _, _)| k == key)
@@ -236,20 +236,19 @@ impl CleanupState {
 
     fn rule_found_of(&self, key: &str) -> Option<&rules::RuleFound> {
         self.rule_found
-            .iter()
-            .find(|(k, _, _)| k == key)
-            .map(|(_, _, f)| f)
+            .get(key)
+            .map(|(_, f)| f)
             .filter(|_| self.clean_view == CleanView::Analyzed)
     }
 
     /// A native item that will run: chosen and not blocked.
     fn native_on(&self, item: &native::NativeItem) -> bool {
         self.rule_sel.contains(&rules::native_key(item))
-            && rules::native_blocked(item, &self.processes).is_none()
+            && self.processes.native_blocked(item).is_none()
     }
 
     fn option_on(&self, c: &xiox_rules::Cleaner, o: &xiox_rules::Opt) -> bool {
-        self.rule_sel.contains(&rules::key(c, o)) && rules::blocked(c, o, &self.processes).is_none()
+        self.rule_sel.contains(&rules::key(c, o)) && self.processes.blocked(c, o).is_none()
     }
 
     // ---------- nav ----------
@@ -271,7 +270,7 @@ impl CleanupState {
                             .iter()
                             .filter(|group| {
                                 self.drive_prefs.includes(group.kind)
-                                    && (self.drive_prefs.review_only || !group.files.is_empty())
+                                    && group.visible(self.drive_prefs.review_only)
                             })
                             .collect()
                     } else {
@@ -358,7 +357,7 @@ impl CleanupState {
             .enumerate()
             .filter(|(_, group)| {
                 self.drive_prefs.includes(group.kind)
-                    && (self.drive_prefs.review_only || !group.files.is_empty())
+                    && group.visible(self.drive_prefs.review_only)
                     && (query.is_empty()
                         || group
                             .folder
@@ -506,15 +505,33 @@ impl CleanupState {
                             files: self.found_of(i).map_or(0, |f| f.count),
                         })
                         .collect();
-                    entries.extend(natives.iter().map(|&n| {
+                    for &n in natives {
                         let item = &self.natives[n];
-                        Entry {
-                            row: self.native_row(item, admin),
-                            files: self
-                                .native_found_of(&rules::native_key(item))
-                                .map_or(0, |f| f.files),
+                        let found = self.native_found_of(&rules::native_key(item));
+                        if item.id == crate::rustup_clean::ID {
+                            if let Some(f) = found.filter(|f| !f.items.is_empty()) {
+                                for (i, name) in f.items.iter().enumerate() {
+                                    let version = crate::rustup_clean::selection(f, |j| j == i);
+                                    let mut row = self.native_row(item, admin, Some(&version));
+                                    row.id = self.toolchain_row(i);
+                                    row.name = format!("Rust toolchain {name}");
+                                    row.check = if row.enabled && self.toolchains.contains(&i) {
+                                        Check::On
+                                    } else {
+                                        Check::Off
+                                    };
+                                    entries.push(Entry { row, files: version.files });
+                                }
+                                continue;
+                            }
                         }
-                    }));
+                        let mut row = self.native_row(item, admin, found);
+                        if item.id == crate::rustup_clean::ID {
+                            row.enabled = false;
+                            row.check = Check::None;
+                        }
+                        entries.push(Entry { row, files: found.map_or(0, |f| f.files) });
+                    }
                     if let Some(rs) = &self.rules {
                         entries.extend(
                             cleaners
@@ -742,6 +759,9 @@ impl CleanupState {
             AUTO_MANUAL
         };
         detail.push((AUTO.into(), auto.into()));
+        if let Some(f) = found.filter(|f| f.unverified > 0) {
+            detail.push(("unverified".into(), format!("{} files could not be verified and were left out.", f.unverified)));
+        }
         if let Some(f) = found.filter(|f| f.skipped_dirs > 0 && !admin) {
             let n = f.skipped_dirs as usize;
             detail.push((
@@ -771,9 +791,9 @@ impl CleanupState {
         }
     }
 
-    fn native_row(&self, item: &native::NativeItem, admin: bool) -> RowView {
+    fn native_row(&self, item: &native::NativeItem, admin: bool, found: Option<&native::NativeFound>) -> RowView {
         let key = rules::native_key(item);
-        let blocked = rules::native_blocked(item, &self.processes);
+        let blocked = self.processes.native_blocked(item);
         let admin_note =
             (blocked.is_none() && item.needs_admin && !admin).then(|| NEEDS_ADMIN.to_string());
         let level = match (item.warning, item.default_on) {
@@ -781,7 +801,6 @@ impl CleanupState {
             (None, true) => LevelView::Recommended,
             (None, false) => LevelView::Optional,
         };
-        let found = self.native_found_of(&key);
         let mut detail = vec![("item".to_string(), item.label.to_string())];
         if let Some(f) = found {
             detail.push(("files".into(), sys::fmt_count(f.files)));
@@ -855,7 +874,7 @@ impl CleanupState {
 
     fn option_row(&self, c: &xiox_rules::Cleaner, o: &xiox_rules::Opt) -> RowView {
         let key = rules::key(c, o);
-        let blocked = rules::blocked(c, o, &self.processes);
+        let blocked = self.processes.blocked(c, o);
         let name = rules::row_label(c, o);
         let description = [&o.description, &c.description]
             .into_iter()
@@ -1055,11 +1074,17 @@ impl CleanupState {
         for item in &self.natives {
             let key = rules::native_key(item);
             if let Some(f) = self.native_found_of(&key) {
+                if item.id == crate::rustup_clean::ID {
+                    for (i, c) in f.candidates.iter().enumerate() {
+                        space.add(c.bytes, c.files, self.toolchains.contains(&i), self.processes.native_blocked(item));
+                    }
+                    continue;
+                }
                 space.add(
                     f.bytes,
                     f.files,
                     self.rule_sel.contains(&key),
-                    rules::native_blocked(item, &self.processes),
+                    self.processes.native_blocked(item),
                 );
             }
         }
@@ -1072,7 +1097,7 @@ impl CleanupState {
                             f.bytes,
                             f.count,
                             self.rule_sel.contains(&key),
-                            rules::blocked(c, o, &self.processes),
+                            self.processes.blocked(c, o),
                         );
                     }
                 }
@@ -1081,7 +1106,7 @@ impl CleanupState {
         if self.drive_prefs.enabled {
             for (i, group) in self.drive_found.groups.iter().enumerate() {
                 if !self.drive_prefs.includes(group.kind)
-                    || (!self.drive_prefs.review_only && group.files.is_empty())
+                    || !group.visible(self.drive_prefs.review_only)
                 {
                     continue;
                 }
@@ -1092,12 +1117,17 @@ impl CleanupState {
                     self.drive_selected.contains(&i),
                     None,
                 );
-                if group.bytes > verified {
+                let rest = group.bytes.saturating_sub(verified);
+                let limited = group.limited_bytes.unwrap_or(0).min(rest);
+                if limited > 0 {
+                    space.add(limited, 0, false, Some("Drive verification limit reached".into()));
+                }
+                if rest > limited {
                     let reason = group
                         .kind
                         .review_only()
                         .unwrap_or("Protected or unverified files on local drives");
-                    space.add(group.bytes - verified, 0, false, Some(reason.to_string()));
+                    space.add(rest - limited, 0, false, Some(reason.to_string()));
                 }
             }
         }
@@ -1269,7 +1299,9 @@ impl CleanupState {
     /// Selected built-in categories, native items, options and drive folders that will run: the number on «Clean».
     fn clean_count(&self) -> usize {
         self.clean_sel.iter().filter(|b| **b).count()
-            + rules::active_natives(&self.natives, &self.rule_sel, &self.processes).len()
+            + rules::active_natives(&self.natives, &self.rule_sel, &self.processes).iter()
+                .map(|item| if item.id == crate::rustup_clean::ID { self.toolchains.len() } else { 1 })
+                .sum::<usize>()
             + self.rules.as_ref().map_or(0, |rs| {
                 rules::active_choices(&rs.cleaners, &self.rule_sel, &self.processes).len()
             })
@@ -1280,7 +1312,7 @@ impl CleanupState {
         let busy = self.busy();
         let can_analyze = !busy && !self.confirm_clean && !self.loading_rules();
         let can_clean =
-            can_analyze && self.any_selected() && self.clean_view == CleanView::Analyzed;
+            can_analyze && self.any_selected() && self.analysis_ready();
         let action = |id: &str, label: String, key: &str, enabled, primary| ActionView {
             id: id.into(),
             label,

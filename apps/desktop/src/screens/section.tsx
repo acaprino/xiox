@@ -94,12 +94,15 @@ function HeaderTool({ label, hint, icon, keys, pressed, compact, disabled = fals
 
 export function SectionScreen({ c, app, view, field }: { c: Controller; app: AppInfo | null; view: SectionView; field: Ref<HTMLInputElement> }) {
   const ui = c.ui;
-  const rows = useMemo(() => shownRows(ui, view), [ui, view, c.layout]);
+  const { rows, folded } = useMemo(() => {
+    const folded = foldedGroups(ui, view);
+    return { rows: shownRows(ui, view, folded), folded };
+  }, [ui, view, c.layout]);
   const blank = view.rows.length === 0 || view.empty !== null;
   const waiting = useAfter(blank && view.job !== null);
   const start = emptyAction(view);
   const groups = view.rows.filter((r) => r.kind === 'group');
-  const anyOpen = groups.some((g) => !foldedGroups(ui, view).has(g.id));
+  const anyOpen = groups.some((g) => !folded.has(g.id));
   const hasOptions = panelOptions(view).length > 0;
   const addDev = blank ? null : storageAddDevAction(view);
   const up = view.section === 'storage' ? view.actions.find((a) => a.id === 'up') : undefined;

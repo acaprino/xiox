@@ -425,10 +425,29 @@ struct Spec<'a> {
     top_dirs_whole: bool,
 }
 
+/// Protect concrete paths even when an imported rule recursively matches a broader ancestor.
+pub fn browser_offline_data(path: &Path) -> bool {
+    let mut profile = false;
+    for part in path.components() {
+        let Some(name) = part.as_os_str().to_str() else { continue };
+        if name.eq_ignore_ascii_case("User Data") {
+            profile = true;
+        } else if profile && (name.eq_ignore_ascii_case("Service Worker")
+            || name.eq_ignore_ascii_case("File System")
+            || name.eq_ignore_ascii_case("CacheStorage"))
+        {
+            return true;
+        }
+    }
+    false
+}
+
 impl Ctx<'_> {
     /// Percorsi protetti: file, cartelle di base e percorso della regola.
     fn prot(&self, path: &Path) -> Option<&'static str> {
-        self.guard.protected(path)
+        self.guard.protected(path).or_else(|| {
+            browser_offline_data(path).then_some("browser offline storage")
+        })
     }
 
     /// Cartelle che si toglierebbero esse stesse (`dirs_to_remove`).
@@ -593,14 +612,17 @@ impl Ctx<'_> {
             self.skip(|| format!("unreadable folder: {}", dir.display()));
             return false;
         };
-        let mut entries: Vec<_> = rd.flatten().collect();
-        entries.sort_by_key(|e| e.file_name());
         let mut all = true;
-        for e in entries {
+        for entry in rd {
             if self.cancelled() {
                 return false;
             }
             self.step();
+            let Ok(e) = entry else {
+                self.skip(|| format!("unreadable entry under {}", dir.display()));
+                all = false;
+                continue;
+            };
             let path = e.path();
             let name = e.file_name().to_string_lossy().into_owned();
             // Su Windows i metadati della voce vengono dall'elenco della cartella
@@ -984,6 +1006,19 @@ mod tests {
     }
 
     #[test]
+    fn broad_rules_keep_chromium_offline_storage_across_profiles() {
+        let t = tempfile::tempdir().unwrap();
+        let base = t.path().join(r"Chrome\User Data");
+        write(&base.join(r"Default\Service Worker\CacheStorage\offline.log"), "keep");
+        write(&base.join(r"Profile 2\File System\data"), "keep");
+        write(&base.join(r"Profile 2\Cache\cache.tmp"), "cache");
+        let o = opt(vec![files_action(&base, &["*"], true, true)]);
+        let found = collect(&o, &Env::default(), &never);
+        assert_eq!(names(&found, &base), vec![r"Profile 2\Cache\cache.tmp"]);
+        assert!(!found.dirs_to_remove.contains(&base));
+    }
+
+    #[test]
     fn collects_matching_files_recursively_with_sizes() {
         let t = tempfile::tempdir().unwrap();
         let base = t.path().join("cache");
@@ -1337,7 +1372,7 @@ mod tests {
         let c = collect(&o, &Env::default(), &never);
         assert_eq!(names(&c, root), vec![r"p2\cache\b.tmp", r"p2\other\c.tmp"]);
         assert_eq!(
-            c.dirs_to_remove,
+            { let mut dirs = c.dirs_to_remove; dirs.sort(); dirs },
             vec![root.join("p2").join("cache"), root.join("p2").join("other")]
         );
         // walk.top: file del livello superiore e cartelle intere

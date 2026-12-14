@@ -158,7 +158,9 @@ pub(crate) fn row(id: String, group: &Group, selected: bool, available: bool) ->
     let in_preview = !group.files.is_empty();
     let reason = group.kind.review_only().map(str::to_string).or_else(|| {
         (!in_preview).then(|| {
-            if group.system_area {
+            if group.limited_bytes.is_some() {
+                "Verification limit reached. These files were counted but cannot be selected.".into()
+            } else if group.system_area {
                 "Protected system location. Review this folder in Explorer.".into()
             } else if group.unverified > 0 {
                 "Xiox could not verify these files during the scan. Review this folder in Explorer."

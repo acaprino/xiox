@@ -13,12 +13,16 @@ use xiox_rules::Env;
 
 use crate::native::{NativeCleaned, NativeCtx, NativeFound, NativeItem};
 
+mod pins;
+pub use pins::KnownProjects;
+
 /// Selection key: `native:rustup_old_toolchains`.
 pub const ID: &str = "rustup_old_toolchains";
+pub(crate) const KEY: &str = "native:rustup_old_toolchains";
 pub const LABEL: &str = "Unused Rust toolchains";
 pub const DESCRIPTION: &str =
     "Removes installed rustup toolchains that are neither the default toolchain nor referenced by rustup directory overrides or RUSTUP_TOOLCHAIN.";
-pub const WARNING: &str = "Projects pinned via a rust-toolchain.toml file may re-download a removed toolchain on the next cargo build. The default toolchain and rustup directory overrides are always kept.";
+pub const WARNING: &str = "Keeps the default, overrides, RUSTUP_TOOLCHAIN and pins in known projects. Projects outside the configured folders and the last Developers scan may need to download their toolchain again.";
 
 /// Subset of `settings.toml` needed to protect active toolchains.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -40,6 +44,7 @@ pub trait RustupFs {
     fn rustup_home(&self, env: &Env) -> Option<PathBuf>;
     fn read_settings(&self, home: &Path) -> Result<String, String>;
     fn env_toolchain(&self) -> Option<String>;
+    fn project_pins(&self, cancel: &AtomicBool) -> Result<Vec<String>, String>;
     fn list_toolchains(&self, home: &Path) -> Vec<ToolchainEntry>;
     fn dir_size(&self, dir: &Path, cancel: &AtomicBool) -> (u64, u64);
 }
@@ -146,7 +151,8 @@ pub fn is_protected_toolchain(dir_name: &str, protected: &[String]) -> bool {
     let low = dir_name.to_ascii_lowercase();
     protected.iter().any(|spec| {
         let s = spec.trim().to_ascii_lowercase();
-        !s.is_empty() && (low == s || low.starts_with(&format!("{s}-")))
+        !s.is_empty() && (low == s || low.starts_with(&format!("{s}-"))
+            || (s.bytes().all(|c| c.is_ascii_digit() || c == b'.') && low.starts_with(&format!("{s}."))))
     })
 }
 
@@ -163,7 +169,7 @@ fn protected_specs(settings: &RustupSettings, env_tc: Option<String>) -> Vec<Str
 }
 
 /// Returns unused toolchain entries (fail-closed if `settings.toml` has no default or <=1 toolchain).
-fn find_unused(fs: &dyn RustupFs, home: &Path) -> Result<Vec<ToolchainEntry>, String> {
+fn find_unused(fs: &dyn RustupFs, home: &Path, cancel: &AtomicBool) -> Result<Vec<ToolchainEntry>, String> {
     let raw = fs.read_settings(home)?;
     let settings = parse_settings_toml(&raw);
     if settings.default_toolchain.is_none() {
@@ -173,7 +179,8 @@ fn find_unused(fs: &dyn RustupFs, home: &Path) -> Result<Vec<ToolchainEntry>, St
     if entries.len() <= 1 {
         return Ok(Vec::new());
     }
-    let protected = protected_specs(&settings, fs.env_toolchain());
+    let mut protected = protected_specs(&settings, fs.env_toolchain());
+    protected.extend(fs.project_pins(cancel)?);
     let mut seen = HashSet::new();
     let mut unused = Vec::new();
     for entry in entries {
@@ -196,9 +203,13 @@ pub fn analyze(fs: &dyn RustupFs, env: &Env, cancel: &AtomicBool) -> NativeFound
     let Some(home) = fs.rustup_home(env) else {
         return out;
     };
-    let unused = match find_unused(fs, &home) {
+    let unused = match find_unused(fs, &home, cancel) {
         Ok(list) => list,
-        Err(_) => return out,
+        Err(why) => {
+            out.skipped += 1;
+            out.detail.push(why);
+            return out;
+        }
     };
     for entry in unused {
         if cancel.load(Ordering::Relaxed) {
@@ -227,6 +238,22 @@ pub fn analyze(fs: &dyn RustupFs, env: &Env, cancel: &AtomicBool) -> NativeFound
     out
 }
 
+/// Keep the names, locations and byte totals aligned for the rows the user chose.
+pub(crate) fn selection(found: &NativeFound, include: impl Fn(usize) -> bool) -> NativeFound {
+    let mut out = NativeFound::default();
+    for (i, (name, candidate)) in found.items.iter().zip(&found.candidates).enumerate() {
+        if include(i) {
+            out.items.push(name.clone());
+            out.candidates.push(candidate.clone());
+            out.files += candidate.files;
+            out.bytes = out.bytes.saturating_add(candidate.bytes);
+            out.count += 1;
+            out.detail.extend(found.detail.get(i).cloned());
+        }
+    }
+    out
+}
+
 pub fn clean(
     fs: &dyn RustupFs,
     runner: &dyn RustupRunner,
@@ -243,7 +270,7 @@ pub fn clean(
         out.note("RUSTUP_HOME not found.".into());
         return out;
     };
-    let fresh = match find_unused(fs, &home) {
+    let fresh = match find_unused(fs, &home, cancel) {
         Ok(list) => list,
         Err(why) => {
             out.failed += found.items.len() as u64;
@@ -284,14 +311,14 @@ pub fn clean(
 }
 
 fn run_analyze(ctx: &NativeCtx) -> NativeFound {
-    analyze(&win::RealRustupFs, ctx.env, ctx.cancel)
+    analyze(&win::RealRustupFs(ctx.projects), ctx.env, ctx.cancel)
 }
 
 fn run_clean(ctx: &NativeCtx, found: &NativeFound) -> NativeCleaned {
     let runner = win::RealRustupRunner {
         rustup_exe: win::rustup_exe(ctx.env),
     };
-    clean(&win::RealRustupFs, &runner, ctx.env, found, ctx.cancel)
+    clean(&win::RealRustupFs(ctx.projects), &runner, ctx.env, found, ctx.cancel)
 }
 
 pub fn items() -> Vec<NativeItem> {
@@ -322,13 +349,17 @@ mod win {
 
     use super::{RustupFs, RustupRunner, ToolchainEntry};
 
-    pub struct RealRustupFs;
+    pub struct RealRustupFs<'a>(pub Option<&'a super::KnownProjects>);
 
     fn is_reparse(md: &std::fs::Metadata) -> bool {
         md.file_type().is_symlink() || md.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
     }
 
-    impl RustupFs for RealRustupFs {
+    impl RustupFs for RealRustupFs<'_> {
+        fn project_pins(&self, cancel: &AtomicBool) -> Result<Vec<String>, String> {
+            self.0.ok_or("Project inventory unavailable.")?.pins(cancel)
+        }
+
         fn rustup_home(&self, env: &Env) -> Option<PathBuf> {
             let dir = env
                 .get("rustup_home")
@@ -476,11 +507,15 @@ mod tests {
         home: Option<PathBuf>,
         settings: Result<String, String>,
         env_tc: Option<String>,
+        pins: Vec<String>,
         entries: Vec<ToolchainEntry>,
         sizes: HashMap<PathBuf, (u64, u64)>,
     }
 
     impl RustupFs for FakeRustupFs {
+        fn project_pins(&self, _: &AtomicBool) -> Result<Vec<String>, String> {
+            Ok(self.pins.clone())
+        }
         fn rustup_home(&self, _env: &Env) -> Option<PathBuf> {
             self.home.clone()
         }
@@ -560,6 +595,7 @@ profile = "default"
         let old1 = tc("1.96.1-x86_64-pc-windows-msvc", false);
         let old2 = tc("1.98.0-x86_64-pc-windows-msvc", false);
         let fs = FakeRustupFs {
+            pins: vec![],
             home: Some(PathBuf::from(r"C:\Users\u\.rustup")),
             settings: Ok(
                 "default_toolchain = \"stable-x86_64-pc-windows-msvc\"\n[overrides]\n\"D:\\\\p\" = \"nightly\"\n"
@@ -595,11 +631,20 @@ profile = "default"
         assert_eq!(cleaned.removed, 1);
         assert_eq!(cleaned.failed, 1);
         assert_eq!(cleaned.freed, 1_000);
+
+        // A pin added after Analyze must also survive Clean.
+        let fs = FakeRustupFs { pins: vec!["1.96".into(), "1.98.0".into()], ..fs };
+        assert_eq!(analyze(&fs, &Env::default(), &cancel).count, 0);
+        runner.uninstalled.borrow_mut().clear();
+        let skipped = clean(&fs, &runner, &Env::default(), &found, &cancel);
+        assert!(runner.uninstalled.borrow().is_empty());
+        assert_eq!(skipped.failed, 0);
     }
 
     #[test]
     fn missing_default_toolchain_fails_closed() {
         let fs = FakeRustupFs {
+            pins: vec![],
             home: Some(PathBuf::from(r"C:\Users\u\.rustup")),
             settings: Ok("profile = \"default\"\n".into()),
             env_tc: None,

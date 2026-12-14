@@ -1,7 +1,10 @@
 //! Temporary-file cleaner: Windows temp folders, Prefetch, memory dumps, logs, thumbnail cache.
 
 use crate::sys;
-use xiox_cleaner::{remove_files_parallel, worker_count, Cancel, Tick};
+use crate::cleanup::verified::Verified;
+use std::sync::atomic::{AtomicBool, Ordering};
+use xiox_rules::{Env, Guard};
+use xiox_cleaner::{remove_files_with, worker_count, Cancel, Tick};
 use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -55,11 +58,16 @@ fn t(dir: PathBuf, patterns: &[&'static str], recursive: bool) -> Target {
 }
 
 pub fn targets(index: usize) -> Vec<Target> {
-    let win = PathBuf::from(sys::windir());
-    let local = PathBuf::from(sys::env_or("LOCALAPPDATA", ""));
-    let progdata = PathBuf::from(sys::env_or("ProgramData", "C:\\ProgramData"));
-    let temp = PathBuf::from(sys::env_or("TEMP", ""));
-    targets_in(index, &win, &local, &progdata, &temp)
+    targets_for(index, &Env::for_rules())
+}
+
+pub(crate) fn targets_for(index: usize, env: &Env) -> Vec<Target> {
+    let (Some(win), Some(local), Some(program_data), Some(temp)) = (
+        env.get("windir"), env.get("localappdata"), env.get("programdata"), crate::autoclean::trusted_temp(env)
+    ) else {
+        return Vec::new();
+    };
+    targets_in(index, Path::new(win), Path::new(local), Path::new(program_data), &temp)
 }
 
 pub(crate) fn targets_in(index: usize, win: &Path, local: &Path, progdata: &Path, temp: &Path) -> Vec<Target> {
@@ -117,6 +125,9 @@ pub(crate) fn targets_in(index: usize, win: &Path, local: &Path, progdata: &Path
 #[derive(Default, Clone)]
 pub struct Found {
     pub files: Vec<(PathBuf, u64)>,
+    pub(crate) directories: Vec<PathBuf>,
+    pub(crate) verified: Verified,
+    pub unverified: u64,
     pub bytes: u64,
     pub count: u64,
     pub skipped_dirs: u64,
@@ -164,20 +175,30 @@ pub fn wildcard(pattern: &str, name: &str) -> bool {
     pi == p.len()
 }
 
-fn walk(dir: &Path, target: &Target, min_age: u64, now: SystemTime, out: &mut Found) {
+fn walk(dir: &Path, target: &Target, min_age: u64, now: SystemTime, out: &mut Found, cancel: &AtomicBool) {
+    if cancel.load(Ordering::Relaxed) {
+        return;
+    }
     let Ok(entries) = std::fs::read_dir(dir) else {
         out.skipped_dirs += 1;
         return;
     };
-    for e in entries.flatten() {
-        let Ok(md) = e.metadata() else { continue };
+    for e in entries {
+        if cancel.load(Ordering::Relaxed) {
+            break;
+        }
+        let Ok((e, md)) = e.and_then(|e| e.metadata().map(|md| (e, md))) else {
+            out.unverified += 1;
+            continue;
+        };
         if md.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 || md.file_type().is_symlink() {
             continue; // never follow links or junctions
         }
         let path = e.path();
         if md.is_dir() {
             if target.recursive {
-                walk(&path, target, min_age, now, out);
+                walk(&path, target, min_age, now, out, cancel);
+                out.directories.push(path);
             }
             continue;
         }
@@ -187,13 +208,12 @@ fn walk(dir: &Path, target: &Target, min_age: u64, now: SystemTime, out: &mut Fo
         }
         if min_age > 0 {
             let newest = md.modified().ok().into_iter().chain(md.created().ok()).max();
-            if let Some(m) = newest {
-                if now.duration_since(m).unwrap_or(Duration::ZERO).as_secs() < min_age {
-                    if target.temp_age {
-                        out.recent_bytes = out.recent_bytes.saturating_add(md.len());
-                    }
-                    continue;
+            let Some(m) = newest else { out.unverified += 1; continue };
+            if now.duration_since(m).unwrap_or(Duration::ZERO).as_secs() < min_age {
+                if target.temp_age {
+                    out.recent_bytes = out.recent_bytes.saturating_add(md.len());
                 }
+                continue;
             }
         }
         out.bytes += md.len();
@@ -203,52 +223,54 @@ fn walk(dir: &Path, target: &Target, min_age: u64, now: SystemTime, out: &mut Fo
 }
 
 pub fn analyze(index: usize, only_old_temp: bool) -> Found {
+    let env = Env::for_rules();
+    analyze_cancellable(index, only_old_temp, &AtomicBool::new(false), &env, &Guard::new(&env))
+}
+
+pub(crate) fn analyze_cancellable(index: usize, only_old_temp: bool, cancel: &AtomicBool, env: &Env, guard: &Guard) -> Found {
     let cat = &CATEGORIES[index];
     if cat.kind == Kind::RecycleBin {
         let (bytes, count) = sys::recycle_bin_info();
         return Found { bytes, count, ..Default::default() };
     }
-    analyze_targets(targets(index), only_old_temp)
+    let mut found = scan_targets(targets_for(index, env), only_old_temp, cancel);
+    found.verify(guard, cancel);
+    found
 }
 
 pub(crate) fn analyze_targets(targets: impl IntoIterator<Item = Target>, only_old_temp: bool) -> Found {
+    scan_targets(targets, only_old_temp, &AtomicBool::new(false))
+}
+
+fn scan_targets(targets: impl IntoIterator<Item = Target>, only_old_temp: bool, cancel: &AtomicBool) -> Found {
     let now = SystemTime::now();
     let mut found = Found::default();
     for target in targets {
-        if target.dir.as_os_str().is_empty() || !target.dir.is_dir() {
+        if cancel.load(Ordering::Relaxed) { break; }
+        if !crate::cleanup::cache_files::local_metadata(&xiox_model::normalize_path(&target.dir)).is_some_and(|md| md.is_dir()) {
             continue;
         }
         let age = if target.temp_age && only_old_temp { TEMP_MIN_AGE_HOURS * 3600 } else { target.min_age_secs };
-        walk(&target.dir, &target, age, now, &mut found);
+        walk(&target.dir, &target, age, now, &mut found, cancel);
     }
     found
 }
 
-/// Removes the empty folders below `dir` (never `dir` itself, never through a link).
-/// Returns how many went.
-fn remove_empty_dirs(dir: &Path, is_root: bool) -> u64 {
-    let mut n = 0;
-    if let Ok(entries) = std::fs::read_dir(dir) {
-        for e in entries.flatten() {
-            if let Ok(md) = e.metadata() {
-                if md.is_dir() && md.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0 {
-                    n += remove_empty_dirs(&e.path(), false);
-                }
-            }
-        }
+impl Found {
+    fn verify(&mut self, guard: &Guard, cancel: &AtomicBool) {
+        let before = self.files.len();
+        self.verified = Verified::capture(&mut self.files, &mut self.directories, guard, cancel);
+        self.unverified += (before - self.files.len()) as u64;
+        self.count = self.files.len() as u64;
+        self.bytes = self.files.iter().map(|(_, size)| size).sum();
     }
-    // Fails when not empty, that's fine.
-    if !is_root && std::fs::remove_dir(dir).is_ok() {
-        n += 1;
-    }
-    n
 }
 
 /// Cleans what `analyze(index, …)` found: the files with the worker pool
-/// (`xiox_cleaner::remove_files_parallel`, read-only files included), then the
+/// (`xiox_cleaner::remove_files_with`, read-only files included), then the
 /// emptied folders of the recursive targets. The Recycle Bin is emptied with
 /// `sys::empty_recycle_bin`. «Annulla» stops before the next file.
-pub fn clean(index: usize, found: &Found, tick: &(dyn Fn(Tick) + Sync), cancel: &Cancel) -> Cleaned {
+pub fn clean(index: usize, found: &Found, guard: &Guard, tick: &(dyn Fn(Tick) + Sync), cancel: &Cancel) -> Cleaned {
     if CATEGORIES[index].kind == Kind::RecycleBin {
         let mut r = Cleaned::default();
         if found.count == 0 {
@@ -256,6 +278,9 @@ pub fn clean(index: usize, found: &Found, tick: &(dyn Fn(Tick) + Sync), cancel: 
         }
         if cancel.is_cancelled() {
             r.cancelled = true;
+        } else if sys::recycle_bin_info() != (found.bytes, found.count) {
+            r.failed = found.count;
+            r.failures.push((PathBuf::from(CATEGORIES[index].name), "Recycle Bin changed. Analyze again.".into()));
         } else if sys::empty_recycle_bin() {
             r.freed = found.bytes;
             r.removed = found.count;
@@ -265,24 +290,23 @@ pub fn clean(index: usize, found: &Found, tick: &(dyn Fn(Tick) + Sync), cancel: 
         }
         return r;
     }
-    let roots: Vec<PathBuf> = targets(index).into_iter().filter(|t| t.recursive).map(|t| t.dir).collect();
-    clean_files(found, &roots, tick, cancel)
+    clean_files(found, guard, tick, cancel)
 }
 
-/// The files of `found` (and nothing else: they are what the analysis listed
-/// under the category's folders), then the empty folders below each of `roots`.
-/// `cancelled` only when «Annulla» really left some file untried; then the
-/// folders are not touched.
-fn clean_files(found: &Found, roots: &[PathBuf], tick: &(dyn Fn(Tick) + Sync), cancel: &Cancel) -> Cleaned {
-    let (freed, removed, failures, untried) = remove_files_parallel(&found.files, worker_count(), tick, cancel);
+fn clean_files(found: &Found, guard: &Guard, tick: &(dyn Fn(Tick) + Sync), cancel: &Cancel) -> Cleaned {
+    let (freed, removed, failures, untried) = remove_files_with(
+        &found.files, worker_count(), tick, cancel,
+        &|i, path, _| found.verified.delete_file(i, path, guard).map(|()| true),
+    );
     let mut r = Cleaned { freed, removed, failed: failures.len() as u64, failures, ..Default::default() };
     r.cancelled = untried > 0;
     if r.cancelled {
         return r;
     }
-    for dir in roots {
-        if !dir.as_os_str().is_empty() && dir.is_dir() {
-            r.dirs += remove_empty_dirs(dir, true);
+    for (i, dir) in found.directories.iter().enumerate() {
+        if cancel.is_cancelled() { break; }
+        if found.verified.delete_directory(i, dir, guard) {
+            r.dirs += 1;
         }
     }
     r
@@ -304,6 +328,26 @@ mod tests {
         assert!(filtered.files.is_empty());
         let all = scan(false);
         assert_eq!((all.recent_bytes, all.bytes), (0, 5));
+    }
+
+    #[test]
+    fn manual_temp_respects_cancel_and_rejects_replaced_files() {
+        let t = tempfile::tempdir().unwrap();
+        let dir = t.path();
+        let p = dir.join("user.tmp");
+        std::fs::write(&p, "old").unwrap();
+        let targets = || super::targets_in(1, dir, dir, dir, dir);
+        let cancelled = std::sync::atomic::AtomicBool::new(true);
+        assert!(super::scan_targets(targets(), false, &cancelled).files.is_empty());
+        let guard = xiox_rules::Guard::new(&xiox_rules::Env::default());
+        let mut found = super::analyze_targets(targets(), false);
+        found.verify(&guard, &std::sync::atomic::AtomicBool::new(false));
+        assert_eq!(found.files.len(), 1);
+        std::fs::write(&p, "different").unwrap();
+        std::fs::write(dir.join("new.tmp"), "new").unwrap();
+        let result = super::clean_files(&found, &guard, &|_| {}, &xiox_cleaner::Cancel::default());
+        assert_eq!(result.removed, 0);
+        assert!(p.exists() && dir.join("new.tmp").exists());
     }
 
     #[test]
@@ -369,13 +413,16 @@ mod tests {
         std::fs::set_permissions(ro, perm).unwrap();
         found.count = 500;
         found.bytes = 5000;
+        let guard = xiox_rules::Guard::new(&xiox_rules::Env::default());
+        found.directories = (0..10).map(|i| t.path().join(format!("d{i}"))).collect();
+        found.verify(&guard, &std::sync::atomic::AtomicBool::new(false));
         let locked_path = found.files[42].0.clone();
         let locked = std::fs::OpenOptions::new().read(true).share_mode(0).open(&locked_path).unwrap();
         let ticks = std::sync::atomic::AtomicUsize::new(0);
         let tick = |_: xiox_cleaner::Tick| {
             ticks.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         };
-        let c = super::clean_files(&found, &[t.path().to_path_buf()], &tick, &xiox_cleaner::Cancel::default());
+        let c = super::clean_files(&found, &guard, &tick, &xiox_cleaner::Cancel::default());
         drop(locked);
         assert_eq!(c.removed, 499);
         assert_eq!(c.failed, 1);
@@ -401,7 +448,7 @@ mod tests {
         cancel.cancel();
         let empty = t.path().join("vuota");
         std::fs::create_dir(&empty).unwrap();
-        let c = super::clean_files(&found, &[t.path().to_path_buf()], &|_| {}, &cancel);
+        let c = super::clean_files(&found, &xiox_rules::Guard::new(&xiox_rules::Env::default()), &|_| {}, &cancel);
         assert_eq!((c.removed, c.failed, c.freed, c.dirs), (0, 0, 0, 0));
         assert!(c.cancelled);
         assert!(p.exists());
@@ -409,7 +456,7 @@ mod tests {
     }
 
     /// «Annulla» arrivato quando non restava nessun file da provare: la categoria non è
-    /// annullata e le cartelle vuote si tolgono come sempre.
+    /// annullata. Le cartelle assenti dall’anteprima restano.
     #[test]
     fn cancel_with_nothing_left_is_not_a_cancelled_category() {
         let t = tempfile::tempdir().unwrap();
@@ -417,10 +464,10 @@ mod tests {
         std::fs::create_dir(&empty).unwrap();
         let cancel = xiox_cleaner::Cancel::default();
         cancel.cancel();
-        let c = super::clean_files(&super::Found::default(), &[t.path().to_path_buf()], &|_| {}, &cancel);
+        let c = super::clean_files(&super::Found::default(), &xiox_rules::Guard::new(&xiox_rules::Env::default()), &|_| {}, &cancel);
         assert!(!c.cancelled);
-        assert_eq!(c.dirs, 1);
-        assert!(!empty.exists());
+        assert_eq!(c.dirs, 0);
+        assert!(empty.exists());
     }
 
     #[test]

@@ -37,6 +37,7 @@ impl Fixture {
 
     fn ctx(&self) -> NativeCtx<'_> {
         NativeCtx {
+            projects: None,
             env: &self.env,
             guard: &self.guard,
             cancel: &self.cancel,
@@ -128,7 +129,9 @@ fn codex_respects_each_current_link_and_rechecks_it_before_recycling() {
     let bin = TestBin(f.root.join("fake-bin"));
     assert_eq!(clean(&ctx, Kind::Codex, &found, &bin, &|| true).removed, 0);
     fs::remove_dir(standalone.join("current")).unwrap();
-    assert_eq!(analyze(&ctx, Kind::Codex).count, 0);
+    let unverified = analyze(&ctx, Kind::Codex);
+    assert_eq!(unverified.count, 0);
+    assert!(unverified.skipped > 0 && unverified.detail.iter().any(|d| d.contains("standalone")));
     junction(&standalone.join("current"), &old);
     assert_eq!(clean(&ctx, Kind::Codex, &found, &bin, &|| false).removed, 0);
     assert!(old.exists() && next.exists() && active.exists() && invalid.exists());
@@ -153,13 +156,29 @@ fn pnpm_finds_home_and_drive_stores_without_touching_projects_or_unrelated_files
         write(&store.join("keep.txt"), "keep");
     }
     let paths = pnpm::stores(ctx.env, vec![drive.clone(), home.clone()]);
-    assert_eq!(paths.len(), 4);
+    assert_eq!(paths.len(), 2);
     let scan = || measure(&ctx, Kind::Pnpm, paths.clone());
     let preview = scan();
-    assert_eq!((preview.count, preview.bytes), (4, 10));
+    assert_eq!((preview.count, preview.bytes), (2, 10));
+    struct Fails;
+    impl Trash for Fails {
+        fn to_bin(&self, _: &Path) -> Result<(), String> { Err("bin unavailable".into()) }
+    }
+    let store = home.join(".pnpm-store/v10");
+    let failed = clean(&ctx, Kind::Pnpm, &preview, &Fails, &|| false);
+    assert_eq!(failed.failed, 1);
+    assert!(store.join("files").is_dir() && store.join("index").is_dir());
     write(&home.join(".pnpm-store/v10/files/notes.txt"), "keep");
     junction(&drive.join(".pnpm-store/v10/index/ff"), &f.root);
-    assert_eq!(scan().count, 2);
+    assert_eq!(scan().count, 0);
+    let bin = TestBin(f.root.join("fake-bin"));
+    assert_eq!(clean(&ctx, Kind::Pnpm, &preview, &bin, &|| false).removed, 0);
+    assert!(store.join("index").is_dir());
+    fs::remove_file(store.join("files/notes.txt")).unwrap();
+    let done = clean(&ctx, Kind::Pnpm, &scan(), &bin, &|| false);
+    assert_eq!(done.removed, 1, "{done:?}");
+    assert!(store.join("projects/keep").exists() && store.join("keep.txt").exists());
+    assert!(!store.join("files").exists() && !store.join("index").exists());
 }
 
 impl Trash for TestBin {

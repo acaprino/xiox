@@ -268,6 +268,15 @@ impl Core {
         self.poll(SectionId::Cleanup);
         let n = self.notifier.clone();
         let st = &mut self.cleanup;
+        match &i {
+            CleanupIntent::Analyze if !st.busy() => st.projects = self.dev.known_projects(),
+            CleanupIntent::OpenConfirm | CleanupIntent::Confirm => {
+                let latest = self.dev.known_projects();
+                st.projects.roots.extend(latest.roots);
+                st.projects.dirs.extend(latest.dirs);
+            }
+            _ => {}
+        }
         let confirmed = &mut self.confirmations;
         match i {
             CleanupIntent::Toggle { row } => st.toggle(&row),
@@ -311,7 +320,7 @@ impl Core {
                 Ok(())
             }
         }?;
-        if self.cleanup.busy() {
+        if self.cleanup.busy() || self.cleanup.clean_view != CleanView::Analyzed {
             self.storage_preview = None;
         }
         Ok(self.view(SectionId::Cleanup))

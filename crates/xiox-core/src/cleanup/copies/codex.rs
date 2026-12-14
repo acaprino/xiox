@@ -9,14 +9,24 @@ use crate::claude_versions::{parse_semver, SemVer};
 use xiox_model::{normalize_path, path_key};
 use xiox_rules::Env;
 
-pub(super) fn old_releases(env: &Env) -> Vec<PathBuf> {
+pub(super) fn old_releases(env: &Env, skipped: &mut Vec<String>) -> Vec<PathBuf> {
     let Some(home) = env.get("userprofile") else {
         return Vec::new();
     };
     let packages = Path::new(home).join(r".codex\packages");
     ["standalone", "app-server-daemon"]
         .into_iter()
-        .filter_map(|name| older_than_current(&packages.join(name)))
+        .filter_map(|name| {
+            let package = packages.join(name);
+            if fs::symlink_metadata(&package).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound) {
+                return None;
+            }
+            let eligible = older_than_current(&package);
+            if eligible.is_none() {
+                skipped.push(format!("Skipped Codex {name}: could not verify current, auto-update-version and the active package manifest. Finish updating and analyze again."));
+            }
+            eligible
+        })
         .flatten()
         .collect()
 }

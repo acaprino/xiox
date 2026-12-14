@@ -69,6 +69,10 @@ fn session_child(path: &str, parent: &str) -> bool {
     path.strip_prefix(parent).and_then(|tail| tail.strip_prefix('\\')).is_some_and(session_number)
 }
 
+pub(crate) fn trusted_temp(env: &Env) -> Option<PathBuf> {
+    roots(env).map(|paths| paths.temp)
+}
+
 fn roots(env: &Env) -> Option<Roots> {
     let profile = path_key(Path::new(env.get("userprofile")?));
     let local = PathBuf::from(env.get("localappdata")?);

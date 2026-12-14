@@ -19,7 +19,7 @@ mod tree;
 mod tests;
 
 use store::Store;
-use tree::{candidate_id, inspect};
+use tree::candidate_id;
 
 const CLAUDE: &[&str] = &["claude.exe"];
 const CODEX: &[&str] = &[
@@ -46,14 +46,29 @@ impl Kind {
         Some(match self {
             Self::Version => Store::load(ctx.env)?.orphaned_versions(ctx.cancel),
             Self::Marketplace => Store::load(ctx.env)?.marketplace_copies(),
-            Self::Codex => codex::old_releases(ctx.env),
+            Self::Codex => codex::old_releases(ctx.env, &mut Vec::new()),
             Self::Pnpm => pnpm::stores(ctx.env, super::global::scan::roots()),
         })
     }
 }
 
 fn analyze(ctx: &NativeCtx, kind: Kind) -> NativeFound {
-    measure(ctx, kind, kind.candidates(ctx).unwrap_or_default())
+    let mut skipped = Vec::new();
+    let paths = match kind {
+        Kind::Codex => codex::old_releases(ctx.env, &mut skipped),
+        _ => kind.candidates(ctx).unwrap_or_default(),
+    };
+    let mut found = measure(ctx, kind, paths);
+    found.skipped += skipped.len() as u64;
+    found.detail.extend(skipped);
+    found
+}
+
+fn inspect(path: &std::path::Path, kind: Kind, ctx: &NativeCtx) -> Option<(String, tree::TreeSize)> {
+    match kind {
+        Kind::Pnpm => pnpm::inspect_pair(path, ctx),
+        _ => tree::inspect(path, kind, ctx),
+    }
 }
 
 fn measure(ctx: &NativeCtx, kind: Kind, mut candidates: Vec<PathBuf>) -> NativeFound {
@@ -119,7 +134,7 @@ fn clean(
         let Some(id) = candidate_id(&path, ctx.guard) else {
             continue;
         };
-        let Some((_, size)) =
+        let Some((key, size)) =
             inspect(&path, kind, ctx).filter(|(key, _)| shown.remove(key.as_str()))
         else {
             continue;
@@ -144,9 +159,13 @@ fn clean(
             done.note("Skipped because the application is running.".into());
             break;
         }
-        match trash.to_bin(&path) {
-            Ok(())
-                if fs::symlink_metadata(&path)
+        let recycled = if matches!(kind, Kind::Pnpm) {
+            pnpm::recycle_pair(&path, &key, ctx, trash, running)
+        } else {
+            trash.to_bin(&path)
+        };
+        match recycled {
+            Ok(()) if matches!(kind, Kind::Pnpm) || fs::symlink_metadata(&path)
                     .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound) =>
             {
                 done.removed += 1;
@@ -154,7 +173,11 @@ fn clean(
                 done.dirs += size.dirs;
                 done.recycled = done.recycled.saturating_add(size.bytes);
                 done.done
-                    .push(format!("Moved to the Recycle Bin: {}", path.display()));
+                    .push(if matches!(kind, Kind::Pnpm) {
+                        format!("Moved files and index together to the Recycle Bin from {}", path.display())
+                    } else {
+                        format!("Moved to the Recycle Bin: {}", path.display())
+                    });
             }
             Ok(()) => {
                 done.failed += 1;
@@ -178,7 +201,8 @@ fn clean(
 }
 
 fn busy(names: &[&'static str]) -> bool {
-    !crate::rules::running_among(names, &crate::rules::processes()).is_empty()
+    let active = crate::rules::processes();
+    active.is_empty() || !crate::rules::running_among(names, &active).is_empty()
 }
 
 pub(super) fn manual(id: &str) -> bool {
@@ -248,7 +272,7 @@ pub(crate) fn items() -> [NativeItem; 4] {
             PNPM,
             "pnpm stores on local drives",
             "Finds package files and indexes in .pnpm-store under your profile and at the root of each local fixed drive.",
-            "Close Node and pnpm first. Packages and indexes go to the Recycle Bin and may need downloading again. Hard links can reduce the space recovered.",
+            "Close Node and pnpm first. Packages and indexes go to the Recycle Bin together in a recovery folder and may need downloading again. Hard links can reduce the space recovered.",
             |ctx| analyze(ctx, Kind::Pnpm),
             |ctx, found| clean(ctx, Kind::Pnpm, found, &SystemTrash, &|| busy(PNPM)),
         ),

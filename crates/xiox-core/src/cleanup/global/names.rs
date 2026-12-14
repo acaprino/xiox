@@ -199,6 +199,10 @@ pub(crate) fn folder_scope(path: &Path, parent: Option<&Scope>) -> Option<Scope>
     let leaf = name(path);
     let explicit = if antigravity_data(path, &leaf) {
         Some(Kind::AppData)
+    } else if matches!(leaf.as_str(), "service worker" | "file system")
+        && xiox_rules::browser_offline_data(path)
+    {
+        Some(Kind::WebData)
     } else if leaf == "cachestorage" {
         (!teams_web_cache(path)).then_some(Kind::WebData)
     } else {
@@ -236,7 +240,7 @@ pub(crate) fn folder_scope(path: &Path, parent: Option<&Scope>) -> Option<Scope>
 /// it with no path to look at, so it says yes wherever the place would decide: never no for a folder that
 /// [`folder_scope`] would search.
 pub(crate) fn scope_leaf(leaf: &str, includes: impl Fn(Kind) -> bool) -> bool {
-    let review = antigravity_leaf(leaf) || leaf == "cachestorage" || review_leaf(leaf).is_some();
+    let review = antigravity_leaf(leaf) || matches!(leaf, "cachestorage" | "service worker" | "file system") || review_leaf(leaf).is_some();
     // Every review-only kind follows the same choice.
     (review && includes(Kind::Backup)) || plain_leaf(leaf).is_some_and(includes)
 }

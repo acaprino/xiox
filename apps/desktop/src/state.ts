@@ -76,12 +76,12 @@ export function foldedGroups(ui: UiState, view: SectionView): Set<string> {
 }
 
 /** The rows on screen, in drawing order: in the section's order, children under an open parent, nothing inside a folded category. */
-export function shownRows(ui: UiState, view: SectionView): RowView[] {
+export function shownRows(ui: UiState, view: SectionView, folded = foldedGroups(ui, view)): RowView[] {
   const order = orderFor(view.columns, ui.sort[view.section] ?? null);
   if (view.section === 'storage' && view.rows.some((r) => r.expanded !== undefined || r.storagePage)) {
     return sortStorageTree(view.rows, order);
   }
-  return visibleRows(sortRows(view.rows, order), ui.expanded, foldedGroups(ui, view));
+  return visibleRows(sortRows(view.rows, order), ui.expanded, folded);
 }
 
 /** The focused row of the section as the list shows it: the chosen one if it is on screen, else the first. */

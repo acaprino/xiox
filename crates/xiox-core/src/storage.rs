@@ -144,7 +144,7 @@ pub struct Browsing {
     branches: BranchPages,
 }
 
-type ScanStorage = fn(bool, &AtomicBool, &Outbox<StorageMsg>) -> (StorageScan, Option<Arc<DiskIndex>>);
+type ScanStorage = fn(bool, &Arc<AtomicBool>, &Outbox<StorageMsg>) -> (StorageScan, Option<Arc<DiskIndex>>);
 
 /// Worker seams so unit tests can substitute the disk scanner and Explorer.
 #[derive(Clone, Copy)]
@@ -1412,12 +1412,17 @@ fn walk_top_tree(
             return (0, 0, Vec::new());
         }
         let Ok(rd) = std::fs::read_dir(dir) else {
+            budget.truncated = true;
             return (0, 0, Vec::new());
         };
         let mut bytes = 0u64;
         let mut files = 0u64;
         let mut children = Vec::new();
-        for entry in rd.flatten() {
+        for entry in rd {
+            let Ok(entry) = entry else {
+                budget.truncated = true;
+                continue;
+            };
             budget.visited += 1;
             if budget.visited.is_multiple_of(256) {
                 if budget.cancel.load(Ordering::Relaxed) {
@@ -1433,7 +1438,8 @@ fn walk_top_tree(
                 break;
             }
             let path = entry.path();
-            let Ok(md) = std::fs::symlink_metadata(&path) else {
+            let Ok(md) = entry.metadata() else {
+                budget.truncated = true;
                 continue;
             };
             if is_reparse(&md) {
@@ -1441,11 +1447,15 @@ fn walk_top_tree(
             }
             if md.is_file() {
                 use std::os::windows::fs::MetadataExt;
-                if let FileAllocation::Unique(allocated) = file_allocation(&path, md.file_attributes()) {
-                    bytes = bytes.saturating_add(allocated);
+                match file_allocation(&path, md.file_attributes()) {
+                    FileAllocation::Unique(allocated) => bytes = bytes.saturating_add(allocated),
+                    FileAllocation::Shared => {}
+                    FileAllocation::Unavailable => budget.truncated = true,
                 }
                 files += 1;
-            } else if md.is_dir() && depth < MAX_WALK_DEPTH {
+            } else if md.is_dir() && depth >= MAX_WALK_DEPTH {
+                budget.truncated = true;
+            } else if md.is_dir() {
                 let name = entry.file_name().to_string_lossy().into_owned();
                 if depth == 0 && (name.eq_ignore_ascii_case("System Volume Information") || name.eq_ignore_ascii_case("$Recycle.Bin")) {
                     continue;
@@ -1799,7 +1809,7 @@ fn collect_highlights(
 
 fn real_scan(
     admin: bool,
-    cancel: &AtomicBool,
+    cancel: &Arc<AtomicBool>,
     outbox: &Outbox<StorageMsg>,
 ) -> (StorageScan, Option<Arc<DiskIndex>>) {
     let started = Instant::now();
@@ -1811,15 +1821,13 @@ fn real_scan(
         0.05,
     ));
 
-    let progress = xiox_disktree::Progress::default();
+    let progress = xiox_disktree::Progress { cancel: cancel.clone(), ..Default::default() };
     let (index, mft_warnings) = if admin {
-        // Forward cancellation from our AtomicBool to xiox_disktree::Progress before each volume.
         let mut combined: Option<xiox_disktree::DiskIndex> = None;
         let mut w = Vec::new();
         let total = fixed.len().max(1) as f32;
         for (i, d) in fixed.iter().enumerate() {
             if cancel.load(Ordering::Relaxed) {
-                progress.cancel.store(true, Ordering::Relaxed);
                 break;
             }
             if !d.ntfs {
@@ -1867,7 +1875,7 @@ fn real_scan(
                 );
                 if truncated {
                     d_warnings.push(format!(
-                        "Drive {}: reached the normal-walk scan limit. Run as administrator for full MFT sizes.",
+                        "Drive {}: partial totals due to traversal limits or unreadable entries. Open a folder to measure it separately.",
                         d.letter
                     ));
                 }
@@ -1979,7 +1987,7 @@ mod tests {
 
     fn quick_scan(
         _admin: bool,
-        _cancel: &AtomicBool,
+        _cancel: &Arc<AtomicBool>,
         out: &Outbox<StorageMsg>,
     ) -> (StorageScan, Option<Arc<DiskIndex>>) {
         out.send(StorageMsg::Step("Reading MFT…".into(), 0.5));
@@ -2015,6 +2023,15 @@ mod tests {
             Some(500_000_000_000),
             "a walked drive's sizes are lower bounds: a share of the drive is too, a share of the rows would say too much"
         );
+    }
+
+    #[test]
+    fn depth_limit_marks_the_overview_as_partial() {
+        let dir = tempfile::tempdir().unwrap();
+        let deep = (0..=MAX_WALK_DEPTH).fold(dir.path().to_owned(), |d, _| d.join("a"));
+        std::fs::create_dir_all(deep).unwrap();
+        let (_, partial) = walk_top_tree(dir.path(), 0, 1, 10, &AtomicBool::new(false));
+        assert!(partial);
     }
 
     #[test]
