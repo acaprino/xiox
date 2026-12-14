@@ -159,7 +159,7 @@ fn every_xml_reads_with_no_warnings_and_expected_options() {
     let want: [(&str, &[&str]); 16] = [
         ("bbag_npm", &["downloads", "npx", "logs", "custom_cache"]),
         ("bbag_shader", &["directx", "nvidia", "amd", "intel", "cuda"]),
-        ("pnpm", &["store", "cache"]),
+        ("pnpm", &["cache"]),
         ("yarn", &["classic", "berry"]),
         ("bun", &["cache"]),
         ("deno", &["modules", "compiled"]),
@@ -207,8 +207,7 @@ fn every_option_is_off_by_default() {
 #[test]
 fn warnings_name_the_command_to_get_the_files_back() {
     let fake = Fake::with_all_vars();
-    let cases: [(&str, &str, &str); 17] = [
-        ("pnpm", "store", "pnpm install"),
+    let cases: [(&str, &str, &str); 16] = [
         ("yarn", "berry", "yarn install"),
         ("bun", "cache", "bun install"),
         ("deno", "modules", "deno cache"),
@@ -263,7 +262,6 @@ fn locked_and_user_files_are_never_collected() {
             write(&torch_home.join("hub").join("checkpoints").join("w.pth"), "x"),
             write(&p.join(".keras").join("datasets").join("mnist.npz"), "x"),
             write(&p.join(".keras").join("models").join("resnet.h5"), "x"),
-            write(&fake.local.join("pnpm").join("store").join("v3").join("f"), "x"),
             write(&fake.local.join("pnpm-cache").join("metadata").join("m.json"), "x"),
             write(&deno_home.join("remote").join("https").join("h"), "x"),
             write(&deno_home.join("npm").join("registry").join("n"), "x"),
@@ -292,6 +290,8 @@ fn locked_and_user_files_are_never_collected() {
             write(&deno_home.join("location_data").join("o").join("local_storage"), "x"),
             write(&deno_home.join("deno_history.txt"), "x"),
             write(&fake.local.join("pnpm").join("config").join("auth.ini"), "x"),
+            write(&fake.local.join("pnpm").join("store").join("v3").join("f"), "x"),
+            write(&fake.local.join(r"pnpm\store\v10\projects\keep"), "x"),
             write(&p.join(".kube").join("config"), "x"),
             write(&p.join(".gradle").join("gradle.properties"), "x"),
             write(&p.join(".android").join("debug.keystore"), "x"),
@@ -338,13 +338,13 @@ fn pnpm_yarn_and_bun_find_exactly_their_files() {
     let fake = Fake::new(&[("BUN_INSTALL_CACHE_DIR", "bun")]);
     let (l, p) = (&fake.local, &fake.profile);
 
-    // pnpm: store e cache; la configurazione accanto non si tocca.
-    let store = write(&l.join("pnpm").join("store").join("v3").join("files").join("ab"), "123");
+    // Solo la pulizia nativa può spostare insieme i pacchetti e l'indice.
+    write(&l.join(r"pnpm\store\v10\files\ab").join("a".repeat(126)), "123");
+    write(&l.join(r"pnpm\store\v10\index\ab").join(format!("{}-pkg@1.json", "b".repeat(62))), "{}");
     let cache = write(&l.join("pnpm-cache").join("metadata").join("npm.json"), "12");
     write(&l.join("pnpm").join("config").join("auth.ini"), "secret");
-    assert_eq!(fake.files("pnpm", "store"), expected(&[&store]));
     assert_eq!(fake.files("pnpm", "cache"), expected(&[&cache]));
-    assert_eq!(fake.collected("pnpm", "store").bytes, 3);
+    assert_eq!(fake.collected("pnpm", "cache").bytes, 2);
 
     // Yarn: Classic, e Berry in entrambe le cartelle.
     let classic = write(&l.join("Yarn").join("Cache").join("v6").join("npm-a.tgz"), "1");

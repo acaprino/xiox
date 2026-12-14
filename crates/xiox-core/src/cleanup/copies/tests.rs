@@ -138,6 +138,12 @@ fn codex_respects_each_current_link_and_rechecks_it_before_recycling() {
 }
 
 #[test]
+fn pnpm_store_warns_how_to_download_packages_again() {
+    let store = items().into_iter().find(|item| item.id == PNPM_ID).unwrap();
+    assert!(store.warning.unwrap().contains("pnpm install"));
+}
+
+#[test]
 fn pnpm_in_local_app_data_requires_both_parts_and_rolls_back_on_cancellation() {
     let mut f = Fixture::new();
     let local = f.root.join("Local");

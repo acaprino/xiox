@@ -278,7 +278,7 @@ pub(crate) fn items() -> [NativeItem; 4] {
             PNPM,
             "pnpm stores on local drives",
             "Finds paired package files and indexes in LocalAppData, your profile and each local fixed drive. Leaves projects and unrecognized stores untouched.",
-            "Close Node and pnpm first. Packages and indexes go to the Recycle Bin together in a recovery folder and may need downloading again. Hard links can reduce the space recovered.",
+            "Close Node and pnpm first. Packages and indexes go to the Recycle Bin together in a recovery folder. The next pnpm install may download packages again. Hard links can reduce the space recovered.",
             |ctx| analyze(ctx, Kind::Pnpm),
             |ctx, found| clean(ctx, Kind::Pnpm, found, &SystemTrash, &|| busy(PNPM)),
         ),
