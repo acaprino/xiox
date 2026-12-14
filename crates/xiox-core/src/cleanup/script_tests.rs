@@ -333,7 +333,7 @@ fn replays_the_cleanup_steps_of_the_shared_script() {
                 let v = st.view(false);
                 drift_check(&doc, &st, expect, &mut drift, &mut drift_states);
                 if expect == "interrupted" {
-                    // What was analysed stays, with the error notice and Clean still on.
+                    // The partial list remains visible, but only a complete analysis allows cleaning.
                     assert_eq!(
                         v.notices.iter().map(|n| n.tone).collect::<Vec<_>>(),
                         vec![Tone::Error],
@@ -342,8 +342,8 @@ fn replays_the_cleanup_steps_of_the_shared_script() {
                     assert!(
                         v.actions
                             .iter()
-                            .any(|a| a.id.starts_with("clean") && a.enabled),
-                        "{note}: Clean stays enabled"
+                            .any(|a| a.id == "clean" && !a.enabled),
+                        "{note}: Clean must be disabled after cancellation"
                     );
                     interrupted += 1;
                 }

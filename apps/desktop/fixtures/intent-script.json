@@ -1358,7 +1358,7 @@
     "report": false,
     "rev": 46
    },
-   "note": "cancel of an analysis keeps what was analysed so far (Rust): the partial list, an error notice, Clean enabled"
+   "note": "Cancelling keeps the partial list, shows an error and disables Clean until a new analysis finishes."
   },
   {
    "op": "tick",

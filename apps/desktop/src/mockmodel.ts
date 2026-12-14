@@ -19,11 +19,11 @@
 //   registry   scanning  -> analyzed      fixing   -> fixed
 //   developers analyzing -> projects      cleaning -> report
 // A cleaning that is CANCELLED does not land on the report but on `cancelled` (see `cancel`). A Cleanup
-// ANALYSIS that is cancelled lands on `interrupted`: the partial list, an error notice and Clean enabled.
+// ANALYSIS that is cancelled lands on `interrupted`: the partial list, an error notice and Clean disabled.
 // "Home" (where cancel / closeDialog fall back when nothing was recorded, e.g. after `go`):
 //   cleanup analyzed, registry analyzed, developers projects.
 // "Empty" (where closeDialog goes from a report, whose analysis was dropped): cleanup idle, developers idle.
-// "Analyzed-like" (where a dialog can be opened): cleanup analyzed / interrupted,
+// "Analyzed-like" (where a dialog can be opened): cleanup analyzed,
 //   registry analyzed, developers projects / worktrees / sessions.
 // The Cleanup list holds ALL its categories one after another (contract v2): each starts with a `group` row (its own
 // check box, count and size), Winapp2 keeps its `header` sub-headings, and the menu of bar 2 only scrolls (the page's
@@ -82,7 +82,7 @@
 //         the cancelled clean ends in a report of what was done (`report.cancelled` true, no rows, Clean
 //         disabled, Analyze enabled) and the analysis is dropped; `back` is forgotten.
 //       analyzing (cleanup): goes to `interrupted`, NOT back: Rust keeps what was analysed so far, shows an
-//         error notice and keeps Clean enabled; `back` is forgotten.
+//         error notice and disables Clean; `back` is forgotten.
 //       analyzing (developers): REFUSED. A scan cannot be stopped: its view has no `cancel` action and
 //         Rust answers "Nothing can be cancelled right now.". The scan runs on to `projects`.
 //       any other busy state (cleanup analyzing, registry scanning / fixing): goes to
@@ -139,7 +139,7 @@ const SECTIONS: readonly SectionId[] = ['cleanup', 'registry', 'developers', 'st
 const INITIAL: Record<SectionId, string> = { cleanup: 'idle', registry: 'idle', developers: 'idle', storage: 'idle', programs: 'idle' };
 const HOME: Record<SectionId, string> = { cleanup: 'analyzed', registry: 'analyzed', developers: 'projects', storage: 'highlights', programs: 'desktop' };
 const ANALYZED: Record<SectionId, readonly string[]> = {
-  cleanup: ['analyzed', 'interrupted'], registry: ['analyzed'],
+  cleanup: ['analyzed'], registry: ['analyzed'],
   developers: ['projects', 'worktrees', 'copies', 'sessions'],
   storage: ['highlights', 'drive'],
   programs: ['desktop', 'store'],

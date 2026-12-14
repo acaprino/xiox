@@ -180,8 +180,9 @@ fn pnpm_finds_home_and_drive_stores_without_touching_projects_or_unrelated_files
         write(&store.join("projects/keep"), "project");
         write(&store.join("keep.txt"), "keep");
     }
+    let store = home.join(r".pnpm-store\v10");
     let paths = pnpm::stores(ctx.env, vec![drive.clone(), home.clone()]);
-    assert_eq!(paths.len(), 2);
+    assert_eq!(paths, [store.clone(), drive.join(r".pnpm-store\v10")]);
     let scan = || measure(&ctx, Kind::Pnpm, paths.clone());
     let preview = scan();
     assert_eq!((preview.count, preview.bytes), (2, 10));
@@ -189,14 +190,19 @@ fn pnpm_finds_home_and_drive_stores_without_touching_projects_or_unrelated_files
     impl Trash for Fails {
         fn to_bin(&self, _: &Path) -> Result<(), String> { Err("bin unavailable".into()) }
     }
-    let store = home.join(".pnpm-store/v10");
+    let fresh = measure(&ctx, Kind::Pnpm, pnpm::stores(ctx.env, vec![]));
+    assert_eq!(fresh.items, preview.items[..1], "{preview:?} changed to {fresh:?}");
     let failed = clean(&ctx, Kind::Pnpm, &preview, &Fails, &|| false);
-    assert_eq!(failed.failed, 1);
+    assert_eq!(failed.failed, 1, "{failed:?}");
+    assert!(failed.notes.iter().any(|note| note.contains("bin unavailable")), "{failed:?}");
     assert!(store.join("files").is_dir() && store.join("index").is_dir());
+    let bin = TestBin(f.root.join("fake-bin"));
+    write(&store.join("files/ab").join("c".repeat(126)), "changed package");
+    assert_eq!(clean(&ctx, Kind::Pnpm, &preview, &bin, &|| false).removed, 0);
+    assert!(!bin.0.exists());
     write(&home.join(".pnpm-store/v10/files/notes.txt"), "keep");
     junction(&drive.join(".pnpm-store/v10/index/ff"), &f.root);
     assert_eq!(scan().count, 0);
-    let bin = TestBin(f.root.join("fake-bin"));
     assert_eq!(clean(&ctx, Kind::Pnpm, &preview, &bin, &|| false).removed, 0);
     assert!(store.join("index").is_dir());
     fs::remove_file(store.join("files/notes.txt")).unwrap();

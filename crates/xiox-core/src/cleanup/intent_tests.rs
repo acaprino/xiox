@@ -272,7 +272,11 @@ fn selection_is_frozen_while_busy_or_with_the_dialog_open() {
     st.cancel_job().unwrap();
     finish(&mut st);
 
-    // The confirmation describes the selection: it may not move under it.
+    assert_eq!(err(st.request_clean()), NO_ANALYSIS);
+    // Only a new, completed analysis can open the confirmation.
+    st.workers = QUIET;
+    st.analyze(notifier()).unwrap();
+    finish(&mut st);
     st.request_clean().unwrap();
     assert!(st.confirm_clean);
     for (name, r) in [

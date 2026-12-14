@@ -190,7 +190,7 @@ test('closeDialog returns to the state the dialog was opened from', () => {
 test('cancel of an analysis keeps the partial list; a Developers scan cannot be cancelled', () => {
   const model = fresh();
   // A Cleanup analysis that is cancelled keeps what was analysed so far (Rust), wherever it started: the
-  // `interrupted` state, with its error notice and Clean enabled.
+  // `interrupted` state, with its error notice and Clean disabled.
   for (const from of ['idle', 'analyzed']) {
     model.go('cleanup', from);
     model.intent('cleanup', { kind: 'analyze' });
@@ -198,15 +198,17 @@ test('cancel of an analysis keeps the partial list; a Developers scan cannot be 
     assert.equal(model.stateOf('cleanup'), 'interrupted', `started from ${from}`);
     assert.deepEqual(view.notices.map((n) => n.tone), ['error']);
     assert.match(view.notices[0]?.text ?? '', /cancelled/);
-    assert.ok(view.actions.find((a) => a.id === 'clean')?.enabled, 'Clean stays enabled over the partial list');
+    assert.equal(view.actions.find((a) => a.id === 'clean')?.enabled, false);
     assert.ok(view.rows.some((r) => r.bytes !== null) && view.rows.some((r) => r.bytes === null), 'some rows were analysed, some were not');
     assert.deepEqual(model.tick().filter((v) => v.section === 'cleanup'), [], 'a cancelled job stops ticking');
   }
-  // The partial analysis can be cleaned: the dialog opens, and closing it comes back to the partial list.
+  const refusedClean = model.intent('cleanup', { kind: 'openConfirm' });
+  assert.equal(model.stateOf('cleanup'), 'interrupted');
+  assert.equal(refusedClean.dialog, null);
+  model.intent('cleanup', { kind: 'analyze' });
+  for (let i = 0; i < 4; i += 1) model.tick();
   model.intent('cleanup', { kind: 'openConfirm' });
   assert.equal(model.stateOf('cleanup'), 'confirm');
-  model.intent('cleanup', { kind: 'closeDialog' });
-  assert.equal(model.stateOf('cleanup'), 'interrupted');
   // Developers: the scan is not offered a cancel and the mock refuses it: it runs on to the projects.
   model.go('developers', 'sessions');
   model.intent('developers', { kind: 'analyze' });
