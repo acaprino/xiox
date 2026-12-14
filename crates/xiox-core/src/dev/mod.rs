@@ -279,6 +279,17 @@ pub const PERMANENT_ONLY: &str =
     "The Recycle Bin is too small: only permanent deletion is offered.";
 
 impl DevState {
+    pub(crate) fn known_projects(&self) -> crate::rustup_clean::KnownProjects {
+        let mut known = crate::rustup_clean::KnownProjects::default();
+        known.roots.extend(self.settings.roots.iter().cloned());
+        if let Some(scan) = &self.scan {
+            known.dirs.extend(scan.repo_roots.iter().cloned());
+            known.dirs.extend(scan.projects.iter().chain(&scan.worktrees)
+                .chain(&scan.other_worktrees).map(|p| p.root.clone()));
+        }
+        known
+    }
+
     pub fn new(section: Section) -> Self {
         Self::with_settings(xiox_app::load_settings(), section)
     }

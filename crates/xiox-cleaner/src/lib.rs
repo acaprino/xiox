@@ -19,7 +19,7 @@ mod tests;
 
 pub use fsops::measure as measure_dir;
 pub use fsops::{FileAllocation, file_allocation};
-pub use parallel::{Cancel, ParallelRemover, Tick, remove_files_parallel, worker_count};
+pub use parallel::{Cancel, ParallelRemover, Tick, remove_files_parallel, remove_files_with, worker_count};
 pub use recycle::{recycle_room, shortfall};
 
 use xiox_model::{CleanPlan, CleanResult, ItemOutcome, Remover, normalize_path, path_key};

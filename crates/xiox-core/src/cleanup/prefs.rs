@@ -69,7 +69,7 @@ impl Prefs {
             .map(|(c, on)| (c.name.to_string(), on))
             .collect();
         let defaults = rules::native_defaults(natives);
-        let on = chosen.difference(&defaults).map(|k| (k.clone(), true));
+        let on = chosen.difference(&defaults).filter(|k| k.as_str() != crate::rustup_clean::KEY).map(|k| (k.clone(), true));
         let off = defaults.difference(chosen).map(|k| (k.clone(), false));
         Prefs {
             categories,
@@ -94,6 +94,7 @@ impl Prefs {
             *on = self.category_selected(c);
         }
         for (key, &v) in &self.items {
+            if key == crate::rustup_clean::KEY { continue; }
             if v {
                 chosen.insert(key.clone());
             } else {

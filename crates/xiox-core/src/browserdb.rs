@@ -362,7 +362,11 @@ type Procs<'a> = &'a dyn Fn() -> Vec<String>;
 /// i processi (riletti qui) o il suo file di blocco è tenuto aperto. Il file
 /// di blocco si guarda solo se il browser non risulta aperto.
 fn busy(p: &Profile, procs: Procs) -> Option<String> {
-    let hits = crate::rules::running_among(p.processes, &procs());
+    let active = procs();
+    if active.is_empty() {
+        return Some(crate::rules::PROCESS_ERROR.into());
+    }
+    let hits = crate::rules::running_among(p.processes, &active);
     if !hits.is_empty() {
         return Some(format!("{}: close {} to clean", p.label(), hits.join(", ")));
     }

@@ -17,7 +17,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 pub(crate) mod cache_files;
-pub(crate) mod claude_plugins;
+pub(crate) mod copies;
 mod global;
 pub(crate) mod python_bytecode;
 
@@ -31,6 +31,7 @@ mod script_tests;
 #[cfg(test)]
 mod tests;
 mod timing;
+pub(crate) mod verified;
 mod view;
 
 pub use timing::Timing;
@@ -134,6 +135,7 @@ pub enum CleanView {
 
 /// Lo stato di Pulizia file: tutto ciò che la sezione sa e i lavori in corso.
 pub struct CleanupState {
+    pub(crate) projects: crate::rustup_clean::KnownProjects,
     pub(crate) clean_sel: Vec<bool>,
     only_old: bool,
     hide_empty: bool,
@@ -179,7 +181,9 @@ pub struct CleanupState {
     /// Esito dell'aggiornamento di Winapp2 di questo avvio (`None` = in corso o non partito).
     pub winapp2_update: Option<xiox_rules::updater::UpdateOutcome>,
     rule_sel: HashSet<String>,
-    rule_found: Vec<(String, String, rules::RuleFound)>,
+    toolchains: HashSet<usize>,
+    rule_found: HashMap<String, (String, rules::RuleFound)>,
+    catalog_changed: bool,
     rule_cleaned: Vec<(String, String, rules::RuleCleaned)>,
     rule_search: String,
     /// Voci native (Appunti, DNS…): selezione `native:<id>` in `rule_sel`.
@@ -187,7 +191,7 @@ pub struct CleanupState {
     native_found: Vec<(String, String, native::NativeFound)>,
     native_cleaned: Vec<(String, String, native::NativeCleaned)>,
     /// Processi attivi: aggiornati a ogni «Analizza» e prima di ogni pulizia.
-    processes: Vec<String>,
+    processes: rules::Processes,
     /// Il lavoro del thread di analisi e pulizia (quello vero per default).
     workers: CleanupWorkers,
     /// Where the choices are kept between starts ([`prefs`]); `None` keeps them in memory (the tests,
@@ -205,18 +209,20 @@ pub struct CleanupState {
     drive_selected: BTreeSet<usize>,
     drive_cleaned: Option<DriveCleaned>,
     drive_roots: Option<Vec<PathBuf>>,
-    analyzed_without_rules: bool,
 }
 
 /// Tutto ciò che il thread di analisi e pulizia riceve: la scelta fatta all'avvio e i segnali di
 /// «Annulla». Il thread non legge più lo stato.
 pub struct CleanJob {
+    projects: crate::rustup_clean::KnownProjects,
     pub cats: Vec<usize>,
     pub natives: Vec<native::NativeItem>,
     pub natives_last: Vec<native::NativeItem>,
     pub dynamic: Vec<(xiox_rules::Cleaner, xiox_rules::Opt)>,
     pub env: Option<xiox_rules::Env>,
     pub previews: HashMap<String, native::NativeFound>,
+    categories: Vec<Option<cleaner::Found>>,
+    rule_previews: HashMap<String, (String, rules::RuleFound)>,
     pub only_old: bool,
     pub also_clean: bool,
     pub(crate) drive_scan: Option<global::DriveJob>,
@@ -260,6 +266,7 @@ impl CleanupState {
     ) -> Self {
         let n = cleaner::CATEGORIES.len();
         CleanupState {
+            projects: Default::default(),
             clean_sel: cleaner::CATEGORIES.iter().map(|c| c.default_on).collect(),
             only_old: true,
             hide_empty: true,
@@ -288,13 +295,15 @@ impl CleanupState {
             rules_rx: None,
             winapp2_update: None,
             rule_sel: rules::native_defaults(&natives),
-            rule_found: vec![],
+            toolchains: HashSet::new(),
+            rule_found: HashMap::new(),
+            catalog_changed: false,
             rule_cleaned: vec![],
             rule_search: String::new(),
             natives,
             native_found: vec![],
             native_cleaned: vec![],
-            processes,
+            processes: rules::Processes::new(&processes),
             workers,
             store: None,
             store_err: None,
@@ -307,7 +316,6 @@ impl CleanupState {
             drive_selected: BTreeSet::new(),
             drive_cleaned: None,
             drive_roots: None,
-            analyzed_without_rules: false,
         }
     }
 
@@ -375,13 +383,31 @@ impl CleanupState {
         );
     }
 
+    fn toolchain_row(&self, index: usize) -> String {
+        format!("rustup:{}:{index}", self.drive_scan_id)
+    }
+
+    fn set_toolchain(&mut self, index: usize, on: bool) {
+        if on {
+            self.toolchains.insert(index);
+            self.rule_sel.insert(crate::rustup_clean::KEY.into());
+        } else {
+            self.toolchains.remove(&index);
+            if self.toolchains.is_empty() {
+                self.rule_sel.remove(crate::rustup_clean::KEY);
+            }
+        }
+    }
+
     fn selected_natives(&self) -> impl Iterator<Item = &native::NativeItem> {
         self.natives
             .iter()
             .filter(|item| self.rule_sel.contains(&rules::native_key(item)))
     }
 
-    fn selected_rule_options(&self) -> impl Iterator<Item = (&xiox_rules::Cleaner, &xiox_rules::Opt)> {
+    fn selected_rule_options(
+        &self,
+    ) -> impl Iterator<Item = (&xiox_rules::Cleaner, &xiox_rules::Opt)> {
         self.rules
             .iter()
             .flat_map(|rs| &rs.cleaners)
@@ -392,12 +418,15 @@ impl CleanupState {
     /// Opzioni dinamiche spuntate (cleaner e opzione clonati per il job).
     pub fn chosen_rules(&self) -> Vec<(xiox_rules::Cleaner, xiox_rules::Opt)> {
         self.selected_rule_options()
+            .filter(|(c, o)| self.processes.blocked(c, o).is_none())
             .map(|(c, o)| (c.clone(), o.clone()))
             .collect()
     }
 
     /// Options that may run during cleanup. The worker checks for open apps before each item.
-    fn confirm_rule_options(&self) -> impl Iterator<Item = (&xiox_rules::Cleaner, &xiox_rules::Opt)> {
+    fn confirm_rule_options(
+        &self,
+    ) -> impl Iterator<Item = (&xiox_rules::Cleaner, &xiox_rules::Opt)> {
         self.selected_rule_options()
             .filter(|(_, o)| o.unsupported.is_none())
     }
@@ -417,19 +446,21 @@ impl CleanupState {
     /// so items blocked by a closed app unlock automatically.
     pub fn refresh_processes(&mut self) {
         if !self.busy() && !self.confirm_clean {
-            self.processes = rules::processes();
+            self.processes = rules::Processes::new(&rules::processes());
         }
     }
 
     pub fn start(&mut self, also_clean: bool, notifier: SharedNotifier) {
-        self.processes = rules::processes();
+        if !also_clean {
+            self.processes = rules::Processes::new(&rules::processes());
+        }
         let (cats, dynamic, natives): (Vec<usize>, _, _) = if also_clean {
             (
                 (0..self.clean_sel.len())
                     .filter(|&i| self.clean_sel[i])
                     .collect(),
                 self.chosen_rules(),
-                self.selected_natives().copied().collect(),
+                self.selected_natives().filter(|item| self.processes.native_blocked(item).is_none()).copied().collect(),
             )
         } else {
             (
@@ -441,17 +472,14 @@ impl CleanupState {
         let env = self.rules.as_ref().map(|r| r.env.clone());
         let drive_scan = if also_clean {
             if self.clean_view == CleanView::Analyzed && !self.drive_selected.is_empty() {
-                let groups = self
-                    .drive_selected
-                    .iter()
-                    .filter_map(|&i| self.drive_found.groups.get(i))
-                    .filter(|g| !g.files.is_empty())
-                    .map(|g| global::CleanGroup {
-                        folder: g.folder.clone(),
-                        kind_label: g.kind.label(),
-                        files: g.files.clone(),
+                let groups = self.drive_selected.iter().filter_map(|&i| {
+                    let group = self.drive_found.groups.get_mut(i)?;
+                    (!group.files.is_empty()).then(|| global::CleanGroup {
+                        folder: group.folder.clone(),
+                        kind_label: group.kind.label(),
+                        files: std::mem::take(&mut group.files),
                     })
-                    .collect::<Vec<_>>();
+                }).collect::<Vec<_>>();
                 (!groups.is_empty()).then_some(global::DriveJob::Clean { groups })
             } else {
                 None
@@ -485,36 +513,42 @@ impl CleanupState {
                 .collect(),
             drive: chosen_drive,
         };
-        self.analyzed_without_rules =
-            !also_clean && self.rules.is_none() && self.rules_rx.is_some();
         self.clean_end = None;
         // «Clean free space» gira dopo tutto il resto (anche le opzioni
         // dinamiche), perché sovrascriva anche ciò che le altre voci cancellano.
         let (natives, natives_last) = native::split_last(natives);
         let (tx, rx) = channel();
         self.clean_job = Some(rx);
-        self.found = vec![None; self.clean_sel.len()];
+        let categories = std::mem::replace(&mut self.found, vec![None; self.clean_sel.len()]);
+        let rule_previews = std::mem::take(&mut self.rule_found);
+        self.catalog_changed = false;
         self.cleaned = vec![None; self.clean_sel.len()];
-        self.rule_found.clear();
         self.rule_cleaned.clear();
-        // Voci con anteprima obbligatoria (PATH): con «Pulizia» agiscono solo su
-        // ciò che l'ultima «Analisi» ha mostrato, se la vista è ancora quella.
-        let previews: std::collections::HashMap<String, native::NativeFound> =
-            if also_clean && self.clean_view == CleanView::Analyzed {
-                self.native_found
-                    .iter()
-                    .filter(|(k, _, _)| self.rule_sel.contains(k))
-                    .map(|(k, _, f)| (k.clone(), f.clone()))
-                    .collect()
-            } else {
-                std::collections::HashMap::new()
-            };
+        // A native cleaner only receives candidates from the displayed analysis.
+        let previews = if also_clean && self.clean_view == CleanView::Analyzed {
+            std::mem::take(&mut self.native_found).into_iter()
+                .filter(|(k, _, _)| self.rule_sel.contains(k))
+                .map(|(key, _, found)| {
+                    let found = if key == crate::rustup_clean::KEY {
+                        let indices = (0..found.items.len()).filter(|i| self.toolchains.contains(i));
+                        crate::rustup_clean::selection(&found, indices)
+                    } else {
+                        found
+                    };
+                    (key, found)
+                })
+                .collect()
+        } else {
+            HashMap::new()
+        };
         self.drive_scan_id = NEXT_DRIVE_SCAN.fetch_add(1, Ordering::Relaxed);
         self.drive_found = global::Scan::default();
         self.drive_ran = false;
         self.analysis_timing = None;
         self.drive_selected.clear();
         self.drive_cleaned = None;
+        self.toolchains.clear();
+        self.rule_sel.remove(crate::rustup_clean::KEY);
         self.native_found.clear();
         self.native_cleaned.clear();
         self.clean_view = if also_clean {
@@ -533,12 +567,15 @@ impl CleanupState {
         self.clean_progress = 0.0;
         self.clean_text.clear();
         let job = CleanJob {
+            projects: self.projects.clone(),
             cats,
             natives,
             natives_last,
             dynamic,
             env,
             previews,
+            categories: if also_clean { categories } else { Vec::new() },
+            rule_previews: if also_clean { rule_previews } else { HashMap::new() },
             only_old,
             also_clean,
             drive_scan,
@@ -565,6 +602,10 @@ impl CleanupState {
             CleanEnd::Done
         };
         self.clean_end = Some(end);
+        if self.catalog_changed && self.clean_view == CleanView::Analyzed {
+            self.release();
+            return;
+        }
         if self.clean_view == CleanView::Cleaned {
             let elapsed = self.clean_started.elapsed().as_millis() as u64;
             let mut report = clean_report(
@@ -630,7 +671,7 @@ impl CleanupState {
 
     /// Cleanup candidates inside a Storage folder, from the last completed preview.
     pub(crate) fn preview_in(&self, folder: &Path) -> Option<Vec<FolderMatch<'_>>> {
-        if self.clean_view != CleanView::Analyzed || self.clean_end != Some(CleanEnd::Done) {
+        if !self.analysis_ready() {
             return None;
         }
         let key = xiox_model::path_key(folder);
@@ -661,7 +702,7 @@ impl CleanupState {
                 include_files(category.name, &found.files);
             }
         }
-        for (_, label, found) in &self.rule_found {
+        for (label, found) in self.rule_found.values() {
             if !found.cancelled {
                 include_files(label, &found.files);
             }
@@ -684,6 +725,17 @@ impl CleanupState {
                     bytes,
                     files,
                 });
+            }
+        }
+        for group in &self.drive_found.groups {
+            let mut files = 0;
+            let mut bytes = 0u64;
+            for file in group.files.iter().filter(|file| inside(&file.path)) {
+                files += 1;
+                bytes = bytes.saturating_add(file.bytes);
+            }
+            if files > 0 {
+                matches.push(FolderMatch { label: group.kind.label(), files, bytes });
             }
         }
         matches.sort_by(|a, b| b.bytes.cmp(&a.bytes).then_with(|| a.label.cmp(b.label)));
@@ -715,7 +767,11 @@ impl CleanupState {
                     self.native_found
                         .iter()
                         .find(|(k, _, _)| *k == key)
-                        .map(|(_, _, f)| f.items.len() as u64)
+                        .map(|(_, _, f)| if key == crate::rustup_clean::KEY {
+                            self.toolchains.len() as u64
+                        } else {
+                            f.items.len() as u64
+                        })
                 })
                 .flatten()
         };
@@ -737,6 +793,9 @@ impl CleanupState {
             loop {
                 match rx.try_recv() {
                     Ok(rules::RulesMsg::Loaded(set)) => {
+                        if self.clean_view == CleanView::Analyzed {
+                            self.catalog_changed = true;
+                        }
                         self.rules = Some(set);
                         // The warnings of an open confirmation describe the rules it was opened
                         // for: new ones close it, and «Clean» opens it again with theirs.
@@ -746,17 +805,6 @@ impl CleanupState {
                         self.confirm_keys.clear();
                         self.confirm_drive_files.clear();
                         self.confirm_review_page = 0;
-                        // A full-disk scan started before the catalog rules finished loading could
-                        // not deduplicate against those rules: drop it so duplicates do not linger.
-                        if self.analyzed_without_rules
-                            && self.clean_view == CleanView::Analyzed
-                            && !self.busy()
-                        {
-                            self.drive_found = global::Scan::default();
-                            self.drive_ran = false;
-                            self.drive_selected.clear();
-                            self.analyzed_without_rules = false;
-                        }
                     }
                     Ok(rules::RulesMsg::Updated(outcome)) => self.winapp2_update = Some(outcome),
                     Err(TryRecvError::Empty) => break,
@@ -769,6 +817,9 @@ impl CleanupState {
             if ended {
                 self.rules_rx = None;
             }
+        }
+        if self.catalog_changed && !self.busy() && self.clean_view == CleanView::Analyzed {
+            self.release();
         }
         if let Some(rx) = &self.clean_job {
             let mut msgs = Vec::new();
@@ -799,7 +850,7 @@ impl CleanupState {
                         if let Some(c) = c {
                             self.rule_cleaned.push((key.clone(), label.clone(), c));
                         }
-                        self.rule_found.push((key, label, f));
+                        self.rule_found.insert(key, (label, f));
                     }
                     CleanMsg::Native(key, label, f, c) => {
                         if let Some(c) = c {
@@ -808,12 +859,8 @@ impl CleanupState {
                         self.native_found.push((key, label, f));
                     }
                     CleanMsg::DriveScanned(scan) => {
-                        if self.analyzed_without_rules && self.rules.is_some() {
-                            self.analyzed_without_rules = false;
-                        } else {
-                            self.drive_found = scan;
-                            self.drive_ran = true;
-                        }
+                        self.drive_found = scan;
+                        self.drive_ran = true;
                     }
                     CleanMsg::DriveCleaned(cleaned) => {
                         self.drive_cleaned = Some(cleaned);
@@ -995,6 +1042,19 @@ impl CleanupState {
             return Ok(());
         }
         let unknown = || format!("“{row}” is not a row that can be chosen.");
+        if row == crate::rustup_clean::KEY {
+            return Err("Choose individual toolchains after Analyze.".into());
+        }
+        if row.starts_with("rustup:") {
+            let item = self.natives.iter().find(|it| it.id == crate::rustup_clean::ID).ok_or_else(unknown)?;
+            if let Some(why) = self.processes.native_blocked(item) {
+                return Err(why);
+            }
+            let found = self.native_found_of(crate::rustup_clean::KEY).ok_or_else(unknown)?;
+            let index = (0..found.items.len()).find(|&i| self.toolchain_row(i) == row).ok_or_else(unknown)?;
+            self.set_toolchain(index, !self.toolchains.contains(&index));
+            return Ok(());
+        }
         if let Some(n) = row.strip_prefix("cat:") {
             let i = n
                 .parse::<usize>()
@@ -1010,7 +1070,7 @@ impl CleanupState {
                 .iter()
                 .find(|i| rules::native_key(i) == row)
                 .ok_or_else(unknown)?;
-            rules::native_blocked(item, &self.processes)
+            self.processes.native_blocked(item)
         } else {
             let rs = self.rules.as_ref().ok_or_else(unknown)?;
             let (c, o) = rs
@@ -1019,7 +1079,7 @@ impl CleanupState {
                 .flat_map(|c| c.options.iter().map(move |o| (c, o)))
                 .find(|(c, o)| rules::key(c, o) == row)
                 .ok_or_else(unknown)?;
-            rules::blocked(c, o, &self.processes)
+            self.processes.blocked(c, o)
         };
         if let Some(why) = blocked {
             return Err(why);
@@ -1105,6 +1165,14 @@ impl CleanupState {
     /// drive-discovered folder) without the checks of `toggle`: the ids come from rows the list shows
     /// ticked-able. Drive-discovered folders are never ticked in bulk.
     fn set_chosen(&mut self, row: &str, on: bool) {
+        if row.starts_with("rustup:") {
+            if !on {
+                if let Some(i) = row.rsplit(':').next().and_then(|s| s.parse().ok()) {
+                    self.set_toolchain(i, false);
+                }
+            }
+            return;
+        }
         if row.starts_with(DRIVE_ROW_PREFIX) {
             if !on {
                 if let Some(i) = self.parse_drive_row(row) {
@@ -1128,6 +1196,9 @@ impl CleanupState {
 
     pub fn set_only_old(&mut self, on: bool) -> Result<(), String> {
         self.editable()?;
+        if self.only_old != on && self.clean_view == CleanView::Analyzed {
+            self.release();
+        }
         self.only_old = on;
         self.save();
         Ok(())
@@ -1182,10 +1253,17 @@ impl CleanupState {
         self.rule_search = text.to_string();
     }
 
+    fn loading_rules(&self) -> bool {
+        self.rules.is_none() && self.rules_rx.is_some()
+    }
+
     /// «Analyze»: scans all present items read-only (including unticked, Caution, and running apps),
     /// nothing deleted. A report on screen is replaced.
     pub fn analyze(&mut self, notifier: SharedNotifier) -> Result<(), String> {
         self.unlocked()?;
+        if self.loading_rules() {
+            return Err("Loading cleanup rules. Wait for Analyze to become available.".into());
+        }
         self.start(false, notifier);
         Ok(())
     }
@@ -1201,11 +1279,24 @@ impl CleanupState {
                     self.native_found
                         .iter()
                         .find(|(k, _, _)| *k == key)
-                        .map(|(_, _, f)| f.items.len() as u64)
+                        .map(|(_, _, f)| if key == crate::rustup_clean::KEY {
+                            self.toolchains.len() as u64
+                        } else {
+                            f.items.len() as u64
+                        })
                 })
                 .flatten()
         };
-        rules::preview_notes(&selected, &shown)
+        let mut notes = rules::preview_notes(&selected, &shown);
+        for item in selected.into_iter().filter(|item| copies::manual(item.id)) {
+            let key = rules::native_key(item);
+            if let Some((_, _, found)) = self.native_found.iter().find(|(k, _, _)| *k == key) {
+                notes.extend(found.candidates.iter().map(|copy| {
+                    format!("{} ({})", copy.path.display(), sys::fmt_size(copy.bytes))
+                }));
+            }
+        }
+        notes
     }
 
     /// Caution items `(label, warning)` in the scope of the confirmation.
@@ -1262,11 +1353,21 @@ impl CleanupState {
             entries.push((bytes, c.name.to_string(), size));
         }
         for item in self.selected_natives() {
-            if let Some(why) = rules::native_blocked(item, &self.processes) {
+            if let Some(why) = self.processes.native_blocked(item) {
                 entries.push((0, item.label.to_string(), why));
                 continue;
             }
             let key = rules::native_key(item);
+            if key == crate::rustup_clean::KEY {
+                if let Some(found) = self.native_found_of(&key) {
+                    for (i, (name, c)) in found.items.iter().zip(&found.candidates).enumerate() {
+                        if self.toolchains.contains(&i) {
+                            entries.push((c.bytes, format!("Rust {name}"), sys::fmt_size(c.bytes)));
+                        }
+                    }
+                }
+                continue;
+            }
             let found = self
                 .native_found
                 .iter()
@@ -1281,20 +1382,24 @@ impl CleanupState {
                     .unwrap_or_else(|| sys::fmt_size(f.bytes)),
                 None => "—".into(),
             };
-            entries.push((bytes, item.label.to_string(), size));
+            let label = if copies::recycles(item.id) {
+                format!("{} (Recycle Bin)", item.label)
+            } else {
+                item.label.to_string()
+            };
+            entries.push((bytes, label, size));
         }
         for (c, o) in self.confirm_rule_options() {
             let label = rules::row_label(c, o);
-            if let Some(why) = rules::blocked(c, o, &self.processes) {
+            if let Some(why) = self.processes.blocked(c, o) {
                 entries.push((0, label, why));
                 continue;
             }
             let key = rules::key(c, o);
             let found = self
                 .rule_found
-                .iter()
-                .find(|(k, _, _)| *k == key)
-                .map(|(_, _, f)| f)
+                .get(&key)
+                .map(|(_, f)| f)
                 .filter(|_| self.clean_view == CleanView::Analyzed);
             let bytes = found.map_or(0, |f| f.bytes);
             let size = found.map_or_else(|| "—".into(), |f| sys::fmt_size(f.bytes));
@@ -1320,11 +1425,16 @@ impl CleanupState {
         keys
     }
 
+    pub(crate) fn analysis_ready(&self) -> bool {
+        self.clean_view == CleanView::Analyzed && self.clean_end == Some(CleanEnd::Done)
+            && !self.catalog_changed
+    }
+
     /// «Clean N items»: opens the confirmation, with itemized rows, Caution warnings and preview
     /// notes of what is chosen, for the analysis on screen.
     pub fn request_clean(&mut self) -> Result<(), String> {
         self.unlocked()?;
-        if self.clean_view != CleanView::Analyzed {
+        if !self.analysis_ready() {
             return Err(NO_ANALYSIS.into());
         }
         if !self.any_selected() {
@@ -1342,6 +1452,12 @@ impl CleanupState {
         Ok(())
     }
 
+    fn always_confirm(&self) -> bool {
+        !self.drive_selected.is_empty()
+            || !self.toolchains.is_empty()
+            || self.selected_natives().any(|item| copies::manual(item.id))
+    }
+
     /// Opens the confirmation dialog, or starts cleaning directly when every selected item was
     /// already confirmed with "Don't ask again" in the past. Selections that include «All drives»
     /// items always open the confirmation dialog.
@@ -1351,14 +1467,14 @@ impl CleanupState {
         confirmed: &crate::confirmations::Confirmations,
     ) -> Result<(), String> {
         self.unlocked()?;
-        if self.clean_view != CleanView::Analyzed {
+        if !self.analysis_ready() {
             return Err(NO_ANALYSIS.into());
         }
         if !self.any_selected() {
             return Err(NOTHING.into());
         }
         let keys = self.selected_confirm_keys();
-        if self.drive_selected.is_empty() && confirmed.all_cleanup_confirmed(&keys) {
+        if !self.always_confirm() && confirmed.all_cleanup_confirmed(&keys) {
             self.start(true, notifier);
             return Ok(());
         }
@@ -1384,8 +1500,8 @@ impl CleanupState {
         if !self.confirm_clean {
             return Err(NO_DIALOG.into());
         }
-        if !self.confirm_drive_files.is_empty() {
-            return Err("Drive scan items always require confirmation.".into());
+        if self.always_confirm() {
+            return Err("These items always require confirmation.".into());
         }
         self.confirm_remember = on;
         Ok(())
@@ -1422,8 +1538,10 @@ impl CleanupState {
         if !self.confirm_cautions.is_empty() && !self.confirm_ack {
             return Err(NOT_READY.into());
         }
-        let has_drive = !self.confirm_drive_files.is_empty();
-        let remember = self.confirm_remember && !has_drive;
+        if !self.analysis_ready() {
+            return Err(NO_ANALYSIS.into());
+        }
+        let remember = self.confirm_remember && !self.always_confirm();
         let keys = std::mem::take(&mut self.confirm_keys);
         self.confirm_clean = false;
         self.confirm_ack = false;
@@ -1474,6 +1592,8 @@ impl CleanupState {
         self.cleaned = vec![None; n];
         self.rule_found.clear();
         self.rule_cleaned.clear();
+        self.toolchains.clear();
+        self.rule_sel.remove(crate::rustup_clean::KEY);
         self.native_found.clear();
         self.native_cleaned.clear();
         self.clean_view = CleanView::Empty;
@@ -1493,7 +1613,6 @@ impl CleanupState {
         self.drive_ran = false;
         self.drive_selected.clear();
         self.drive_cleaned = None;
-        self.analyzed_without_rules = false;
     }
 
     /// Opens the cookie keep list in the editor (the real one starts it: call it off the UI thread).
@@ -1548,12 +1667,15 @@ pub fn winapp2_matches(rs: &rules::RuleSet, needle: &str) -> Vec<(String, Vec<us
 /// avvisa la UI a ogni messaggio e, se il thread muore, alla fine.
 fn real_job(job: CleanJob, outbox: Outbox<CleanMsg>) {
     let CleanJob {
+        projects,
         cats,
         natives,
         natives_last,
         dynamic,
         env,
-        previews,
+        mut previews,
+        mut categories,
+        mut rule_previews,
         only_old,
         also_clean,
         drive_scan,
@@ -1567,20 +1689,26 @@ fn real_job(job: CleanJob, outbox: Outbox<CleanMsg>) {
     let total = (catalog_steps + usize::from(has_drive_clean)).max(1) as f32;
     let catalog_share = if has_drive_analyze { 0.7 } else { 1.0 };
     let scale = |fraction: f32| (fraction * catalog_share).clamp(0.0, 1.0);
+    let env = env.unwrap_or_else(xiox_rules::Env::for_rules);
+    let guard = xiox_rules::Guard::new(&env);
     let mut covered = global::CoveredPaths::default();
     if has_drive_analyze {
-        cover_builtin_targets(&cats, &mut covered);
+        cover_builtin_targets(&cats, &env, &mut covered);
     }
     let started = Instant::now();
     // The drives' file tables are read beside the catalog: by the time the walk starts it knows which folders to open.
     let drive_roots = match &drive_scan {
-        Some(global::DriveJob::Analyze { roots, .. }) => roots.clone().unwrap_or_else(global::scan::roots),
+        Some(global::DriveJob::Analyze { roots, .. }) => {
+            roots.clone().unwrap_or_else(global::scan::roots)
+        }
         _ => Vec::new(),
     };
     let hints = match &drive_scan {
         Some(global::DriveJob::Analyze { prefs, .. }) => {
             let (roots, prefs, cancel) = (drive_roots.clone(), *prefs, cancel.clone());
-            Some(std::thread::spawn(move || global::Hints::read(&roots, prefs, &cancel)))
+            Some(std::thread::spawn(move || {
+                global::Hints::read(&roots, prefs, &cancel)
+            }))
         }
         _ => None,
     };
@@ -1601,7 +1729,11 @@ fn real_job(job: CleanJob, outbox: Outbox<CleanMsg>) {
             format!("{verb} – {name}"),
             scale(k as f32 / total),
         ));
-        let f = cleaner::analyze(i, only_old);
+        let f = if also_clean {
+            categories.get_mut(i).and_then(Option::take).unwrap_or_default()
+        } else {
+            cleaner::analyze_cancellable(i, only_old, &cancel, &env, &guard)
+        };
         if also_clean {
             // L'avanzamento dentro la categoria affina la barra.
             let tick = |t: xiox_cleaner::Tick| {
@@ -1613,11 +1745,12 @@ fn real_job(job: CleanJob, outbox: Outbox<CleanMsg>) {
                     ));
                 }
             };
-            let c = cleaner::clean(i, &f, &tick, &files_cancel);
+            let c = cleaner::clean(i, &f, &guard, &tick, &files_cancel);
             outbox.send(CleanMsg::Cleaned(i, f, c));
         } else {
             if has_drive_analyze {
                 for (path, _) in &f.files {
+                    if cancel.load(Ordering::Relaxed) { break; }
                     covered.insert_canonical(path);
                 }
             }
@@ -1627,10 +1760,9 @@ fn real_job(job: CleanJob, outbox: Outbox<CleanMsg>) {
     // Voci native e opzioni dinamiche: in sequenza, un solo Guard per tutta
     // la pulizia; i processi si rileggono prima dell'analisi e della pulizia
     // di ognuna. Regole non ancora caricate: l'ambiente fidato di sempre.
-    let env = env.unwrap_or_else(xiox_rules::Env::for_rules);
-    let guard = xiox_rules::Guard::new(&env);
     let processes = rules::processes;
     let nctx = native::NativeCtx {
+        projects: Some(&projects),
         env: &env,
         cancel: &cancel,
         guard: &guard,
@@ -1641,17 +1773,18 @@ fn real_job(job: CleanJob, outbox: Outbox<CleanMsg>) {
             scale((cats.len() + k) as f32 / total),
         ));
     };
-    let previews = |item: &native::NativeItem| previews.get(&rules::native_key(item)).cloned();
+    let mut take_preview = |item: &native::NativeItem| previews.remove(&rules::native_key(item));
     native::run_natives(
         &natives,
         also_clean,
         &nctx,
-        &previews,
+        &mut take_preview,
         &processes,
         &nprogress,
         &mut |item, f, done| {
             if has_drive_analyze {
                 for candidate in &f.candidates {
+                    if cancel.load(Ordering::Relaxed) { break; }
                     covered.insert_canonical(&candidate.path);
                 }
             }
@@ -1679,12 +1812,13 @@ fn real_job(job: CleanJob, outbox: Outbox<CleanMsg>) {
     };
     rules::run_options(
         &dynamic,
-        also_clean,
+        also_clean.then_some(&mut rule_previews),
         &run,
         &progress,
         &mut |key, label, f, done| {
             if has_drive_analyze {
                 for (path, _) in &f.files {
+                    if cancel.load(Ordering::Relaxed) { break; }
                     covered.insert_canonical(path);
                 }
             }
@@ -1711,19 +1845,22 @@ fn real_job(job: CleanJob, outbox: Outbox<CleanMsg>) {
     let lprogress = |k: usize, text: String| {
         outbox.send(CleanMsg::Progress(
             text,
-            scale((cats.len() + natives.len() + dynamic.len() + drive_step_offset + k) as f32 / total),
+            scale(
+                (cats.len() + natives.len() + dynamic.len() + drive_step_offset + k) as f32 / total,
+            ),
         ));
     };
     native::run_natives(
         &natives_last,
         also_clean,
         &nctx,
-        &previews,
+        &mut take_preview,
         &processes,
         &lprogress,
         &mut |item, f, done| {
             if has_drive_analyze {
                 for candidate in &f.candidates {
+                    if cancel.load(Ordering::Relaxed) { break; }
                     covered.insert_canonical(&candidate.path);
                 }
             }
@@ -1739,7 +1876,9 @@ fn real_job(job: CleanJob, outbox: Outbox<CleanMsg>) {
     let mut drives = None;
     if let Some(global::DriveJob::Analyze { prefs, limits, .. }) = drive_scan {
         // A table that could not be read (the thread died with it) leaves its drive to the plain walk.
-        let hints = hints.and_then(|reading| reading.join().ok()).unwrap_or_default();
+        let hints = hints
+            .and_then(|reading| reading.join().ok())
+            .unwrap_or_default();
         if !files_cancel.is_cancelled() && !cancel.load(Ordering::SeqCst) {
             let drive_guard = global::guard();
             let search = global::Search {
@@ -1761,7 +1900,7 @@ fn real_job(job: CleanJob, outbox: Outbox<CleanMsg>) {
         }
     }
     if !also_clean {
-        outbox.send(CleanMsg::Timed(Timing { catalog, drives }));
+        outbox.send(CleanMsg::Timed(Timing { elapsed: started.elapsed(), catalog, drives }));
     }
     outbox.send(CleanMsg::Done);
 }
@@ -1905,9 +2044,9 @@ pub fn clean_report(
 /// Covers recursive wildcard-all folders owned by built-in Cleanup categories (such as `%TEMP%`,
 /// Windows Temp, WER, and Delivery Optimization) so full-disk discovery never bypasses `only_old`
 /// or duplicates 8.3-short target paths.
-pub(crate) fn cover_builtin_targets(cats: &[usize], covered: &mut global::CoveredPaths) {
+pub(crate) fn cover_builtin_targets(cats: &[usize], env: &xiox_rules::Env, covered: &mut global::CoveredPaths) {
     for &i in cats {
-        for target in cleaner::targets(i) {
+        for target in cleaner::targets_for(i, env) {
             if target.recursive && target.patterns.contains(&"*") {
                 covered.insert_dir(&target.dir);
             }

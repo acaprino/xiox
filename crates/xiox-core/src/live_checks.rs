@@ -68,7 +68,7 @@ fn analyze_native(id: &str) -> NativeFound {
     let env = Env::for_rules();
     let guard = Guard::new(&env);
     let cancel = AtomicBool::new(false);
-    let ctx = NativeCtx { env: &env, cancel: &cancel, guard: &guard };
+    let ctx = NativeCtx { env: &env, cancel: &cancel, guard: &guard, projects: None };
     let item = crate::native::all()
         .into_iter()
         .find(|i| i.id == id)

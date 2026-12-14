@@ -215,6 +215,7 @@ mod tests {
         let guard = Guard::new(&env);
         let cancel = AtomicBool::new(false);
         let ctx = NativeCtx {
+            projects: None,
             env: &env,
             guard: &guard,
             cancel: &cancel,

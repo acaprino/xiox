@@ -456,7 +456,14 @@ pub fn to_cleaners_with(
             group: group_of(entry),
             origin: Origin::Winapp2,
             description: String::new(),
-            running: Vec::new(),
+            running: if entry.file_keys.iter().any(|key| {
+                let path = key.path.replace('/', "\\").to_ascii_lowercase();
+                path.contains(r"\google\chrome") && path.contains(r"\user data")
+            }) {
+                vec!["chrome.exe".into()]
+            } else {
+                Vec::new()
+            },
             options: vec![Opt {
                 id: "tutto".to_string(),
                 label: label.to_string(),
@@ -1003,6 +1010,15 @@ mod tests {
         );
         assert!(!ids(&cleaners).contains(&"winapp2:Pi Path"));
         assert_eq!(report.skipped_excludes, 1);
+    }
+
+    #[test]
+    fn chrome_profile_rules_require_a_closed_browser() {
+        let tmp = tempfile::tempdir().unwrap();
+        let env = env_for(tmp.path());
+        let (w, _) = parse("[Browser *]\nDetect=HKCU\\Software\\Google\nFileKey1=%AppData%\\Google\\Chrome*\\User Data\\*\\Cache|*|REMOVESELF\n");
+        let (cleaners, _) = to_cleaners_with(&w, &env, &|_, _| true);
+        assert_eq!(cleaners[0].running, ["chrome.exe"]);
     }
 
     #[test]

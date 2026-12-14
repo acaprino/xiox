@@ -222,6 +222,24 @@ fn scan_filtered_respects_selected_types_and_deduplicates_covered_paths() {
 }
 
 #[test]
+fn overflow_folders_remain_visible_without_review_and_storage_includes_verified_files() {
+    let dir = tempfile::tempdir().unwrap();
+    write_tree(dir.path(), &[("a/one.log", b"xx"), ("b/two.log", b"yy")]);
+    let roots = [dir.path().to_path_buf()];
+    let scan = scan_filtered(&roots, &guard(), &AtomicBool::new(false),
+        Limits { files_per_root: 1 }, DriveScanPrefs::default(), &CoveredPaths::default(), |_, _| {});
+    assert_eq!(scan.groups.len(), 2);
+    assert_eq!(scan.groups.iter().filter_map(|g| g.limited_bytes).sum::<u64>(), 2);
+    let mut state = state_for(roots[0].clone());
+    state.drive_found = scan;
+    state.drive_ran = true;
+    state.clean_view = CleanView::Analyzed;
+    state.clean_end = Some(CleanEnd::Done);
+    let matches = state.preview_in(dir.path()).unwrap();
+    assert_eq!((matches.len(), matches[0].files, matches[0].bytes), (1, 1, 2));
+}
+
+#[test]
 fn reaching_the_preview_limit_still_lists_other_drives_and_files() {
     let first = tempfile::tempdir().unwrap();
     let second = tempfile::tempdir().unwrap();
@@ -548,6 +566,7 @@ fn unselectable_groups_are_filtered_when_review_only_is_off_and_show_accurate_re
         files: Vec::new(),
         system_area: true,
         unverified: 0,
+        limited_bytes: None,
     };
     let sys_row = drive_row("drive:1:0".into(), &sys_group, false, true);
     assert!(sys_row
@@ -565,6 +584,7 @@ fn unselectable_groups_are_filtered_when_review_only_is_off_and_show_accurate_re
         files: Vec::new(),
         system_area: false,
         unverified: 1,
+        limited_bytes: None,
     };
     let unverified_row = drive_row("drive:1:1".into(), &unverified_group, false, true);
     assert!(unverified_row
@@ -627,6 +647,7 @@ fn selected_drive_rows_beyond_200_cap_stay_visible_and_clear_on_select_all_false
                     }],
                     system_area: false,
                     unverified: 0,
+                    limited_bytes: None,
                 }
             })
             .collect(),
@@ -669,6 +690,7 @@ fn selected_drive_rows_beyond_200_cap_stay_visible_and_clear_on_select_all_false
 #[test]
 fn mixed_confirmation_shows_drive_files_on_page_one_before_catalog_rows() {
     let mut state = state_for(PathBuf::from(r"D:\Empty"));
+    state.clean_end = Some(CleanEnd::Done);
     state.clean_view = CleanView::Analyzed;
     state.drive_scan_id = 1;
     state.drive_ran = true;
@@ -685,6 +707,7 @@ fn mixed_confirmation_shows_drive_files_on_page_one_before_catalog_rows() {
             }],
             system_area: false,
             unverified: 0,
+            limited_bytes: None,
         }],
         ..Scan::default()
     };
@@ -719,6 +742,7 @@ fn disabling_drive_options_prunes_selections_and_hides_rows() {
                 }],
                 system_area: false,
                 unverified: 0,
+                limited_bytes: None,
             },
             Group {
                 folder: PathBuf::from(r"D:\Temp"),
@@ -732,6 +756,7 @@ fn disabling_drive_options_prunes_selections_and_hides_rows() {
                 }],
                 system_area: false,
                 unverified: 0,
+                limited_bytes: None,
             },
         ],
         ..Scan::default()
@@ -997,8 +1022,8 @@ fn a_long_analysis_says_where_its_time_went() {
             .any(|notice| notice.tone == Tone::Info && notice.text.starts_with("The analysis took"))
     };
     // The figures are set by hand: how long a runner takes is not this test's matter.
-    let long = Timing { catalog: Duration::from_secs(61), drives: None };
-    state.analysis_timing = Some(Timing { catalog: Duration::from_secs(1), drives: None });
+    let long = Timing { elapsed: Duration::from_secs(61), catalog: Duration::from_secs(61), drives: None };
+    state.analysis_timing = Some(Timing { elapsed: Duration::from_secs(1), catalog: Duration::from_secs(1), drives: None });
     assert!(!told(&state), "a short analysis says nothing");
     state.analysis_timing = Some(long);
     assert!(told(&state));

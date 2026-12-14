@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use xiox_rules::model::PROTECT_TREE_PREFIX;
 use xiox_rules::updater::UpdateOutcome;
 use xiox_rules::{
-    collect_ctl, present, within, reg_allowed, running, updater, winapp2, Action, Cleaner,
+    collect_ctl, present, within, reg_allowed, updater, winapp2, Action, Cleaner,
     CollectCtl, Env, Guard, Opt, Origin, RegItem, RegRoot,
 };
 
@@ -68,6 +68,7 @@ pub enum RulesMsg {
 pub struct RuleFound {
     pub files: Vec<(PathBuf, u64)>,
     pub dirs_to_remove: Vec<PathBuf>,
+    pub(crate) verified: crate::cleanup::verified::Verified,
     pub reg: Vec<RegItem>,
     pub bytes: u64,
     /// File più chiavi e valori di registro.
@@ -382,25 +383,59 @@ pub fn is_embedded(c: &Cleaner) -> bool {
     matches!(c.origin, Origin::CleanerMl(_))
 }
 
+pub const PROCESS_ERROR: &str = "Could not verify running apps. Try analyzing again.";
+
+/// A successful Windows snapshot always contains at least Xiox itself.
+pub struct Processes(HashSet<String>);
+
+fn process_name(name: &str) -> String {
+    let mut name = name.trim().to_lowercase();
+    if name.ends_with(".exe") {
+        name.truncate(name.len() - 4);
+    }
+    name
+}
+
+impl Processes {
+    pub fn new(names: &[String]) -> Self {
+        Self(names.iter().map(|name| process_name(name)).collect())
+    }
+
+    pub fn blocked(&self, cleaner: &Cleaner, opt: &Opt) -> Option<String> {
+        if let Some(why) = &opt.unsupported {
+            let mut s = why.clone();
+            if let Some(first) = s.get(..1).map(str::to_uppercase) {
+                s.replace_range(..1, &first);
+            }
+            return Some(format!("{s}: this option cannot be used"));
+        }
+        let reason = self.reason(cleaner.running.iter().map(String::as_str));
+        if reason.is_some() && !self.0.is_empty() && matches!(cleaner.origin, Origin::CleanerMl("ai_claude_code")) {
+            return Some("Close claude.exe or disable Claude in Chrome".into());
+        }
+        reason
+    }
+
+    pub fn native_blocked(&self, item: &NativeItem) -> Option<String> {
+        self.reason(item.running.iter().copied())
+    }
+
+    fn reason<'a>(&self, wanted: impl ExactSizeIterator<Item = &'a str>) -> Option<String> {
+        if wanted.len() == 0 {
+            return None;
+        }
+        if self.0.is_empty() {
+            return Some(PROCESS_ERROR.into());
+        }
+        let hits: Vec<_> = wanted.filter(|name| self.0.contains(&process_name(name))).collect();
+        (!hits.is_empty()).then(|| format!("Close {} to clean", hits.join(", ")))
+    }
+}
+
 /// Perché l'opzione non si può scegliere né pulire adesso (`None` = si può):
 /// non supportata, oppure un processo di `running` è attivo.
 pub fn blocked(cleaner: &Cleaner, opt: &Opt, processes: &[String]) -> Option<String> {
-    if let Some(why) = &opt.unsupported {
-        let mut s = why.clone();
-        if let Some(first) = s.get(..1).map(str::to_uppercase) {
-            s.replace_range(..1, &first);
-        }
-        return Some(format!("{s}: this option cannot be used"));
-    }
-    let active = running(cleaner, processes);
-    if active.is_empty() {
-        None
-    } else if matches!(cleaner.origin, Origin::CleanerMl("ai_claude_code")) {
-        // Chrome's extension can start claude.exe without a Claude Code session.
-        Some("Close claude.exe or disable Claude in Chrome".to_string())
-    } else {
-        Some(format!("Close {} to clean", active.join(", ")))
-    }
+    Processes::new(processes).blocked(cleaner, opt)
 }
 
 // ---------------------------------------------------------------------------
@@ -422,33 +457,21 @@ pub fn native_defaults(items: &[NativeItem]) -> HashSet<String> {
 /// Come [`blocked`] per una voce nativa: `Some("Chiudi … per pulire")` se un
 /// processo di `running` è attivo (nomi senza maiuscole, `.exe` facoltativo).
 pub fn native_blocked(item: &NativeItem, processes: &[String]) -> Option<String> {
-    let hits = running_among(item.running, processes);
-    (!hits.is_empty()).then(|| format!("Close {} to clean", hits.join(", ")))
+    Processes::new(processes).native_blocked(item)
 }
 
 /// I nomi di `wanted` che sono fra i `processes` attivi, confrontati senza
 /// maiuscole e con `.exe` facoltativo (come `xiox_rules::running`).
 pub fn running_among<'a>(wanted: &[&'a str], processes: &[String]) -> Vec<&'a str> {
-    let norm = |s: &str| {
-        let s = s.trim().to_lowercase();
-        s.strip_suffix(".exe").map(str::to_string).unwrap_or(s)
-    };
-    let active: Vec<String> = processes.iter().map(|p| norm(p)).collect();
-    wanted
-        .iter()
-        .copied()
-        .filter(|r| {
-            let n = norm(r);
-            !n.is_empty() && active.contains(&n)
-        })
-        .collect()
+    let active = Processes::new(processes);
+    wanted.iter().copied().filter(|name| active.0.contains(&process_name(name))).collect()
 }
 
 /// Voci native spuntate e non bloccate (abilitano «Avvia pulizia»).
-pub fn active_natives<'a>(items: &'a [NativeItem], sel: &HashSet<String>, processes: &[String]) -> Vec<&'a NativeItem> {
+pub fn active_natives<'a>(items: &'a [NativeItem], sel: &HashSet<String>, processes: &Processes) -> Vec<&'a NativeItem> {
     items
         .iter()
-        .filter(|i| sel.contains(&native_key(i)) && native_blocked(i, processes).is_none())
+        .filter(|i| sel.contains(&native_key(i)) && processes.native_blocked(i).is_none())
         .collect()
 }
 
@@ -516,8 +539,19 @@ pub fn analyze_option(
     if opt.unsupported.is_some() {
         return RuleFound::default();
     }
-    let c = collect_ctl(opt, env, &[], reg_exists, ctl);
+    let mut c = collect_ctl(opt, env, &[], reg_exists, ctl);
+    let before = c.files.len();
+    let verified = crate::cleanup::verified::Verified::capture(
+        &mut c.files, &mut c.dirs_to_remove, &Guard::new(env), ctl.cancel,
+    );
+    let missed = before - c.files.len();
+    if missed > 0 {
+        c.skipped += missed as u64;
+        c.skipped_reasons.push(format!("{missed} files could not be verified and were left out."));
+        c.bytes = c.files.iter().map(|(_, size)| size).sum();
+    }
     RuleFound {
+        verified,
         count: (c.files.len() + c.reg.len()) as u64,
         files: c.files,
         dirs_to_remove: c.dirs_to_remove,
@@ -525,7 +559,7 @@ pub fn analyze_option(
         bytes: c.bytes,
         skipped: c.skipped,
         skipped_reasons: c.skipped_reasons,
-        cancelled: c.cancelled,
+        cancelled: c.cancelled || ctl.cancel.load(Ordering::Relaxed),
     }
 }
 
@@ -535,12 +569,12 @@ pub fn analyze_option(
 pub fn active_choices<'a>(
     cleaners: &'a [Cleaner],
     sel: &HashSet<String>,
-    processes: &[String],
+    processes: &Processes,
 ) -> Vec<(&'a Cleaner, &'a Opt)> {
     cleaners
         .iter()
         .flat_map(|c| c.options.iter().map(move |o| (c, o)))
-        .filter(|(c, o)| sel.contains(&key(c, o)) && blocked(c, o, processes).is_none())
+        .filter(|(c, o)| sel.contains(&key(c, o)) && processes.blocked(c, o).is_none())
         .collect()
 }
 
@@ -584,7 +618,7 @@ pub fn clean_option(
         return out;
     }
     let bases = rule_bases(opt, env);
-    for (path, size) in &found.files {
+    for (i, (path, size)) in found.files.iter().enumerate() {
         if cancel.load(Ordering::Relaxed) {
             out.note("Cleanup interrupted".to_string());
             return out;
@@ -594,7 +628,7 @@ pub fn clean_option(
             out.note(format!("Not touched, outside the rule's folders: {}", path.display()));
             continue;
         }
-        match delete_path(path, guard) {
+        match found.verified.delete_file(i, path, guard) {
             Ok(()) => {
                 out.removed += 1;
                 out.files += 1;
@@ -606,7 +640,7 @@ pub fn clean_option(
             }
         }
     }
-    for dir in &found.dirs_to_remove {
+    for (i, dir) in found.dirs_to_remove.iter().enumerate() {
         if cancel.load(Ordering::Relaxed) {
             out.note("Cleanup interrupted".to_string());
             return out;
@@ -616,7 +650,7 @@ pub fn clean_option(
             continue;
         }
         // Una cartella che non si è svuotata (file in uso) resta: non è un errore.
-        let _ = delete_path(dir, guard);
+        found.verified.delete_directory(i, dir, guard);
     }
     let mut items: Vec<RegItem> = Vec::new();
     for item in &found.reg {
@@ -738,11 +772,12 @@ pub struct RunCtx<'a> {
 /// `emit(chiave, etichetta, raccolta, esito)` una riga per opzione.
 pub fn run_options(
     chosen: &[(Cleaner, Opt)],
-    also_clean: bool,
+    mut previews: Option<&mut std::collections::HashMap<String, (String, RuleFound)>>,
     run: &RunCtx,
     progress: &(dyn Fn(usize, String) + Sync),
     emit: &mut dyn FnMut(String, String, RuleFound, Option<RuleCleaned>),
 ) {
+    let also_clean = previews.is_some();
     let verb = if also_clean { "Cleaning" } else { "Analyzing" };
     for (k, (c, o)) in chosen.iter().enumerate() {
         if run.cancel.load(Ordering::Relaxed) {
@@ -764,18 +799,23 @@ pub fn run_options(
         }
         let tick = |n: u64| progress(k, format!("{verb} – {label} ({})", sys::plural(n, "item", "items")));
         let ctl = CollectCtl { cancel: run.cancel, tick: &tick };
-        let found = analyze_option(o, run.env, run.reg_exists, &ctl);
+        let found = if let Some(shown) = previews.as_mut() {
+            let Some((_, found)) = shown.remove(&key) else {
+                let mut skipped = RuleCleaned::default();
+                skipped.note("Skipped: no analysis preview. Analyze again.".into());
+                emit(key, label, RuleFound::default(), Some(skipped));
+                continue;
+            };
+            found
+        } else {
+            analyze_option(o, run.env, run.reg_exists, &ctl)
+        };
         let done = also_clean.then(|| {
             let now = (run.processes)();
             clean_checked(c, o, &found, &now, run.env, run.guard, run.reg, run.cancel)
         });
         emit(key, label, found, done);
     }
-}
-
-/// L'unica via con cui questo modulo cancella file e cartelle.
-fn delete_path(path: &Path, guard: &Guard) -> Result<(), String> {
-    xiox_rules::delete_checked_with(path, guard).map(|_| ())
 }
 
 fn reg_parts(item: &RegItem) -> (RegRoot, &str, Option<&str>) {
@@ -1242,6 +1282,11 @@ mod win {
             // SAFETY: come sopra.
             ok = unsafe { Process32NextW(snap, &mut pe) } != 0;
         }
+        // SAFETY: read the terminal enumeration error before closing the snapshot.
+        let error = unsafe { windows_sys::Win32::Foundation::GetLastError() };
+        if error != windows_sys::Win32::Foundation::ERROR_NO_MORE_FILES {
+            out.clear();
+        }
         // SAFETY: handle dell'istantanea, chiuso una volta sola.
         unsafe { CloseHandle(snap) };
         out
@@ -1445,6 +1490,27 @@ mod tests {
         assert_eq!(rs.winapp2_version.as_deref(), Some("260915"));
         assert_eq!(rs.sections, vec![("Utilities".to_string(), vec![1])]);
         assert!(rs.warnings.iter().any(|w| w.contains("1 item")), "{:?}", rs.warnings);
+    }
+
+    #[test]
+    fn manual_cleanup_keeps_new_and_replaced_files() {
+        let t = tempfile::tempdir().unwrap();
+        let env = fake_env(t.path());
+        let dir = t.path().join(r"profile\.tool\cache");
+        let old = dir.join("old.tmp");
+        write(&old, "before");
+        let o = opt(vec![files_rule(&dir, &["*.tmp"])]);
+        let c = cleaner(&[], vec![o.clone()]);
+        let mut previews = std::collections::HashMap::from([(key(&c, &o), (String::new(), ctl_run(&o, &env)))]);
+        write(&old, "after");
+        write(&dir.join("new.tmp"), "created after Analyze");
+        let cancel = AtomicBool::new(false);
+        let run = RunCtx { env: &env, guard: &Guard::new(&env), reg: &FakeReg::default(),
+            reg_exists: &never, processes: &Vec::new, cancel: &cancel };
+        run_options(&[(c, o)], Some(&mut previews), &run, &|_, _| {}, &mut |_, _, _, c| {
+            assert_eq!(c.unwrap().removed, 0);
+        });
+        assert!(old.exists() && dir.join("new.tmp").exists());
     }
 
     #[test]
@@ -1760,6 +1826,7 @@ mod tests {
         write(&sibling, "x");
         let o = opt(vec![files_rule(&dir, &["*"])]);
         let found = RuleFound {
+            verified: ctl_run(&o, &env).verified,
             files: vec![(dir.join("a.tmp"), 1), (outside.clone(), 9), (sibling.clone(), 1)],
             dirs_to_remove: vec![t.path().join(r"profile\Documents")],
             count: 3,
@@ -1778,6 +1845,13 @@ mod tests {
 
     /// I4: la lista dei processi si rilegge subito prima dell'analisi e subito
     /// prima della pulizia di ogni opzione.
+    #[test]
+    fn missing_process_snapshot_blocks_only_dependent_actions() {
+        let o = opt(vec![]);
+        assert!(blocked(&cleaner(&["node.exe"], vec![]), &o, &[]).is_some());
+        assert_eq!(blocked(&cleaner(&[], vec![]), &o, &[]), None);
+    }
+
     #[test]
     fn processes_are_read_again_before_each_option() {
         let t = tempfile::tempdir().unwrap();
@@ -1802,7 +1876,8 @@ mod tests {
         let cancel = AtomicBool::new(false);
         let run = RunCtx { env: &env, guard: &guard, reg: &reg, reg_exists: &never, processes: &procs, cancel: &cancel };
         let mut rows = Vec::new();
-        run_options(&chosen, true, &run, &|_, _| {}, &mut |key, _, f, c| rows.push((key, f, c)));
+        let mut previews = chosen.iter().map(|(c, o)| (key(c, o), (String::new(), ctl_run(o, &env)))).collect();
+        run_options(&chosen, Some(&mut previews), &run, &|_, _| {}, &mut |key, _, f, c| rows.push((key, f, c)));
         assert_eq!(calls.load(Ordering::SeqCst), 4);
         assert!(!a_dir.join("a.tmp").exists());
         assert!(b_dir.join("b.tmp").exists());
@@ -1818,7 +1893,7 @@ mod tests {
         };
         let run_ro = RunCtx { env: &env, guard: &guard, reg: &reg, reg_exists: &never, processes: &busy_procs, cancel: &cancel };
         let mut rows = Vec::new();
-        run_options(&chosen, false, &run_ro, &|_, _| {}, &mut |key, _, f, c| rows.push((key, f, c)));
+        run_options(&chosen, None, &run_ro, &|_, _| {}, &mut |key, _, f, c| rows.push((key, f, c)));
         assert_eq!(calls.load(Ordering::SeqCst), 0);
         assert!(rows.iter().all(|r| r.2.is_none()));
         assert_eq!(rows[1].1.count, 1, "b.tmp is still measured read-only even while b.exe runs");
@@ -1836,7 +1911,7 @@ mod tests {
         ok.id = "ok".into();
         ok.label = "Altro".into();
         let cleaners = vec![busy.clone(), ok.clone()];
-        let running = vec!["claude.exe".to_string()];
+        let running = Processes::new(&["claude.exe".to_string()]);
         let only_busy: std::collections::HashSet<String> = [key(&busy, &free)].into();
         assert!(active_choices(&cleaners, &only_busy, &running).is_empty());
         assert!(choice_warnings(&active_choices(&cleaners, &only_busy, &running)).is_empty());
@@ -2578,7 +2653,7 @@ mod tests {
         let items = [item, native("acceso", "Windows", &[])];
         let sel: HashSet<String> = items.iter().map(native_key).collect();
         let procs = ["firefox.exe".to_string()];
-        let active = active_natives(&items, &sel, &procs);
+        let active = active_natives(&items, &sel, &Processes::new(&procs));
         assert_eq!(active.iter().map(|i| i.id).collect::<Vec<_>>(), vec!["acceso"]);
         assert_eq!(native_warnings(&active), vec!["Voce nativa: attenzione".to_string()]);
         assert_eq!(native_key(&items[1]), "native:acceso");

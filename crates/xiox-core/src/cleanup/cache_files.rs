@@ -20,7 +20,7 @@ pub(crate) fn local_metadata(path: &Path) -> Option<Metadata> {
     checked_metadata(path).ok()
 }
 
-fn checked_metadata(path: &Path) -> io::Result<Metadata> {
+pub(crate) fn checked_metadata(path: &Path) -> io::Result<Metadata> {
     let refused = || io::Error::from(ErrorKind::InvalidInput);
     let mut components = path.components();
     let Some(Component::Prefix(prefix)) = components.next() else {

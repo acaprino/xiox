@@ -25,6 +25,7 @@ pub struct NativeCtx<'a> {
     pub env: &'a Env,
     pub cancel: &'a AtomicBool,
     pub guard: &'a Guard,
+    pub projects: Option<&'a crate::rustup_clean::KnownProjects>,
 }
 
 /// Ciò che l'analisi ha trovato.
@@ -113,7 +114,7 @@ pub fn all() -> Vec<NativeItem> {
     v.extend(crate::hibernate::items());
     v.extend(crate::rustup_clean::items());
     v.extend(crate::claude_versions::items());
-    v.extend(crate::cleanup::claude_plugins::items());
+    v.extend(crate::cleanup::copies::items());
     v.push(crate::cleanup::python_bytecode::item());
     v.extend(crate::wsl::items());
     v.extend(crate::wipe::items());
@@ -131,18 +132,13 @@ pub fn split_last(items: Vec<NativeItem>) -> (Vec<NativeItem>, Vec<NativeItem>) 
     items.into_iter().partition(|i| !RUN_LAST.contains(&i.id))
 }
 
-/// Analizza (e con `also_clean` pulisce) le voci scelte, in sequenza, come
-/// `rules::run_options`: i processi si rileggono prima dell'analisi e prima
-/// della pulizia di ogni voce; una voce bloccata si salta e lo si scrive nel
-/// resoconto; `clean` si chiama solo se l'analisi ha trovato qualcosa.
-/// Per le voci con `needs_preview`, con «Pulizia» non si rifà l'analisi:
-/// `clean` riceve ciò che `previews` dà (l'ultima «Analisi» vista) e, se non
-/// c'è, la voce si salta con una nota.
+/// Analyze is read-only. Clean checks running applications and passes only the
+/// last displayed targets to each native item for its own revalidation.
 pub fn run_natives(
     chosen: &[NativeItem],
     also_clean: bool,
     ctx: &NativeCtx,
-    previews: &dyn Fn(&NativeItem) -> Option<NativeFound>,
+    previews: &mut dyn FnMut(&NativeItem) -> Option<NativeFound>,
     processes: &dyn Fn() -> Vec<String>,
     progress: &dyn Fn(usize, String),
     emit: &mut dyn FnMut(&NativeItem, NativeFound, Option<NativeCleaned>),
@@ -160,8 +156,6 @@ pub fn run_natives(
                 emit(item, NativeFound::default(), Some(skipped));
                 continue;
             }
-        }
-        if also_clean && item.needs_preview {
             let Some(found) = previews(item) else {
                 let mut skipped = NativeCleaned::default();
                 skipped.note(NO_PREVIEW.to_string());
@@ -180,24 +174,7 @@ pub fn run_natives(
             emit(item, found, Some(done));
             continue;
         }
-        let found = (item.analyze)(ctx);
-        let done = also_clean.then(|| {
-            if let Some(why) = crate::rules::native_blocked(item, &processes()) {
-                let mut skipped = NativeCleaned::default();
-                skipped.note(format!("Skipped: {why}"));
-                return skipped;
-            }
-            if found.items.is_empty() {
-                return NativeCleaned::default();
-            }
-            if ctx.cancel.load(Ordering::Relaxed) {
-                let mut stopped = NativeCleaned::default();
-                stopped.note("Cleanup interrupted".to_string());
-                return stopped;
-            }
-            (item.clean)(ctx, &found)
-        });
-        emit(item, found, done);
+        emit(item, (item.analyze)(ctx), None);
     }
 }
 
@@ -253,10 +230,10 @@ mod tests {
         let env = Env::default();
         let guard = Guard::new(&env);
         let cancel = AtomicBool::new(false);
-        let ctx = NativeCtx { env: &env, cancel: &cancel, guard: &guard };
+        let ctx = NativeCtx { env: &env, cancel: &cancel, guard: &guard, projects: None };
         let procs: Vec<String> = procs.iter().map(|s| s.to_string()).collect();
         let mut out = Vec::new();
-        run_natives(chosen, also_clean, &ctx, &|_| preview.clone(), &|| procs.clone(), &|_, _| {}, &mut |i, f, c| out.push((i.id.to_string(), f, c)));
+        run_natives(chosen, also_clean, &ctx, &mut |_| preview.clone(), &|| procs.clone(), &|_, _| {}, &mut |i, f, c| out.push((i.id.to_string(), f, c)));
         out
     }
 
@@ -272,9 +249,17 @@ mod tests {
     }
 
     #[test]
-    fn clean_gets_exactly_what_the_same_job_found() {
+    fn ordinary_native_items_also_need_their_displayed_targets() {
+        let it = item("x", &[], found_two);
+        let out = run_with(&[it], true, &[], None);
+        assert_eq!(out[0].2.as_ref().unwrap().removed, 0);
+    }
+
+    #[test]
+    fn clean_gets_exactly_the_displayed_targets() {
         SEEN.with(|s| s.borrow_mut().clear());
-        let out = run(&[item("x", &[], found_two)], true, &[]);
+        let shown = NativeFound { count: 2, items: vec!["a".into(), "b".into()], ..Default::default() };
+        let out = run_with(&[item("x", &[], never_analyzed)], true, &[], Some(shown));
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].2.as_ref().unwrap().removed, 2);
         SEEN.with(|s| assert_eq!(*s.borrow(), vec![vec!["a".to_string(), "b".to_string()]]));

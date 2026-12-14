@@ -136,7 +136,9 @@ test('a long category starts folded, a short one open, and the user choice wins'
   const ui = createUi();
   const many = Array.from({ length: LONG_GROUP + 1 }, (_, i) => row(`l${i}`));
   const v = view('cleanup', 1, [group('g:short'), row('s1'), group('g:long'), ...many]);
-  assert.deepEqual([...foldedGroups(ui, v)], ['g:long']);
+  const folds = foldedGroups(ui, v);
+  assert.deepEqual([...folds], ['g:long']);
+  assert.deepEqual(shownRows(ui, v, folds), shownRows(ui, v));
   assert.deepEqual(shownRows(ui, v).map((r) => r.id), ['g:short', 's1', 'g:long']);
   ui.fold.set('g:long', false);
   ui.fold.set('g:short', true);

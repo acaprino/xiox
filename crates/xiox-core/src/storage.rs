@@ -86,6 +86,7 @@ pub struct DriveInfo {
     pub used_bytes: u64,
     pub backend: String,
     pub tree: Vec<TreeDir>,
+    pub partial_folders: HashSet<PathBuf>,
     pub root_files: Vec<RootFile>,
     pub warnings: Vec<String>,
 }
@@ -144,7 +145,7 @@ pub struct Browsing {
     branches: BranchPages,
 }
 
-type ScanStorage = fn(bool, &AtomicBool, &Outbox<StorageMsg>) -> (StorageScan, Option<Arc<DiskIndex>>);
+type ScanStorage = fn(bool, &Arc<AtomicBool>, &Outbox<StorageMsg>) -> (StorageScan, Option<Arc<DiskIndex>>);
 
 /// Worker seams so unit tests can substitute the disk scanner and Explorer.
 #[derive(Clone, Copy)]
@@ -1152,6 +1153,7 @@ fn drive_rows(drive: &DriveInfo) -> Vec<RowView> {
             check: Check::None,
             enabled: true,
             name: dir.name.clone(),
+            why: drive.partial_folders.contains(&dir.path).then(|| "Partial size. Some contents could not be measured.".into()),
             explorable: is_safe_local_path(&dir.path),
             sub: Some(dir.path.display().to_string()),
             cells: vec![sys::fmt_count(dir.size.file_count), share.clone()],
@@ -1382,11 +1384,12 @@ fn walk_top_tree(
     max_tree_depth: usize,
     max_children: usize,
     cancel: &AtomicBool,
-) -> (Vec<TreeDir>, bool) {
+) -> (Vec<TreeDir>, bool, HashSet<PathBuf>) {
     struct WalkBudget<'a> {
         cancel: &'a AtomicBool,
         visited: usize,
-        truncated: bool,
+        omissions: usize,
+        partial_folders: HashSet<PathBuf>,
         deadline: Instant,
     }
 
@@ -1408,32 +1411,38 @@ fn walk_top_tree(
             return (0, 0, Vec::new());
         }
         if budget.visited >= MAX_WALK_ENTRIES {
-            budget.truncated = true;
+            budget.omissions += 1;
             return (0, 0, Vec::new());
         }
         let Ok(rd) = std::fs::read_dir(dir) else {
+            budget.omissions += 1;
             return (0, 0, Vec::new());
         };
         let mut bytes = 0u64;
         let mut files = 0u64;
         let mut children = Vec::new();
-        for entry in rd.flatten() {
+        for entry in rd {
+            let Ok(entry) = entry else {
+                budget.omissions += 1;
+                continue;
+            };
             budget.visited += 1;
             if budget.visited.is_multiple_of(256) {
                 if budget.cancel.load(Ordering::Relaxed) {
                     break;
                 }
                 if Instant::now() >= budget.deadline {
-                    budget.truncated = true;
+                    budget.omissions += 1;
                     break;
                 }
             }
             if budget.visited >= MAX_WALK_ENTRIES {
-                budget.truncated = true;
+                budget.omissions += 1;
                 break;
             }
             let path = entry.path();
-            let Ok(md) = std::fs::symlink_metadata(&path) else {
+            let Ok(md) = entry.metadata() else {
+                budget.omissions += 1;
                 continue;
             };
             if is_reparse(&md) {
@@ -1441,19 +1450,27 @@ fn walk_top_tree(
             }
             if md.is_file() {
                 use std::os::windows::fs::MetadataExt;
-                if let FileAllocation::Unique(allocated) = file_allocation(&path, md.file_attributes()) {
-                    bytes = bytes.saturating_add(allocated);
+                match file_allocation(&path, md.file_attributes()) {
+                    FileAllocation::Unique(allocated) => bytes = bytes.saturating_add(allocated),
+                    FileAllocation::Shared => {}
+                    FileAllocation::Unavailable => budget.omissions += 1,
                 }
                 files += 1;
-            } else if md.is_dir() && depth < MAX_WALK_DEPTH {
+            } else if md.is_dir() && depth >= MAX_WALK_DEPTH {
+                budget.omissions += 1;
+            } else if md.is_dir() {
                 let name = entry.file_name().to_string_lossy().into_owned();
                 if depth == 0 && (name.eq_ignore_ascii_case("System Volume Information") || name.eq_ignore_ascii_case("$Recycle.Bin")) {
                     continue;
                 }
+                let before = budget.omissions;
                 let (cb, cf, grand) = walk_dir(&path, depth + 1, max_tree_depth, min_bytes, max_children, budget);
                 bytes = bytes.saturating_add(cb);
                 files = files.saturating_add(cf);
                 if depth < max_tree_depth && cb >= min_bytes {
+                    if depth == 0 && budget.omissions != before {
+                        budget.partial_folders.insert(path.clone());
+                    }
                     children.push(TreeDir {
                         path,
                         name,
@@ -1475,46 +1492,66 @@ fn walk_top_tree(
     let mut budget = WalkBudget {
         cancel,
         visited: 0,
-        truncated: false,
+        omissions: 0,
+        partial_folders: HashSet::new(),
         deadline: Instant::now() + std::time::Duration::from_secs(30),
     };
     let (_, _, tree) = walk_dir(root, 0, max_tree_depth, min_bytes, max_children, &mut budget);
-    (tree, budget.truncated)
+    budget.partial_folders.retain(|p| tree.iter().any(|dir| &dir.path == p));
+    (tree, budget.omissions > 0, budget.partial_folders)
 }
 
-fn dir_size_quick(dir: &Path, index: Option<&xiox_disktree::DiskIndex>, cancel: &AtomicBool) -> Option<u64> {
-    use std::os::windows::fs::MetadataExt;
-    use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
+/// A bounded fallback yields a lower bound when part of a highlight was inaccessible.
+fn dir_size_quick(dir: &Path, index: Option<&DiskIndex>, cancel: &AtomicBool) -> Option<(u64, bool)> {
+    if cancel.load(Ordering::Relaxed) {
+        return None;
+    }
     if let Some(info) = index.and_then(|ix| ix.size_of(dir)) {
-        return Some(info.effective_bytes());
+        // The index has already traversed the volume.
+        return Some((info.effective_bytes(), false));
+    }
+    if !crate::cleanup::cache_files::local_metadata(dir).is_some_and(|md| md.is_dir()) {
+        return None;
     }
     let mut stack = vec![(dir.to_path_buf(), 0usize)];
     let mut total = 0u64;
     let mut visited = 0usize;
+    let mut partial = false;
     while let Some((cur, depth)) = stack.pop() {
-        if cancel.load(Ordering::Relaxed) || visited >= 100_000 {
-            break;
+        if cancel.load(Ordering::Relaxed) {
+            return None;
         }
         let Ok(rd) = std::fs::read_dir(&cur) else {
+            partial = true;
             continue;
         };
-        for e in rd.flatten() {
+        for entry in rd {
+            if cancel.load(Ordering::Relaxed) {
+                return None;
+            }
+            if visited >= 100_000 {
+                return Some((total, true));
+            }
             visited += 1;
-            let p = e.path();
-            let Ok(md) = std::fs::symlink_metadata(&p) else {
+            let Ok((entry, md)) = entry.and_then(|e| e.metadata().map(|md| (e, md))) else {
+                partial = true;
                 continue;
             };
-            if md.file_type().is_symlink() || md.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+            if !crate::cleanup::cache_files::ordinary(&md) {
                 continue;
             }
             if md.is_file() {
                 total = total.saturating_add(md.len());
-            } else if md.is_dir() && depth < 6 {
-                stack.push((p, depth + 1));
+            } else if md.is_dir() {
+                if depth < 6 {
+                    stack.push((entry.path(), depth + 1));
+                } else {
+                    partial = true;
+                }
             }
         }
     }
-    Some(total)
+    Some((total, partial))
 }
 
 fn system_drive_root() -> PathBuf {
@@ -1620,8 +1657,8 @@ fn collect_highlights(
         let dl_bytes = (downloads.is_dir() && !cancel.load(Ordering::Relaxed))
             .then(|| dir_size_quick(&downloads, index, cancel))
             .flatten()
-            .filter(|&b| b >= MIN_DOWNLOADS_HIGHLIGHT);
-        if let Some(bytes) = dl_bytes {
+            .filter(|&(b, _)| b >= MIN_DOWNLOADS_HIGHLIGHT);
+        if let Some((bytes, partial)) = dl_bytes {
             let mut guidance = vec![
                 "Personal files are never deleted automatically by Xiox.".into(),
                 "Use “Open in Explorer” to move large videos, installers or archives to another drive or delete what you no longer need.".into(),
@@ -1654,13 +1691,13 @@ fn collect_highlights(
                 path: downloads.clone(),
                 is_dir: true,
                 bytes: Some(bytes),
-                size_text: None,
+                size_text: partial.then(|| format!("≥ {}", sys::fmt_size(bytes))),
                 summary,
                 guidance,
                 detail: vec![
                     ("item".into(), "Downloads folder".into()),
                     ("folder".into(), downloads.display().to_string()),
-                    ("size".into(), sys::fmt_size(bytes)),
+                    (if partial { "partial size" } else { "size" }.into(), sys::fmt_size(bytes)),
                 ],
             });
         }
@@ -1764,7 +1801,7 @@ fn collect_highlights(
                     if !seen.insert(path_key(&dup_path)) {
                         continue;
                     }
-                    let Some(bytes) = dir_size_quick(&dup_path, index, cancel).filter(|&b| b >= MIN_DUP_HIGHLIGHT) else {
+                    let Some((bytes, partial)) = dir_size_quick(&dup_path, index, cancel).filter(|&(b, _)| b >= MIN_DUP_HIGHLIGHT) else {
                         continue;
                     };
                     out.push(Highlight {
@@ -1774,7 +1811,7 @@ fn collect_highlights(
                         path: dup_path.clone(),
                         is_dir: true,
                         bytes: Some(bytes),
-                        size_text: None,
+                        size_text: partial.then(|| format!("≥ {}", sys::fmt_size(bytes))),
                         summary: format!("Numbered copy beside “{orig_name}” — inspect before removing"),
                         guidance: vec![
                             format!("Found alongside “{orig_name}” in {}.", container.display()),
@@ -1784,7 +1821,7 @@ fn collect_highlights(
                             ("item".into(), dup_name),
                             ("folder".into(), dup_path.display().to_string()),
                             ("alongside".into(), container.join(&orig_name).display().to_string()),
-                            ("size".into(), sys::fmt_size(bytes)),
+                            (if partial { "partial size" } else { "size" }.into(), sys::fmt_size(bytes)),
                         ],
                     });
                     dup_idx += 1;
@@ -1799,7 +1836,7 @@ fn collect_highlights(
 
 fn real_scan(
     admin: bool,
-    cancel: &AtomicBool,
+    cancel: &Arc<AtomicBool>,
     outbox: &Outbox<StorageMsg>,
 ) -> (StorageScan, Option<Arc<DiskIndex>>) {
     let started = Instant::now();
@@ -1811,15 +1848,13 @@ fn real_scan(
         0.05,
     ));
 
-    let progress = xiox_disktree::Progress::default();
+    let progress = xiox_disktree::Progress { cancel: cancel.clone(), ..Default::default() };
     let (index, mft_warnings) = if admin {
-        // Forward cancellation from our AtomicBool to xiox_disktree::Progress before each volume.
         let mut combined: Option<xiox_disktree::DiskIndex> = None;
         let mut w = Vec::new();
         let total = fixed.len().max(1) as f32;
         for (i, d) in fixed.iter().enumerate() {
             if cancel.load(Ordering::Relaxed) {
-                progress.cancel.store(true, Ordering::Relaxed);
                 break;
             }
             if !d.ntfs {
@@ -1855,10 +1890,10 @@ fn real_scan(
         let used_bytes = total_bytes.saturating_sub(free_bytes);
         let root_files = scan_root_files(&root, MIN_TREE_BYTES);
         let mut d_warnings = Vec::new();
-        let (tree, backend) = match index.as_ref().filter(|ix| ix.size_of(&root).is_some()) {
-            Some(ix) => (ix.top_tree(&root, MAX_TREE_DEPTH, MIN_TREE_BYTES, MAX_TREE_CHILDREN), "mft".to_string()),
+        let (tree, backend, partial_folders) = match index.as_ref().filter(|ix| ix.size_of(&root).is_some()) {
+            Some(ix) => (ix.top_tree(&root, MAX_TREE_DEPTH, MIN_TREE_BYTES, MAX_TREE_CHILDREN), "mft".to_string(), HashSet::new()),
             None => {
-                let (t, truncated) = walk_top_tree(
+                let (t, truncated, partial_folders) = walk_top_tree(
                     &root,
                     MIN_TREE_BYTES,
                     MAX_TREE_DEPTH,
@@ -1867,11 +1902,11 @@ fn real_scan(
                 );
                 if truncated {
                     d_warnings.push(format!(
-                        "Drive {}: reached the normal-walk scan limit. Run as administrator for full MFT sizes.",
+                        "Drive {}: partial totals due to traversal limits or unreadable entries. Open a folder to measure it separately.",
                         d.letter
                     ));
                 }
-                (t, "walk".to_string())
+                (t, "walk".to_string(), partial_folders)
             }
         };
         drives.push(DriveInfo {
@@ -1882,6 +1917,7 @@ fn real_scan(
             used_bytes,
             backend,
             tree,
+            partial_folders,
             root_files,
             warnings: d_warnings,
         });
@@ -1930,6 +1966,7 @@ mod tests {
                 free_bytes: 100_000_000_000,
                 used_bytes: 400_000_000_000,
                 backend: "mft".into(),
+                partial_folders: HashSet::new(),
                 tree: vec![TreeDir {
                     path: PathBuf::from(r"C:\Users"),
                     name: "Users".into(),
@@ -1979,7 +2016,7 @@ mod tests {
 
     fn quick_scan(
         _admin: bool,
-        _cancel: &AtomicBool,
+        _cancel: &Arc<AtomicBool>,
         out: &Outbox<StorageMsg>,
     ) -> (StorageScan, Option<Arc<DiskIndex>>) {
         out.send(StorageMsg::Step("Reading MFT…".into(), 0.5));
@@ -2015,6 +2052,20 @@ mod tests {
             Some(500_000_000_000),
             "a walked drive's sizes are lower bounds: a share of the drive is too, a share of the rows would say too much"
         );
+    }
+
+    #[test]
+    fn depth_limit_marks_the_overview_as_partial() {
+        let dir = tempfile::tempdir().unwrap();
+        let deep = (0..=MAX_WALK_DEPTH).fold(dir.path().to_owned(), |d, _| d.join("a"));
+        std::fs::create_dir_all(deep).unwrap();
+        std::fs::create_dir(dir.path().join("shallow")).unwrap();
+        let (_, partial, paths) = walk_top_tree(dir.path(), 0, 1, 10, &AtomicBool::new(false));
+        assert!(partial);
+        assert!(paths.contains(&dir.path().join("a")));
+        assert!(!paths.contains(&dir.path().join("shallow")));
+        assert!(dir_size_quick(dir.path(), None, &AtomicBool::new(true)).is_none());
+        assert_eq!(dir_size_quick(&xiox_model::normalize_path(dir.path()), None, &AtomicBool::new(false)), Some((0, true)));
     }
 
     #[test]

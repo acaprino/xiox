@@ -543,9 +543,9 @@ fn clean_without_a_preview_writes_nothing() {
     let env = xiox_rules::Env::default();
     let guard = xiox_rules::Guard::new(&env);
     let cancel = no_cancel();
-    let ctx = NativeCtx { env: &env, cancel: &cancel, guard: &guard };
+    let ctx = NativeCtx { env: &env, cancel: &cancel, guard: &guard, projects: None };
     let mut got = Vec::new();
-    crate::native::run_natives(&[item], true, &ctx, &|_| None, &Vec::new, &|_, _| {}, &mut |_, f, c| got.push((f, c)));
+    crate::native::run_natives(&[item], true, &ctx, &mut |_| None, &Vec::new, &|_, _| {}, &mut |_, f, c| got.push((f, c)));
     assert_eq!(got.len(), 1);
     let c = got[0].1.as_ref().unwrap();
     assert_eq!(c.notes, vec!["Run Analyze first to see the items to remove".to_string()]);

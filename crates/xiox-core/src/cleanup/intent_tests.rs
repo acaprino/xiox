@@ -105,9 +105,35 @@ fn rule_set() -> rules::RuleSet {
 }
 
 pub(super) fn state_with(workers: CleanupWorkers) -> CleanupState {
-    let mut st = CleanupState::with(natives_for_test(), vec![], workers);
+    let mut st = CleanupState::with(natives_for_test(), vec!["explorer.exe".into()], workers);
     st.rules = Some(rule_set());
     st
+}
+
+#[test]
+fn rust_toolchains_are_individual_unremembered_choices() {
+    let mut st = analyzed(QUIET);
+    st.clean_sel.fill(false);
+    st.rule_sel.clear();
+    st.natives.extend(crate::rustup_clean::items());
+    st.processes = rules::Processes::new(&["explorer.exe".into()]);
+    let mut f = native::NativeFound::default();
+    for (name, bytes) in [("1.96.1", 10), ("1.98.0", 25)] {
+        f.items.push(name.into());
+        f.candidates.push(native::NativeCandidate { path: name.into(), bytes, files: 1 });
+        f.bytes += bytes;
+        f.files += 1;
+        f.count += 1;
+    }
+    st.native_found.push((crate::rustup_clean::KEY.into(), "Rust".into(), f));
+    let choice = st.toolchain_row(1);
+    assert!(st.toggle(crate::rustup_clean::KEY).is_err());
+    st.toggle(&choice).unwrap();
+    assert_eq!(row(&view(&st, false), &choice).check, Check::On);
+    assert_eq!(st.selected_confirm_rows(), [("Rust 1.98.0".to_string(), "25 B".to_string())]);
+    assert!(st.always_confirm());
+    st.select_all(false).unwrap();
+    assert!(st.toolchains.is_empty() && !st.rule_sel.contains(crate::rustup_clean::KEY));
 }
 
 fn state() -> CleanupState {
@@ -209,11 +235,11 @@ fn rows_are_keyed_and_unknown_or_blocked_rows_are_refused() {
     let mut rs = rule_set();
     blocker(&mut rs);
     st.rules = Some(rs);
-    st.processes = vec!["Blocker.EXE".into()];
-    let why = rules::blocked(&st.rules.as_ref().unwrap().cleaners[1], &st.rules.as_ref().unwrap().cleaners[1].options[0], &st.processes).unwrap();
+    st.processes = rules::Processes::new(&["Blocker.EXE".into()]);
+    let why = st.processes.blocked(&st.rules.as_ref().unwrap().cleaners[1], &st.rules.as_ref().unwrap().cleaners[1].options[0]).unwrap();
     assert_eq!(err(st.toggle("w_alpha/cache")), why);
     st.natives[0].running = &["blocker"];
-    let why = rules::native_blocked(&st.natives[0], &st.processes).unwrap();
+    let why = st.processes.native_blocked(&st.natives[0]).unwrap();
     assert_eq!(err(st.toggle("native:clipboard")), why);
     assert_eq!((st.clean_sel.clone(), st.rule_sel.clone()), before, "a refused toggle changes nothing");
     let v = view(&st, false);
@@ -298,7 +324,7 @@ fn analyze_runs_even_with_nothing_selected_while_clean_requires_selection() {
     // A selected row that is blocked does not count for Clean.
     st.rule_sel.insert("native:clipboard".into());
     st.natives[0].running = &["blocker"];
-    st.processes = vec!["blocker.exe".into()];
+    st.processes = rules::Processes::new(&["blocker.exe".into()]);
     assert_eq!(err(st.request_clean()), NOTHING);
     st.natives[0].running = &[];
     // `Clean 1 item`: the one native.
@@ -378,7 +404,7 @@ fn previews_only_from_the_analysis_on_screen() {
 }
 
 /// The warnings of an open confirmation describe the rules it was opened for: rules that load under
-/// it close it (a new analysis is not needed, a new confirmation is).
+/// it close it and invalidate the old preview.
 #[test]
 fn a_dialog_does_not_outlive_the_rules_it_was_opened_for() {
     let mut st = analyzed(QUIET);
@@ -392,10 +418,95 @@ fn a_dialog_does_not_outlive_the_rules_it_was_opened_for() {
     st.poll();
     assert!(!st.confirm_clean);
     assert_eq!(err(st.confirm(notifier())), NO_DIALOG);
-    st.request_clean().unwrap();
+    assert_eq!(err(st.request_clean()), NO_ANALYSIS);
 }
 
 // ---------- the view ----------
+
+#[test]
+fn analyze_waits_for_the_catalog_instead_of_skipping_package_caches() {
+    let mut st = state();
+    let (tx, rx) = channel();
+    st.rules = None;
+    st.rules_rx = Some(rx);
+    assert!(!action(&view(&st, false), "analyze").enabled);
+    assert!(st.analyze(notifier()).is_err());
+    assert!(!st.busy());
+    tx.send(rules::RulesMsg::Loaded(rule_set())).unwrap();
+    st.poll();
+    assert!(action(&view(&st, false), "analyze").enabled);
+}
+
+#[test]
+fn analysis_distinguishes_blocked_unselected_and_selected_even_during_search() {
+    let mut st = analyzed(QUIET);
+    st.found[1] = Some(cleaner::Found {
+        count: 1,
+        bytes: 10,
+        recent_bytes: 20,
+        ..Default::default()
+    });
+    st.rules.as_mut().unwrap().cleaners[0].running = vec!["node.exe".into()];
+    st.processes = rules::Processes::new(&["node.exe".into()]);
+    for (key, bytes) in [("t_tool/history", 40), ("w_alpha/cache", 80)] {
+        st.rule_found.insert(key.into(), (
+            key.into(),
+            rules::RuleFound {
+                count: 1,
+                bytes,
+                ..Default::default()
+            },
+        ));
+    }
+    st.set_search("absent".into());
+    let v = view(&st, false);
+    let note = &v.notices[0];
+    assert_eq!(
+        note.text,
+        "150 B found · 90 B available · 60 B blocked · 10 B selected"
+    );
+    assert!(note.more.iter().any(|line| line.contains("node.exe")));
+    assert!(note.more.iter().any(|line| line.contains("24 hours")));
+    st.processes = rules::Processes::new(&["explorer.exe".into()]);
+    assert_eq!(
+        view(&st, false).notices[0].text,
+        "150 B found · 130 B available · 20 B blocked · 10 B selected"
+    );
+}
+
+#[test]
+fn package_copies_require_a_fresh_manual_confirmation_and_go_to_the_bin() {
+    for item in copies::items()
+        .into_iter()
+        .filter(|item| copies::manual(item.id))
+    {
+        let mut st = analyzed(QUIET);
+        st.natives = vec![item];
+        st.processes = rules::Processes::new(&["explorer.exe".into()]);
+        st.clean_sel.fill(false);
+        st.rule_sel.clear();
+        let key = rules::native_key(&item);
+        st.native_found.push((
+            key.clone(),
+            item.label.into(),
+            NativeFound {
+                bytes: 32,
+                files: 1,
+                items: vec!["preview".into()],
+                ..Default::default()
+            },
+        ));
+        st.select_all(true).unwrap();
+        assert!(!st.rule_sel.contains(&key));
+        st.select_all(false).unwrap();
+        st.toggle(&key).unwrap();
+        st.request_clean().unwrap();
+        let dialog = view(&st, false).dialog.unwrap();
+        assert!(dialog.text[0].contains("Recycle Bin"));
+        assert!(!dialog.permanent && dialog.remember.is_none());
+        assert!(st.set_remember(true).is_err());
+    }
+}
 
 #[test]
 fn cleanup_view_groups_levels_and_modes() {
@@ -475,7 +586,7 @@ fn cleanup_view_groups_levels_and_modes() {
     st.found[0] = Some(cleaner::Found { count: 5, bytes: 1000, skipped_dirs: 2, ..Default::default() });
     st.found[7] = Some(cleaner::Found { count: 2, bytes: 24, ..Default::default() });
     st.native_found.push(("native:clipboard".into(), "Clipboard".into(), NativeFound { bytes: 0, detail: vec!["1 item".into(), "other".into()], ..Default::default() }));
-    st.rule_found.push(("t_tool/history".into(), "Toolchain – History".into(), rules::RuleFound { count: 4, bytes: 77, skipped: 3, skipped_reasons: vec!["a".into(), "b".into()], ..Default::default() }));
+    st.rule_found.insert("t_tool/history".into(), ("Toolchain – History".into(), rules::RuleFound { count: 4, bytes: 77, skipped: 3, skipped_reasons: vec!["a".into(), "b".into()], ..Default::default() }));
     let v = view(&st, false);
     assert_eq!(v.nav.iter().map(|n| n.bytes).collect::<Vec<_>>(), [Some(1024), Some(77), Some(0)]);
     assert_eq!(v.status.text, format!("{} to delete (5 files)", sys::fmt_size(1000)));
@@ -557,7 +668,7 @@ fn cleanup_remembers_selected_items_after_their_apps_close() {
     path_item.running = &["blocker"];
     let path_label = path_item.label;
     st.rules.as_mut().unwrap().cleaners[0].running = vec!["blocker.exe".into()];
-    st.processes = vec!["blocker.exe".into()];
+    st.processes = rules::Processes::new(&["blocker.exe".into()]);
 
     let dir = tempfile::tempdir().unwrap();
     let store = xiox_app::prefs::Store::at(dir.path().join("pref.json"));
@@ -580,7 +691,7 @@ fn cleanup_remembers_selected_items_after_their_apps_close() {
     finish(&mut st);
     st.analyze(notifier()).unwrap();
     finish(&mut st);
-    st.processes.clear();
+    st.processes = rules::Processes::new(&["explorer.exe".into()]);
 
     let confirmed = crate::confirmations::Confirmations::persisted(store);
     st.open_or_skip_confirm(notifier(), &confirmed).unwrap();
@@ -682,6 +793,20 @@ fn cleanup_view_report_and_items_after_cleaning() {
     let v = view(&st, false);
     assert_eq!(v.status.badge, "Cleanup stopped");
     assert!(v.report.as_ref().unwrap().notes.iter().any(|n| n.tone == Tone::Error));
+}
+
+#[test]
+fn only_completed_current_analyses_can_be_cleaned() {
+    let mut st = analyzed(QUIET);
+    st.clean_sel[1] = true;
+    for end in [CleanEnd::Cancelled, CleanEnd::Died] {
+        st.clean_end = Some(end);
+        assert!(!action(&view(&st, false), "clean").enabled);
+        assert_eq!(err(st.request_clean()), NO_ANALYSIS);
+    }
+    st.clean_end = Some(CleanEnd::Done);
+    st.set_only_old(!st.only_old).unwrap();
+    assert_eq!(err(st.request_clean()), NO_ANALYSIS);
 }
 
 #[test]
@@ -832,7 +957,7 @@ fn a_category_box_ticks_what_it_can_and_never_a_caution_or_blocked_row() {
     let mut rs = rule_set();
     blocker(&mut rs);
     st.rules = Some(rs);
-    st.processes = vec!["blocker.exe".into()];
+    st.processes = rules::Processes::new(&["blocker.exe".into()]);
     st.toggle("winapp2").unwrap();
     assert_eq!(
         ["w_gamma/cache", "w_beta/logs", "w_beta/temp"].map(|k| st.rule_sel.contains(k)),
@@ -1233,18 +1358,16 @@ fn storage_cleanup_suggestions_use_only_completed_previews_under_the_folder() {
         files: vec![(PathBuf::from(path), 8)],
         ..Default::default()
     };
-    state.rule_found = vec![
+    state.rule_found = HashMap::from([
         (
             "here".into(),
-            "Browser cache".into(),
-            preview(r"C:\Users\U\Cache\data"),
+            ("Browser cache".into(), preview(r"C:\Users\U\Cache\data")),
         ),
         (
             "elsewhere".into(),
-            "Other cache".into(),
-            preview(r"C:\Users\u\Cache2\data"),
+            ("Other cache".into(), preview(r"C:\Users\u\Cache2\data")),
         ),
-    ];
+    ]);
     let folder = Path::new(r"c:\Users\u\Cache");
     state.native_found = vec![(
         "native:python_bytecode".into(),

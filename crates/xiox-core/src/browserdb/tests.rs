@@ -83,7 +83,7 @@ fn hosts_in(path: &Path, table: &str, col: &str) -> Vec<String> {
 }
 
 fn none() -> Vec<String> {
-    Vec::new()
+    vec!["explorer.exe".into()]
 }
 
 fn chrome_running() -> Vec<String> {

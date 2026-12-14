@@ -25,7 +25,7 @@ pub struct Progress {
     /// MFT records read so far, all volumes together.
     pub records: AtomicU64,
     /// Set it to stop reading: the volume being read is abandoned.
-    pub cancel: AtomicBool,
+    pub cancel: std::sync::Arc<AtomicBool>,
 }
 
 /// One MFT entry, as [`DiskIndex::from_nodes`] takes it.

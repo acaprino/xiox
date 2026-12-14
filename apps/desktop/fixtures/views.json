@@ -8736,7 +8736,16 @@
         ],
         "bulk": true,
         "empty": null,
-        "notices": [],
+        "notices": [
+          {
+            "tone": "info",
+            "text": "58.31 GB found · 58.31 GB available · 0 B blocked · 13.48 GB selected",
+            "more": [
+              "Available includes unchecked items. Select Caution items individually.",
+              "Sizes are estimates. Shared files and overlapping rules may count the same space twice."
+            ]
+          }
+        ],
         "warnings": [],
         "actions": [
           {
@@ -15386,7 +15395,16 @@
         ],
         "bulk": false,
         "empty": null,
-        "notices": [],
+        "notices": [
+          {
+            "tone": "info",
+            "text": "58.31 GB found · 58.31 GB available · 0 B blocked · 13.48 GB selected",
+            "more": [
+              "Available includes unchecked items. Select Caution items individually.",
+              "Sizes are estimates. Shared files and overlapping rules may count the same space twice."
+            ]
+          }
+        ],
         "warnings": [],
         "actions": [
           {

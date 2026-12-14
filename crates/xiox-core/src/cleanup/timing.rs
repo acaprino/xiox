@@ -12,6 +12,8 @@ const WORTH_TELLING: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Timing {
+    /// Wall time includes waiting for the concurrent NTFS reader.
+    pub elapsed: Duration,
     /// The categories, the native entries and the rules.
     pub catalog: Duration,
     /// The search of the drives, when it ran.
@@ -24,7 +26,7 @@ fn told(time: Duration) -> String {
 
 impl Timing {
     pub(crate) fn total(&self) -> Duration {
-        self.catalog + self.drives.map_or(Duration::ZERO, |drives| drives.walk)
+        self.elapsed
     }
 
     /// The sentence under a long analysis; `None` for a short one.
@@ -74,27 +76,34 @@ mod tests {
     }
 
     #[test]
+    fn an_index_outlasting_the_catalog_counts_once() {
+        let drives = Effort { index: secs(8), walk: secs(2), ..effort(1, 1) };
+        let timing = Timing { elapsed: secs(10), catalog: secs(1), drives: Some(drives) };
+        assert!(timing.note().unwrap().starts_with("The analysis took 10 s"));
+    }
+
+    #[test]
     fn a_long_analysis_says_where_the_time_went() {
         for (timing, expected) in [
-            (Timing { catalog: secs(4), drives: None }, None),
-            (Timing { catalog: secs(2), drives: Some(Effort { walk: secs(2), ..Effort::default() }) }, None),
-            (Timing { catalog: secs(61), drives: None }, Some("The analysis took 1 min 01 s.")),
+            (Timing { elapsed: secs(4), catalog: secs(4), drives: None }, None),
+            (Timing { elapsed: secs(4), catalog: secs(2), drives: Some(Effort { walk: secs(2), ..Effort::default() }) }, None),
+            (Timing { elapsed: secs(61), catalog: secs(61), drives: None }, Some("The analysis took 1 min 01 s.")),
             (
-                Timing { catalog: secs(9), drives: Some(effort(2, 2)) },
+                Timing { elapsed: secs(41), catalog: secs(9), drives: Some(effort(2, 2)) },
                 Some(
                     "The analysis took 41 s: 9 s for the catalog, 32 s for the drives. The drives' index, read in 3 s, left 12,430 of \
                      301,224 folders to open. Checking 48,112 files took 8 s.",
                 ),
             ),
             (
-                Timing { catalog: secs(9), drives: Some(effort(0, 2)) },
+                Timing { elapsed: secs(41), catalog: secs(9), drives: Some(effort(0, 2)) },
                 Some(
                     "The analysis took 41 s: 9 s for the catalog, 32 s for the drives. No drive had an index to read (it takes \
                      administrator rights and NTFS), so every folder was opened: 12,430 folders. Checking 48,112 files took 8 s.",
                 ),
             ),
             (
-                Timing { catalog: secs(9), drives: Some(Effort { checked: 0, ..effort(1, 2) }) },
+                Timing { elapsed: secs(41), catalog: secs(9), drives: Some(Effort { checked: 0, ..effort(1, 2) }) },
                 Some("The analysis took 41 s: 9 s for the catalog, 32 s for the drives. 1 of 2 drives had an index to read; 12,430 folders were opened."),
             ),
         ] {
