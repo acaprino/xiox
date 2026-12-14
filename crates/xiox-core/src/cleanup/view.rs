@@ -511,7 +511,7 @@ impl CleanupState {
                         if item.id == crate::rustup_clean::ID {
                             if let Some(f) = found.filter(|f| !f.items.is_empty()) {
                                 for (i, name) in f.items.iter().enumerate() {
-                                    let version = crate::rustup_clean::selection(f, |j| j == i);
+                                    let version = crate::rustup_clean::selection(f, std::iter::once(i));
                                     let mut row = self.native_row(item, admin, Some(&version));
                                     row.id = self.toolchain_row(i);
                                     row.name = format!("Rust toolchain {name}");

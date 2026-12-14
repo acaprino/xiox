@@ -239,17 +239,18 @@ pub fn analyze(fs: &dyn RustupFs, env: &Env, cancel: &AtomicBool) -> NativeFound
 }
 
 /// Keep the names, locations and byte totals aligned for the rows the user chose.
-pub(crate) fn selection(found: &NativeFound, include: impl Fn(usize) -> bool) -> NativeFound {
+pub(crate) fn selection(found: &NativeFound, indices: impl Iterator<Item = usize>) -> NativeFound {
     let mut out = NativeFound::default();
-    for (i, (name, candidate)) in found.items.iter().zip(&found.candidates).enumerate() {
-        if include(i) {
-            out.items.push(name.clone());
-            out.candidates.push(candidate.clone());
-            out.files += candidate.files;
-            out.bytes = out.bytes.saturating_add(candidate.bytes);
-            out.count += 1;
-            out.detail.extend(found.detail.get(i).cloned());
-        }
+    for i in indices {
+        let Some((name, candidate)) = found.items.get(i).zip(found.candidates.get(i)) else {
+            continue;
+        };
+        out.items.push(name.clone());
+        out.candidates.push(candidate.clone());
+        out.files += candidate.files;
+        out.bytes = out.bytes.saturating_add(candidate.bytes);
+        out.count += 1;
+        out.detail.extend(found.detail.get(i).cloned());
     }
     out
 }
@@ -270,15 +271,7 @@ pub fn clean(
         out.note("RUSTUP_HOME not found.".into());
         return out;
     };
-    let fresh = match find_unused(fs, &home, cancel) {
-        Ok(list) => list,
-        Err(why) => {
-            out.failed += found.items.len() as u64;
-            out.note(why);
-            return out;
-        }
-    };
-    for name in &found.items {
+    for (i, name) in found.items.iter().enumerate() {
         if cancel.load(Ordering::Relaxed) {
             break;
         }
@@ -287,19 +280,31 @@ pub fn clean(
             out.note(format!("Skipped unsafe toolchain name: {name}"));
             continue;
         }
-        let Some(entry) = fresh.iter().find(|e| e.name.eq_ignore_ascii_case(name)) else {
-            out.note(format!("{name}: now protected or already removed, left alone."));
+        let Some(shown) = found.candidates.get(i) else {
+            out.note(format!("{name}: missing preview, left alone."));
             continue;
         };
-        let (before, _) = fs.dir_size(&entry.path, cancel);
+        // Re-read pins for each choice: uninstalling another toolchain can take time.
+        let fresh = match find_unused(fs, &home, cancel) {
+            Ok(list) => list,
+            Err(why) => {
+                out.failed += (found.items.len() - i) as u64;
+                out.note(why);
+                break;
+            }
+        };
+        let Some(entry) = fresh.iter().find(|e| e.name == *name && e.path == shown.path) else {
+            out.note(format!("{name}: now protected, moved or already removed, left alone."));
+            continue;
+        };
         if cancel.load(Ordering::Relaxed) {
             break;
         }
         match runner.uninstall(&entry.name) {
             Ok(()) => {
-                out.freed = out.freed.saturating_add(before);
+                out.freed = out.freed.saturating_add(shown.bytes);
                 out.removed += 1;
-                out.done.push(format!("{} ({})", entry.name, crate::sys::fmt_size(before)));
+                out.done.push(format!("{} ({})", entry.name, crate::sys::fmt_size(shown.bytes)));
             }
             Err(e) => {
                 out.failed += 1;
@@ -317,6 +322,7 @@ fn run_analyze(ctx: &NativeCtx) -> NativeFound {
 fn run_clean(ctx: &NativeCtx, found: &NativeFound) -> NativeCleaned {
     let runner = win::RealRustupRunner {
         rustup_exe: win::rustup_exe(ctx.env),
+        home: win::RealRustupFs(ctx.projects).rustup_home(ctx.env),
     };
     clean(&win::RealRustupFs(ctx.projects), &runner, ctx.env, found, ctx.cancel)
 }
@@ -365,9 +371,8 @@ mod win {
                 .get("rustup_home")
                 .map(PathBuf::from)
                 .or_else(|| env.get("userprofile").map(|p| Path::new(p).join(".rustup")))?;
-            std::fs::symlink_metadata(&dir)
-                .ok()
-                .filter(|md| md.is_dir() && !is_reparse(md))
+            crate::cleanup::cache_files::local_metadata(&dir)
+                .filter(|md| md.is_dir())
                 .map(|_| dir)
         }
 
@@ -463,6 +468,7 @@ mod win {
 
     pub struct RealRustupRunner {
         pub rustup_exe: Option<PathBuf>,
+        pub home: Option<PathBuf>,
     }
 
     impl RustupRunner for RealRustupRunner {
@@ -471,7 +477,9 @@ mod win {
                 .rustup_exe
                 .as_ref()
                 .ok_or_else(|| "rustup.exe not found in Cargo bin folder".to_string())?;
+            let home = self.home.as_ref().ok_or("RUSTUP_HOME is unavailable")?;
             let out = std::process::Command::new(exe)
+                .env("RUSTUP_HOME", home)
                 .args(["toolchain", "uninstall", name])
                 .stdin(std::process::Stdio::null())
                 .creation_flags(0x0800_0000) // CREATE_NO_WINDOW

@@ -198,7 +198,8 @@ mod win {
             let id: FILE_ID_INFO = info(handle, FileIdInfo)?;
             let basic: FILE_BASIC_INFO = info(handle, FileBasicInfo)?;
             let bytes = u64::try_from(standard_info(handle)?.end_of_file).unwrap_or_default();
-            let key = format!("{}:{:02x?}:{}:{}:{}:{bytes}", id.VolumeSerialNumber, id.FileId.Identifier, basic.CreationTime, basic.LastWriteTime, basic.ChangeTime);
+            let file_id = u128::from_le_bytes(id.FileId.Identifier);
+            let key = format!("{}:{file_id:032x}:{}:{}:{}:{bytes}", id.VolumeSerialNumber, basic.CreationTime, basic.LastWriteTime, basic.ChangeTime);
             Ok((key, bytes))
         };
         read().map_err(|e| format!("identity of {}: {e}", path.display()))

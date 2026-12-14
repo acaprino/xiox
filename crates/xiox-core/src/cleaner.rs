@@ -62,12 +62,15 @@ pub fn targets(index: usize) -> Vec<Target> {
 }
 
 pub(crate) fn targets_for(index: usize, env: &Env) -> Vec<Target> {
-    let (Some(win), Some(local), Some(program_data), Some(temp)) = (
-        env.get("windir"), env.get("localappdata"), env.get("programdata"), crate::autoclean::trusted_temp(env)
-    ) else {
-        return Vec::new();
-    };
-    targets_in(index, Path::new(win), Path::new(local), Path::new(program_data), &temp)
+    // A missing root excludes only its own targets. Never pass a relative path to the walk.
+    let win = Path::new(env.get("windir").unwrap_or_default());
+    let local = Path::new(env.get("localappdata").unwrap_or_default());
+    let data = Path::new(env.get("programdata").unwrap_or_default());
+    let temp = crate::autoclean::trusted_temp(env).unwrap_or_default();
+    targets_in(index, win, local, data, &temp)
+        .into_iter()
+        .filter(|target| target.dir.is_absolute())
+        .collect()
 }
 
 pub(crate) fn targets_in(index: usize, win: &Path, local: &Path, progdata: &Path, temp: &Path) -> Vec<Target> {
@@ -328,6 +331,17 @@ mod tests {
         assert!(filtered.files.is_empty());
         let all = scan(false);
         assert_eq!((all.recent_bytes, all.bytes), (0, 5));
+    }
+
+    #[test]
+    fn manual_temp_uses_only_a_trusted_profile_and_is_independent_of_system_roots() {
+        let mut env = xiox_rules::Env::default();
+        env.0.insert("temp".into(), r"D:\work".into());
+        assert!(super::targets_for(1, &env).is_empty());
+        env.0.insert("userprofile".into(), r"C:\Users\user".into());
+        env.0.insert("localappdata".into(), r"C:\Users\user\AppData\Local".into());
+        assert_eq!(super::targets_for(1, &env)[0].dir, std::path::Path::new(r"C:\Users\user\AppData\Local\Temp"));
+        assert!(super::targets_for(2, &env).is_empty());
     }
 
     #[test]

@@ -472,17 +472,14 @@ impl CleanupState {
         let env = self.rules.as_ref().map(|r| r.env.clone());
         let drive_scan = if also_clean {
             if self.clean_view == CleanView::Analyzed && !self.drive_selected.is_empty() {
-                let groups = self
-                    .drive_selected
-                    .iter()
-                    .filter_map(|&i| self.drive_found.groups.get(i))
-                    .filter(|g| !g.files.is_empty())
-                    .map(|g| global::CleanGroup {
-                        folder: g.folder.clone(),
-                        kind_label: g.kind.label(),
-                        files: g.files.clone(),
+                let groups = self.drive_selected.iter().filter_map(|&i| {
+                    let group = self.drive_found.groups.get_mut(i)?;
+                    (!group.files.is_empty()).then(|| global::CleanGroup {
+                        folder: group.folder.clone(),
+                        kind_label: group.kind.label(),
+                        files: std::mem::take(&mut group.files),
                     })
-                    .collect::<Vec<_>>();
+                }).collect::<Vec<_>>();
                 (!groups.is_empty()).then_some(global::DriveJob::Clean { groups })
             } else {
                 None
@@ -527,25 +524,23 @@ impl CleanupState {
         self.catalog_changed = false;
         self.cleaned = vec![None; self.clean_sel.len()];
         self.rule_cleaned.clear();
-        // Voci con anteprima obbligatoria (PATH): con «Pulizia» agiscono solo su
-        // ciò che l'ultima «Analisi» ha mostrato, se la vista è ancora quella.
-        let previews: std::collections::HashMap<String, native::NativeFound> =
-            if also_clean && self.clean_view == CleanView::Analyzed {
-                self.native_found
-                    .iter()
-                    .filter(|(k, _, _)| self.rule_sel.contains(k))
-                    .map(|(k, _, f)| {
-                        let found = if k == crate::rustup_clean::KEY {
-                            crate::rustup_clean::selection(f, |i| self.toolchains.contains(&i))
-                        } else {
-                            f.clone()
-                        };
-                        (k.clone(), found)
-                    })
-                    .collect()
-            } else {
-                std::collections::HashMap::new()
-            };
+        // A native cleaner only receives candidates from the displayed analysis.
+        let previews = if also_clean && self.clean_view == CleanView::Analyzed {
+            std::mem::take(&mut self.native_found).into_iter()
+                .filter(|(k, _, _)| self.rule_sel.contains(k))
+                .map(|(key, _, found)| {
+                    let found = if key == crate::rustup_clean::KEY {
+                        let indices = (0..found.items.len()).filter(|i| self.toolchains.contains(i));
+                        crate::rustup_clean::selection(&found, indices)
+                    } else {
+                        found
+                    };
+                    (key, found)
+                })
+                .collect()
+        } else {
+            HashMap::new()
+        };
         self.drive_scan_id = NEXT_DRIVE_SCAN.fetch_add(1, Ordering::Relaxed);
         self.drive_found = global::Scan::default();
         self.drive_ran = false;
@@ -1430,7 +1425,7 @@ impl CleanupState {
         keys
     }
 
-    fn analysis_ready(&self) -> bool {
+    pub(crate) fn analysis_ready(&self) -> bool {
         self.clean_view == CleanView::Analyzed && self.clean_end == Some(CleanEnd::Done)
             && !self.catalog_changed
     }
@@ -1678,7 +1673,7 @@ fn real_job(job: CleanJob, outbox: Outbox<CleanMsg>) {
         natives_last,
         dynamic,
         env,
-        previews,
+        mut previews,
         mut categories,
         mut rule_previews,
         only_old,
@@ -1755,6 +1750,7 @@ fn real_job(job: CleanJob, outbox: Outbox<CleanMsg>) {
         } else {
             if has_drive_analyze {
                 for (path, _) in &f.files {
+                    if cancel.load(Ordering::Relaxed) { break; }
                     covered.insert_canonical(path);
                 }
             }
@@ -1777,17 +1773,18 @@ fn real_job(job: CleanJob, outbox: Outbox<CleanMsg>) {
             scale((cats.len() + k) as f32 / total),
         ));
     };
-    let previews = |item: &native::NativeItem| previews.get(&rules::native_key(item)).cloned();
+    let mut take_preview = |item: &native::NativeItem| previews.remove(&rules::native_key(item));
     native::run_natives(
         &natives,
         also_clean,
         &nctx,
-        &previews,
+        &mut take_preview,
         &processes,
         &nprogress,
         &mut |item, f, done| {
             if has_drive_analyze {
                 for candidate in &f.candidates {
+                    if cancel.load(Ordering::Relaxed) { break; }
                     covered.insert_canonical(&candidate.path);
                 }
             }
@@ -1821,6 +1818,7 @@ fn real_job(job: CleanJob, outbox: Outbox<CleanMsg>) {
         &mut |key, label, f, done| {
             if has_drive_analyze {
                 for (path, _) in &f.files {
+                    if cancel.load(Ordering::Relaxed) { break; }
                     covered.insert_canonical(path);
                 }
             }
@@ -1856,12 +1854,13 @@ fn real_job(job: CleanJob, outbox: Outbox<CleanMsg>) {
         &natives_last,
         also_clean,
         &nctx,
-        &previews,
+        &mut take_preview,
         &processes,
         &lprogress,
         &mut |item, f, done| {
             if has_drive_analyze {
                 for candidate in &f.candidates {
+                    if cancel.load(Ordering::Relaxed) { break; }
                     covered.insert_canonical(&candidate.path);
                 }
             }

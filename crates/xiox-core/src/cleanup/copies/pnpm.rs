@@ -1,4 +1,4 @@
-//! Additional stores outside the standard LocalAppData locations handled by pnpm.xml.
+//! Package stores must be handled as pairs. pnpm.xml covers only the metadata cache.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -13,8 +13,9 @@ use xiox_rules::Env;
 pub(super) fn stores(env: &Env, drives: Vec<PathBuf>) -> Vec<PathBuf> {
     let mut paths = BTreeSet::new();
     let home = env.get("userprofile").map(PathBuf::from);
-    for root in drives.into_iter().chain(home) {
-        let store = root.join(".pnpm-store");
+    let local = env.get("localappdata").map(|dir| Path::new(dir).join(r"pnpm\store"));
+    let stores = drives.into_iter().chain(home).map(|root| root.join(".pnpm-store"));
+    for store in stores.chain(local) {
         if !local_metadata(&store).is_some_and(|md| md.is_dir()) {
             continue;
         }
@@ -34,9 +35,21 @@ pub(super) fn stores(env: &Env, drives: Vec<PathBuf>) -> Vec<PathBuf> {
 }
 
 const PARTS: [&str; 2] = ["files", "index"];
+const RECOVERY_PREFIX: &str = "xiox-pnpm-";
+
+pub(super) fn recovery_folder(root: &Path) -> Option<PathBuf> {
+    if !local_metadata(root)?.is_dir() {
+        return None;
+    }
+    directories(root).find(|dir| dir.file_name().and_then(|s| s.to_str())
+        .is_some_and(|s| s.starts_with(RECOVERY_PREFIX)))
+}
 
 /// The version directory can contain unrelated data. Only its two verified children may move.
 pub(super) fn inspect_pair(root: &Path, ctx: &NativeCtx) -> Option<(String, tree::TreeSize)> {
+    if recovery_folder(root).is_some() {
+        return None;
+    }
     let mut size = tree::TreeSize::default();
     let mut key = xiox_model::path_key(root);
     for part in PARTS {
@@ -54,7 +67,7 @@ pub(super) fn inspect_pair(root: &Path, ctx: &NativeCtx) -> Option<(String, tree
 pub(super) fn recycle_pair(
     root: &Path, expected: &str, ctx: &NativeCtx, trash: &dyn Trash, running: &dyn Fn() -> bool,
 ) -> Result<(), String> {
-    let stage = root.join(format!("xiox-pnpm-{}", std::process::id()));
+    let stage = root.join(format!("{RECOVERY_PREFIX}{}", std::process::id()));
     fs::create_dir(&stage).map_err(|e| format!("Cannot prepare {}: {e}", stage.display()))?;
     let mut moved = 0;
     let result = (|| {

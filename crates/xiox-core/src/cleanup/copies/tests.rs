@@ -138,6 +138,31 @@ fn codex_respects_each_current_link_and_rechecks_it_before_recycling() {
 }
 
 #[test]
+fn pnpm_in_local_app_data_requires_both_parts_and_rolls_back_on_cancellation() {
+    let mut f = Fixture::new();
+    let local = f.root.join("Local");
+    f.env.0.insert("localappdata".into(), local.display().to_string());
+    let ctx = f.ctx();
+    let root = local.join(r"pnpm\store\v10");
+    write(&root.join("files/ab").join("c".repeat(126)), "pkg");
+    let paths = pnpm::stores(ctx.env, vec![]);
+    assert_eq!(paths, [root.clone()]);
+    assert_eq!(measure(&ctx, Kind::Pnpm, paths.clone()).count, 0);
+    write(&root.join("index/ab").join(format!("{}-pkg@1.json", "d".repeat(62))), "{}");
+    let found = measure(&ctx, Kind::Pnpm, paths);
+    assert_eq!(found.count, 1);
+    let bin = TestBin(f.root.join("bin"));
+    let result = pnpm::recycle_pair(&root, &found.items[0], &ctx, &bin, &|| !root.join("files").exists());
+    assert!(result.is_err());
+    assert!(root.join("files").exists() && root.join("index").exists());
+    assert!(!bin.0.exists());
+    fs::create_dir(root.join("xiox-pnpm-123")).unwrap();
+    let interrupted = measure(&ctx, Kind::Pnpm, vec![root]);
+    assert_eq!(interrupted.count, 0);
+    assert!(interrupted.detail[0].contains("xiox-pnpm-123"));
+}
+
+#[test]
 fn pnpm_finds_home_and_drive_stores_without_touching_projects_or_unrelated_files() {
     let f = Fixture::new();
     let ctx = f.ctx();

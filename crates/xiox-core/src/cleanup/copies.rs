@@ -98,6 +98,12 @@ fn measure(ctx: &NativeCtx, kind: Kind, mut candidates: Vec<PathBuf>) -> NativeF
             });
         } else {
             found.skipped += 1;
+            if matches!(kind, Kind::Pnpm) {
+                if let Some(recovery) = pnpm::recovery_folder(&path) {
+                    found.detail.push(format!("Interrupted pnpm cleanup. Check {} before retrying.", recovery.display()));
+                    continue;
+                }
+            }
             found
                 .detail
                 .push(format!("Skipped {} (unverified contents)", path.display()));
@@ -271,7 +277,7 @@ pub(crate) fn items() -> [NativeItem; 4] {
             PNPM_ID,
             PNPM,
             "pnpm stores on local drives",
-            "Finds package files and indexes in .pnpm-store under your profile and at the root of each local fixed drive.",
+            "Finds paired package files and indexes in LocalAppData, your profile and each local fixed drive. Leaves projects and unrecognized stores untouched.",
             "Close Node and pnpm first. Packages and indexes go to the Recycle Bin together in a recovery folder and may need downloading again. Hard links can reduce the space recovered.",
             |ctx| analyze(ctx, Kind::Pnpm),
             |ctx, found| clean(ctx, Kind::Pnpm, found, &SystemTrash, &|| busy(PNPM)),

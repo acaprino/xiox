@@ -138,7 +138,7 @@ pub fn run_natives(
     chosen: &[NativeItem],
     also_clean: bool,
     ctx: &NativeCtx,
-    previews: &dyn Fn(&NativeItem) -> Option<NativeFound>,
+    previews: &mut dyn FnMut(&NativeItem) -> Option<NativeFound>,
     processes: &dyn Fn() -> Vec<String>,
     progress: &dyn Fn(usize, String),
     emit: &mut dyn FnMut(&NativeItem, NativeFound, Option<NativeCleaned>),
@@ -233,7 +233,7 @@ mod tests {
         let ctx = NativeCtx { env: &env, cancel: &cancel, guard: &guard, projects: None };
         let procs: Vec<String> = procs.iter().map(|s| s.to_string()).collect();
         let mut out = Vec::new();
-        run_natives(chosen, also_clean, &ctx, &|_| preview.clone(), &|| procs.clone(), &|_, _| {}, &mut |i, f, c| out.push((i.id.to_string(), f, c)));
+        run_natives(chosen, also_clean, &ctx, &mut |_| preview.clone(), &|| procs.clone(), &|_, _| {}, &mut |i, f, c| out.push((i.id.to_string(), f, c)));
         out
     }
 

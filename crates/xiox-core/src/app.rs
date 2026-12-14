@@ -205,7 +205,11 @@ impl Core {
             SectionId::Cleanup => {
                 let active = self.cleanup.busy();
                 let cleaning = self.cleanup.cleaning();
+                let ready = self.cleanup.analysis_ready();
                 self.cleanup.poll();
+                if ready && !self.cleanup.analysis_ready() {
+                    self.storage_preview = None;
+                }
                 if active && !self.cleanup.busy() {
                     self.storage_preview = None;
                     if cleaning {
