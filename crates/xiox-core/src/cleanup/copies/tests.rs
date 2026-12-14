@@ -80,8 +80,8 @@ struct TestBin(PathBuf);
 fn junction(link: &Path, target: &Path) {
     let status = std::process::Command::new("cmd")
         .args(["/d", "/c", "mklink", "/J"])
-        .arg(link)
-        .arg(target)
+        .arg(normalize_path(link))
+        .arg(normalize_path(target))
         .status()
         .unwrap();
     assert!(status.success());
