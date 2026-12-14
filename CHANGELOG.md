@@ -3,6 +3,14 @@
 One section per release, newest first: `## <version>` and what changed for whoever uses the app. The section of the
 version the files hold is the release's notes on GitHub; the pull request into main is refused without it.
 
+## 0.7.0
+
+- **Cleanup** now finds older Codex releases and pnpm stores in Local AppData, your profile and the roots of local drives. It keeps active Codex versions and moves each verified pair of pnpm package files and indexes to the Recycle Bin together. Project folders stay in place.
+- Choose individual **Rust toolchains** for removal. Xiox checks the default toolchain, overrides and pins in known projects again before uninstalling. Projects outside the configured folders and the last Developers scan may still need to download a toolchain again.
+- **Cleanup** shows how much space it found, how much is available and why some files are blocked. Changing the temporary file age filter requires a fresh analysis. Cleanup skips new or changed files in the scanned caches and leaves Chrome’s offline site data alone.
+- **Storage** includes verified matches from **All drives** in folder previews and flags partial measurements. Files beyond the verification limit remain visible but cannot be selected.
+- Cancelling a scan now interrupts the NTFS index read and the temporary folder search. Large directories are read in smaller batches, and the reported scan time includes the wait for the disk index.
+
 ## 0.6.0
 
 - New **Programs** section: uninstall desktop programs and Microsoft Store apps completely. Xiox runs the program's own uninstaller (quietly, if you choose), or removes the Store app for your account, then lists what it left behind: files and folders, registry keys and values, services and scheduled tasks. You review the list and choose what goes. Leftovers are backed up first and files go to the Recycle Bin, both on by default. **Remove without uninstaller** handles a program whose uninstaller is missing or broken.
