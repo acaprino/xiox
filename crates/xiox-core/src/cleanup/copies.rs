@@ -117,7 +117,7 @@ fn clean(
     kind: Kind,
     found: &NativeFound,
     trash: &dyn Trash,
-    running: &dyn Fn() -> bool,
+    running: &dyn Fn(&std::path::Path) -> bool,
 ) -> NativeCleaned {
     let mut done = NativeCleaned::default();
     let mut shown: HashSet<_> = found.items.iter().map(String::as_str).collect();
@@ -161,12 +161,17 @@ fn clean(
         if ctx.cancel.load(Ordering::Relaxed) {
             break;
         }
-        if running() {
+        if running(&path) {
+            // Codex is judged release by release: the others can still go.
+            if matches!(kind, Kind::Codex) {
+                done.note(format!("Skipped {}: Codex is running from it.", path.display()));
+                continue;
+            }
             done.note("Skipped because the application is running.".into());
             break;
         }
         let recycled = if matches!(kind, Kind::Pnpm) {
-            pnpm::recycle_pair(&path, &key, ctx, trash, running)
+            pnpm::recycle_pair(&path, &key, ctx, trash, &|| running(&path))
         } else {
             trash.to_bin(&path)
         };
@@ -253,7 +258,7 @@ pub(crate) fn items() -> [NativeItem; 4] {
             "Finds plugin versions that have been orphaned for at least 14 days and are no longer installed.",
             "Close Claude Code first. Selected versions go to the Recycle Bin.",
             |ctx| analyze(ctx, Kind::Version),
-            |ctx, found| clean(ctx, Kind::Version, found, &SystemTrash, &|| busy(CLAUDE)),
+            |ctx, found| clean(ctx, Kind::Version, found, &SystemTrash, &|_| busy(CLAUDE)),
         ),
         item(
             MARKETPLACES_ID,
@@ -262,16 +267,22 @@ pub(crate) fn items() -> [NativeItem; 4] {
             "Finds local clones of remote marketplaces with no installed plugin loaded from inside the clone.",
             "Close Claude Code first. Catalogs go to the Recycle Bin. Restore them or refresh marketplaces in Claude Code before browsing or installing plugins.",
             |ctx| analyze(ctx, Kind::Marketplace),
-            |ctx, found| clean(ctx, Kind::Marketplace, found, &SystemTrash, &|| busy(CLAUDE)),
+            |ctx, found| clean(ctx, Kind::Marketplace, found, &SystemTrash, &|_| busy(CLAUDE)),
         ),
         item(
             CODEX_ID,
-            CODEX,
+            // Codex keeps a daemon running: a name would block this entry for good. `clean` asks
+            // each release whether a process runs from it (`codex::in_use`).
+            &[],
             "Old Codex versions",
             "Finds older standalone and app server releases. Keeps the active version of each package and every newer version.",
-            "Close Codex first. Older releases go to the Recycle Bin. Restoring a previous version may require another download.",
+            "A release that Codex is still running from is skipped. Older releases go to the Recycle Bin. Restoring a previous version may require another download.",
             |ctx| analyze(ctx, Kind::Codex),
-            |ctx, found| clean(ctx, Kind::Codex, found, &SystemTrash, &|| busy(CODEX)),
+            |ctx, found| {
+                clean(ctx, Kind::Codex, found, &SystemTrash, &|release| {
+                    codex::in_use(release, &crate::rules::process_images(), CODEX)
+                })
+            },
         ),
         item(
             PNPM_ID,
@@ -280,7 +291,7 @@ pub(crate) fn items() -> [NativeItem; 4] {
             "Finds paired package files and indexes in LocalAppData, your profile and each local fixed drive. Leaves projects and unrecognized stores untouched.",
             "Close Node and pnpm first. Packages and indexes go to the Recycle Bin together in a recovery folder. The next pnpm install may download packages again. Hard links can reduce the space recovered.",
             |ctx| analyze(ctx, Kind::Pnpm),
-            |ctx, found| clean(ctx, Kind::Pnpm, found, &SystemTrash, &|| busy(PNPM)),
+            |ctx, found| clean(ctx, Kind::Pnpm, found, &SystemTrash, &|_| busy(PNPM)),
         ),
     ]
 }

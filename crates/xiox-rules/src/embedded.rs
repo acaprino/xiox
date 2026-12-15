@@ -207,7 +207,7 @@ pub fn embedded(env: &Env) -> (Vec<Cleaner>, Vec<String>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::collect::running;
+    use crate::collect::{blocking, running};
     use std::collections::HashMap;
 
     fn load() -> (Vec<Cleaner>, Vec<String>) {
@@ -351,6 +351,22 @@ mod tests {
         assert!(running(c, &["notepad.exe".to_string()]).is_empty());
     }
 
+    /// Codex keeps a daemon running in the background. Only the options that need Codex closed
+    /// wait for it: the cache, the logs and the archived sessions do not.
+    #[test]
+    fn codex_cleaner_blocks_only_what_needs_codex_closed() {
+        let (cleaners, _) = load();
+        let c = cleaners.iter().find(|c| c.id == "ai_codex").expect("cleaner ai_codex");
+        assert!(c.running.is_empty());
+        let gated: Vec<&str> = c
+            .options
+            .iter()
+            .filter(|o| !blocking(c, o, &["Codex.exe".to_string()]).is_empty())
+            .map(|o| o.id.as_str())
+            .collect();
+        assert_eq!(gated, ["temp", "history", "sessions", "session_index", "log_db"]);
+    }
+
     /// I primi 10 file (quelli di partenza, tolto il duplicato `bbag_crash`)
     /// hanno solo le opzioni indicate: i testi corretti non tolgono opzioni né
     /// azioni, e le aggiunte (codex, cargo, go, npm, shader) sono contate qui.
@@ -358,7 +374,7 @@ mod tests {
     fn xml_structure_unchanged() {
         let expected: [(&str, usize, usize, &[&str]); 10] = [
             ("ai_claude_code", 7, 17, &[]),
-            ("ai_codex", 7, 10, &[]),
+            ("ai_codex", 8, 10, &["temp"]),
             ("ai_gemini_cli", 4, 5, &[]),
             ("ai_opencode", 3, 3, &[]),
             ("bbag_cargo", 5, 5, &[]),

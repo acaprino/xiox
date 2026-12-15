@@ -6,8 +6,23 @@ use std::path::{Path, PathBuf};
 use super::super::cache_files::local_metadata;
 use super::store::{directories, read_small};
 use crate::claude_versions::{parse_semver, SemVer};
+use crate::rules::{running_among, ProcessImage};
 use xiox_model::{normalize_path, path_key};
+use xiox_project::key_within;
 use xiox_rules::Env;
+
+/// A release is in use while a process runs from inside it. One of `codex` (process names) whose
+/// image Windows will not name counts for every release, and so does a failed snapshot
+/// (`images` empty): Codex's daemon always runs, from the current release, so its name alone
+/// says nothing about an older one.
+pub(super) fn in_use(release: &Path, images: &[ProcessImage], codex: &[&str]) -> bool {
+    let release = path_key(release);
+    images.is_empty()
+        || images.iter().any(|(name, image)| match image {
+            Some(image) => key_within(&path_key(image), &release),
+            None => !running_among(codex, std::slice::from_ref(name)).is_empty(),
+        })
+}
 
 pub(super) fn old_releases(env: &Env, skipped: &mut Vec<String>) -> Vec<PathBuf> {
     let Some(home) = env.get("userprofile") else {

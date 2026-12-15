@@ -145,7 +145,7 @@ fn rule_paths(option: &Opt) -> impl Iterator<Item = ExcludeRule> + '_ {
 struct Protection<'a> {
     manual: PathExclusions,
     app_paths: PathExclusions,
-    apps: Vec<(&'a Cleaner, PathExclusions)>,
+    apps: Vec<(&'a Cleaner, &'a Opt, PathExclusions)>,
 }
 
 impl<'a> Protection<'a> {
@@ -155,12 +155,11 @@ impl<'a> Protection<'a> {
         let mut apps = Vec::new();
         for cleaner in world.cleaners {
             manual.extend(cleaner.options.iter().filter(|option| !option_eligible(cleaner, option)).flat_map(rule_paths));
-            if cleaner.running.is_empty() {
-                continue;
+            for option in cleaner.options.iter().filter(|option| cleaner.gate(option).next().is_some()) {
+                let paths: Vec<_> = rule_paths(option).collect();
+                apps.push((cleaner, option, PathExclusions::new(&paths, world.env)));
+                app_paths.extend(paths);
             }
-            let paths: Vec<_> = cleaner.options.iter().flat_map(rule_paths).collect();
-            apps.push((cleaner, PathExclusions::new(&paths, world.env)));
-            app_paths.extend(paths);
         }
         Self { manual: PathExclusions::new(&manual, world.env), app_paths: PathExclusions::new(&app_paths, world.env), apps }
     }
@@ -171,8 +170,8 @@ impl<'a> Protection<'a> {
         }
         let active = processes();
         // A Windows process snapshot cannot be empty on success.
-        active.is_empty() || self.apps.iter().any(|(cleaner, paths)| {
-            paths.file(path) && !xiox_rules::running(cleaner, &active).is_empty()
+        active.is_empty() || self.apps.iter().any(|(cleaner, option, paths)| {
+            paths.file(path) && !xiox_rules::blocking(cleaner, option, &active).is_empty()
         })
     }
 }
@@ -236,7 +235,7 @@ fn run_in(
     }
     for cleaner in world.cleaners {
         for option in cleaner.options.iter().filter(|o| chosen.rule_selected(cleaner, o) && option_eligible(cleaner, o)) {
-            let runs = || !xiox_rules::running(cleaner, &(world.processes)()).is_empty();
+            let runs = || !xiox_rules::blocking(cleaner, option, &(world.processes)()).is_empty();
             if runs() {
                 report.skipped.push(format!("{} is running", cleaner.label));
                 continue;
@@ -313,6 +312,7 @@ mod tests {
             default_on: true,
             actions: vec![Action::Files { path: r"C:\x".into(), patterns: Vec::new(), recurse: true, remove_self: false, search: xiox_rules::Search::WalkFiles }],
             excludes: Vec::new(),
+            running: Vec::new(),
             unsupported: None,
         }
     }

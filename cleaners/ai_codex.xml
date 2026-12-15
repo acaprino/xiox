@@ -3,14 +3,20 @@
 <cleaner id="ai_codex" os="windows">
   <label>OpenAI Codex (AI)</label>
   <description>Selective cleanup of cache, logs, history, sessions and archived sessions.</description>
-  <running type="exe" os="windows" same_user="true">codex.exe</running>
+  <!-- Codex tiene un daemon sempre attivo: `running` sta solo nelle opzioni che lo vogliono chiuso.
+       Nelle altre i file aperti da Codex si saltano uno per uno. -->
   <option id="cache">
-    <label>Cache and temporary files</label>
-    <description>Deletes local caches and rebuildable temporary data.</description>
+    <label>Cache</label>
+    <description>Deletes local caches that Codex rebuilds.</description>
     <action command="delete" search="walk.all" path="%USERPROFILE%\.codex\cache"/>
+    <action command="delete" search="file" path="%USERPROFILE%\.codex\models_cache.json"/>
+  </option>
+  <option id="temp">
+    <label>Temporary files</label>
+    <description>Deletes the temporary folders of Codex sessions. Close Codex first, including in the background: open sessions use them.</description>
+    <running type="exe" os="windows" same_user="true">codex.exe</running>
     <action command="delete" search="walk.all" path="%USERPROFILE%\.codex\tmp"/>
     <action command="delete" search="walk.all" path="%USERPROFILE%\.codex\.tmp"/>
-    <action command="delete" search="file" path="%USERPROFILE%\.codex\models_cache.json"/>
   </option>
   <option id="logs">
     <label>Logs</label>
@@ -21,12 +27,14 @@
     <label>Prompt history</label>
     <description>Deletes the text history of prompts and interactions.</description>
     <warning>The prompt history will no longer be available.</warning>
+    <running type="exe" os="windows" same_user="true">codex.exe</running>
     <action command="delete" search="file" path="%USERPROFILE%\.codex\history.jsonl"/>
   </option>
   <option id="sessions">
     <label>Saved sessions</label>
     <description>Deletes the rollout files of active and saved sessions.</description>
     <warning>Irreversible deletion of local conversations. Databases may keep indexes or metadata.</warning>
+    <running type="exe" os="windows" same_user="true">codex.exe</running>
     <action command="delete" search="walk.all" path="%USERPROFILE%\.codex\sessions"/>
   </option>
   <option id="archived">
@@ -39,12 +47,14 @@
     <label>Session index (advanced)</label>
     <description>Deletes the local session index file.</description>
     <warning>You may lose references to the history. Other SQLite databases may still contain metadata.</warning>
+    <running type="exe" os="windows" same_user="true">codex.exe</running>
     <action command="delete" search="file" path="%USERPROFILE%\.codex\session_index.jsonl"/>
   </option>
   <option id="log_db">
     <label>Diagnostic databases (advanced)</label>
     <description>Deletes only Codex's diagnostic-log SQLite family, not the user-state one.</description>
     <warning>Make sure Codex is closed, including in the background. Do not select during a running session.</warning>
+    <running type="exe" os="windows" same_user="true">codex.exe</running>
     <action command="delete" search="glob" path="%USERPROFILE%\.codex\logs_*.sqlite*"/>
   </option>
 </cleaner>
