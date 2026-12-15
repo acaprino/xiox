@@ -171,6 +171,7 @@ fn profile_rule_reaches_collect_and_is_discarded_there_too() {
             search: Search::Winapp2,
         }],
         excludes: vec![],
+        running: vec![],
         unsupported: None,
     };
     let c = collect(&opt, &env, &|_| false);

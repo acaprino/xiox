@@ -473,6 +473,7 @@ pub fn to_cleaners_with(
                 default_on: false,
                 actions,
                 excludes,
+                running: Vec::new(),
                 unsupported: None,
             }],
         });

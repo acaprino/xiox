@@ -409,7 +409,7 @@ impl Processes {
             }
             return Some(format!("{s}: this option cannot be used"));
         }
-        let reason = self.reason(cleaner.running.iter().map(String::as_str));
+        let reason = self.reason(cleaner.gate(opt));
         if reason.is_some() && !self.0.is_empty() && matches!(cleaner.origin, Origin::CleanerMl("ai_claude_code")) {
             return Some("Close claude.exe or disable Claude in Chrome".into());
         }
@@ -420,10 +420,9 @@ impl Processes {
         self.reason(item.running.iter().copied())
     }
 
-    fn reason<'a>(&self, wanted: impl ExactSizeIterator<Item = &'a str>) -> Option<String> {
-        if wanted.len() == 0 {
-            return None;
-        }
+    fn reason<'a>(&self, wanted: impl Iterator<Item = &'a str>) -> Option<String> {
+        let mut wanted = wanted.peekable();
+        wanted.peek()?;
         if self.0.is_empty() {
             return Some(PROCESS_ERROR.into());
         }
@@ -923,7 +922,17 @@ pub fn reg_exists(item: &RegItem) -> bool {
 
 /// Nomi degli eseguibili in esecuzione (`claude.exe`, …), via ToolHelp.
 pub fn processes() -> Vec<String> {
-    win::processes()
+    win::snapshot().into_iter().map(|(_, name)| name).collect()
+}
+
+/// A running executable: its name and the full path of its image, `None` where Windows will not
+/// tell (a protected process, or one that ended meanwhile).
+pub type ProcessImage = (String, Option<PathBuf>);
+
+/// Like [`processes`], with where each executable runs from: for what is in use by its folder,
+/// not by its name. Empty when the snapshot failed.
+pub fn process_images() -> Vec<ProcessImage> {
+    win::snapshot().into_iter().map(|(pid, name)| (name, win::image_path(pid))).collect()
 }
 
 /// `true` se, aprendo `comps` (i componenti fin qui, l'ultimo è un
@@ -979,7 +988,10 @@ mod win {
         HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, HKEY_USERS, KEY_ENUMERATE_SUB_KEYS, KEY_QUERY_VALUE, KEY_READ,
         KEY_SET_VALUE, KEY_WOW64_64KEY, REG_LINK, REG_OPTION_OPEN_LINK,
     };
-    use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+    use windows_sys::Win32::System::Threading::{
+        GetCurrentProcess, OpenProcess, OpenProcessToken, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
+        PROCESS_QUERY_LIMITED_INFORMATION,
+    };
 
     use super::{classes_link_ok, enum_verdict, reg_parts, reg_text, split_parent, RegBackend};
 
@@ -1264,7 +1276,8 @@ mod win {
         }
     }
 
-    pub fn processes() -> Vec<String> {
+    /// Process id and executable name of every running process, via ToolHelp. Empty on failure.
+    pub fn snapshot() -> Vec<(u32, String)> {
         let mut out = Vec::new();
         // SAFETY: istantanea dei processi, chiusa sotto.
         let snap = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
@@ -1278,7 +1291,7 @@ mod win {
         let mut ok = unsafe { Process32FirstW(snap, &mut pe) } != 0;
         while ok {
             let len = pe.szExeFile.iter().position(|&c| c == 0).unwrap_or(pe.szExeFile.len());
-            out.push(String::from_utf16_lossy(&pe.szExeFile[..len]));
+            out.push((pe.th32ProcessID, String::from_utf16_lossy(&pe.szExeFile[..len])));
             // SAFETY: come sopra.
             ok = unsafe { Process32NextW(snap, &mut pe) } != 0;
         }
@@ -1290,6 +1303,24 @@ mod win {
         // SAFETY: handle dell'istantanea, chiuso una volta sola.
         unsafe { CloseHandle(snap) };
         out
+    }
+
+    /// Full Win32 path of the image of process `pid`, `None` if Windows refuses.
+    pub fn image_path(pid: u32) -> Option<std::path::PathBuf> {
+        use std::os::windows::ffi::OsStringExt;
+        // SAFETY: plain call; the handle is checked and closed below.
+        let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+        if process.is_null() {
+            return None;
+        }
+        // The longest path Windows gives, in UTF-16 units.
+        let mut buf = vec![0u16; 32_768];
+        let mut len = buf.len() as u32;
+        // SAFETY: `process` is open; `buf` has `len` writable units and `len` receives the count written.
+        let ok = unsafe { QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, buf.as_mut_ptr(), &mut len) };
+        // SAFETY: handle opened above, closed once.
+        unsafe { CloseHandle(process) };
+        (ok != 0).then(|| std::ffi::OsString::from_wide(&buf[..len as usize]).into())
     }
 }
 
@@ -1337,6 +1368,7 @@ mod tests {
             default_on: false,
             actions,
             excludes: vec![],
+            running: vec![],
             unsupported: None,
         }
     }
@@ -1602,6 +1634,36 @@ mod tests {
         assert_eq!(done.removed, 0);
         assert!(dir.join("a.tmp").exists());
         assert!(done.notes.iter().any(|n| n.contains("Close claude.exe")), "{:?}", done.notes);
+    }
+
+    /// Codex keeps a daemon running in the background: only the options that need Codex closed wait for it.
+    #[test]
+    fn codex_running_blocks_only_the_options_that_need_it_closed() {
+        let (cleaners, _) = xiox_rules::embedded(&Env::default());
+        let codex = cleaners.iter().find(|c| c.id == "ai_codex").unwrap();
+        let running = ["explorer.exe".to_string(), "codex.exe".to_string()];
+        let waiting: Vec<&str> = codex
+            .options
+            .iter()
+            .filter(|o| blocked(codex, o, &running).is_some())
+            .map(|o| o.id.as_str())
+            .collect();
+        assert_eq!(waiting, ["temp", "history", "sessions", "session_index", "log_db"]);
+        assert!(codex.options.iter().all(|o| blocked(codex, o, &["explorer.exe".into()]).is_none()));
+    }
+
+    #[test]
+    fn option_with_its_own_process_is_blocked_alone() {
+        let free = opt(vec![]);
+        let mut gated = opt(vec![]);
+        gated.running = vec!["tool.exe".into()];
+        let c = cleaner(&[], vec![free.clone(), gated.clone()]);
+        let running = ["Tool.EXE".to_string()];
+        assert_eq!(blocked(&c, &free, &running), None);
+        assert_eq!(blocked(&c, &gated, &running).as_deref(), Some("Close tool.exe to clean"));
+        // A failed snapshot blocks only what has a process to check.
+        assert_eq!(blocked(&c, &free, &[]), None);
+        assert_eq!(blocked(&c, &gated, &[]).as_deref(), Some(PROCESS_ERROR));
     }
 
     #[test]

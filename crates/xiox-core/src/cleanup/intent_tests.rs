@@ -72,6 +72,7 @@ pub(super) fn opt(id: &str, label: &str, description: &str) -> Opt {
         default_on: false,
         actions: vec![],
         excludes: vec![],
+        running: vec![],
         unsupported: None,
     }
 }

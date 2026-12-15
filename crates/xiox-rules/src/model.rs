@@ -543,8 +543,16 @@ pub struct Cleaner {
     pub group: String,
     pub origin: Origin,
     pub description: String,
+    /// Processi che bloccano ogni opzione finché sono attivi.
     pub running: Vec<String>,
     pub options: Vec<Opt>,
+}
+
+impl Cleaner {
+    /// I processi che bloccano `opt`: quelli del cleaner e quelli della sola opzione.
+    pub fn gate<'a>(&'a self, opt: &'a Opt) -> impl Iterator<Item = &'a str> {
+        self.running.iter().chain(&opt.running).map(String::as_str)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -557,6 +565,8 @@ pub struct Opt {
     pub actions: Vec<Action>,
     /// File che la raccolta deve lasciare (Winapp2 `ExcludeKey`).
     pub excludes: Vec<ExcludeRule>,
+    /// Processi che bloccano solo questa opzione, oltre a quelli di [`Cleaner::running`].
+    pub running: Vec<String>,
     /// Motivo per cui l'opzione compare disattivata ("non supportato").
     pub unsupported: Option<String>,
 }

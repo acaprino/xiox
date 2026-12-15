@@ -52,27 +52,7 @@ pub fn parse_cleaner(xml: &str, origin: &'static str, env: &Env) -> Result<Clean
         .to_string();
 
     let vars = read_vars(root, env);
-    // Una guardia di sicurezza non sparisce in silenzio: un `<running>` di un tipo
-    // che non si gestisce (es. `pathname`) rende non supportate tutte le opzioni.
-    let bad_running: Option<String> = root
-        .descendants()
-        .filter(|n| n.has_tag_name("running") && os_ok(n.attribute("os")))
-        .find_map(|n| match n.attribute("type").map(str::trim) {
-            Some("exe") => None,
-            other => Some(format!("process type “{}”", other.unwrap_or(""))),
-        });
-    let running = root
-        .descendants()
-        .filter(|n| n.has_tag_name("running"))
-        .filter(|n| n.attribute("type").map(str::trim) == Some("exe") && os_ok(n.attribute("os")))
-        .map(text)
-        .filter(|t| !t.is_empty())
-        .fold(Vec::new(), |mut acc, t| {
-            if !acc.contains(&t) {
-                acc.push(t);
-            }
-            acc
-        });
+    let (running, bad_running) = read_running(root);
     let options = root
         .children()
         .filter(|n| n.has_tag_name("option"))
@@ -88,6 +68,28 @@ pub fn parse_cleaner(xml: &str, origin: &'static str, env: &Env) -> Result<Clean
         running,
         options,
     })
+}
+
+/// I `<running type="exe">` figli diretti di `node` validi per Windows, senza doppioni: quelli
+/// del `<cleaner>` bloccano ogni opzione, quelli di un'`<option>` solo quell'opzione (ciò che si
+/// può togliere anche a programma aperto non li dichiara). Il secondo valore è il motivo se uno
+/// è di un tipo che non si gestisce (es. `pathname`): una guardia di sicurezza non sparisce in
+/// silenzio, rende non supportate le opzioni che copre.
+fn read_running(node: Node) -> (Vec<String>, Option<String>) {
+    let mut names = Vec::new();
+    let mut bad = None;
+    for n in node.children().filter(|n| n.has_tag_name("running") && os_ok(n.attribute("os"))) {
+        match n.attribute("type").map(str::trim) {
+            Some("exe") => {
+                let name = text(n);
+                if !name.is_empty() && !names.contains(&name) {
+                    names.push(name);
+                }
+            }
+            other => bad = bad.or(Some(format!("process type “{}”", other.unwrap_or("")))),
+        }
+    }
+    (names, bad)
 }
 
 /// Senza `os` vale per Windows.
@@ -140,7 +142,8 @@ fn parse_option(
     }
     let id = node.attribute("id").map(str::trim).filter(|s| !s.is_empty())?;
     let mut actions = Vec::new();
-    let mut reasons: Vec<String> = extra_reason.map(str::to_string).into_iter().collect();
+    let (running, bad_running) = read_running(node);
+    let mut reasons: Vec<String> = extra_reason.map(str::to_string).into_iter().chain(bad_running).collect();
     for action in node
         .children()
         .filter(|n| n.has_tag_name("action") && os_ok(n.attribute("os")))
@@ -166,6 +169,7 @@ fn parse_option(
         default_on: false,
         actions,
         excludes: Vec::new(),
+        running,
         unsupported: (!reasons.is_empty())
             .then(|| format!("unsupported: {}", reasons.join(", "))),
     })
@@ -712,6 +716,29 @@ mod tests {
         </cleaner>"#;
         let c = parse_cleaner(xml, "x", &env(&[])).unwrap();
         assert!(opt(&c, "a").unsupported.is_none());
+    }
+
+    #[test]
+    fn running_inside_an_option_belongs_to_that_option() {
+        let xml = r#"<cleaner id="x"><label>X</label>
+          <running type="exe" os="windows">x.exe</running>
+          <option id="free"><label>A</label><action command="delete" search="file" path="%TEMP%\a"/></option>
+          <option id="gated"><label>B</label>
+            <running type="exe" os="windows">daemon.exe</running>
+            <running type="exe" os="linux">daemon</running>
+            <action command="delete" search="file" path="%TEMP%\b"/></option>
+          <option id="odd"><label>C</label>
+            <running type="pathname" os="windows">%TEMP%\x.lock</running>
+            <action command="delete" search="file" path="%TEMP%\c"/></option>
+        </cleaner>"#;
+        let c = parse_cleaner(xml, "x", &env(&[])).unwrap();
+        assert_eq!(c.running, vec!["x.exe"]);
+        assert!(opt(&c, "free").running.is_empty());
+        assert_eq!(opt(&c, "gated").running, vec!["daemon.exe"]);
+        assert_eq!(c.gate(opt(&c, "gated")).collect::<Vec<_>>(), ["x.exe", "daemon.exe"]);
+        // un tipo non gestito dentro un'opzione ferma solo quell'opzione
+        assert!(opt(&c, "free").unsupported.is_none() && opt(&c, "gated").unsupported.is_none());
+        assert!(opt(&c, "odd").unsupported.as_deref().unwrap().contains("process type"));
     }
 
     #[test]
