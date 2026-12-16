@@ -528,7 +528,7 @@ mod tests {
     fn job_quiet(_: CleanJob, out: Outbox<CleanMsg>) {
         out.send(CleanMsg::Done);
     }
-    fn scan_never(_: xiox_model::Settings, _: bool, _: Outbox<DevMsg>) {}
+    fn scan_never(_: xiox_model::Settings, _: bool, _: xiox_app::Cancel, _: Outbox<DevMsg>) {}
     fn dev_clean_never(_: DevCleanJob, _: Outbox<DevMsg>) {}
     fn dev_clean_quiet(_: DevCleanJob, out: Outbox<DevMsg>) {
         out.send(DevMsg::Cleaned(DevCleaned::default()));

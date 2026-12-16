@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cleaner id="edge_cache" os="windows">
+  <label>Microsoft Edge</label>
+  <description>Cached web resources in local Microsoft Edge profiles.</description>
+  <running type="exe" os="windows" same_user="true">msedge.exe</running>
+  <option id="cache">
+    <label>Microsoft Edge cache</label>
+    <description>Keeps history, bookmarks, cookies, passwords and site storage.</description>
+    <warning>Close Microsoft Edge. Pages may load more slowly on the next visit.</warning>
+    <action command="delete" search="walk.files" path="%LocalAppData%\Microsoft\Edge\User Data\Default\Cache\Cache_Data"/>
+    <action command="delete" search="walk.files" path="%LocalAppData%\Microsoft\Edge\User Data\Default\Code Cache"/>
+    <action command="delete" search="walk.files" path="%LocalAppData%\Microsoft\Edge\User Data\Default\GPUCache"/>
+    <action command="delete" search="walk.files" path="%LocalAppData%\Microsoft\Edge\User Data\Profile *\Cache\Cache_Data"/>
+    <action command="delete" search="walk.files" path="%LocalAppData%\Microsoft\Edge\User Data\Profile *\Code Cache"/>
+    <action command="delete" search="walk.files" path="%LocalAppData%\Microsoft\Edge\User Data\Profile *\GPUCache"/>
+  </option>
+</cleaner>

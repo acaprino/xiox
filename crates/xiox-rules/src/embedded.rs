@@ -6,7 +6,7 @@ use crate::model::{Cleaner, Env};
 
 /// Nome e testo di ogni cleaner inglobato. Il gruppo con cui compare
 /// nell'elenco lo dà [`group_of`] dal nome.
-const CLEANERS: [(&str, &str); 123] = [
+const CLEANERS: [(&str, &str); 127] = [
     ("ai_claude_code", include_str!("../../../cleaners/ai_claude_code.xml")),
     ("ai_codex", include_str!("../../../cleaners/ai_codex.xml")),
     ("ai_gemini_cli", include_str!("../../../cleaners/ai_gemini_cli.xml")),
@@ -130,6 +130,10 @@ const CLEANERS: [(&str, &str); 123] = [
     ("ubisoft_connect", include_str!("../../../cleaners/ubisoft_connect.xml")),
     ("vlc", include_str!("../../../cleaners/vlc.xml")),
     ("zoom", include_str!("../../../cleaners/zoom.xml")),
+    ("chrome_cache", include_str!("../../../cleaners/chrome_cache.xml")),
+    ("edge_cache", include_str!("../../../cleaners/edge_cache.xml")),
+    ("brave_cache", include_str!("../../../cleaners/brave_cache.xml")),
+    ("firefox_cache", include_str!("../../../cleaners/firefox_cache.xml")),
 ];
 
 /// Gruppo di un cleaner inglobato, dal nome: le voci di Windows, i browser e
@@ -138,7 +142,7 @@ const CLEANERS: [(&str, &str); 123] = [
 fn group_of(name: &str) -> Option<&'static str> {
     match name {
         "windows_extra" | "bbag_shader" => Some("Windows"),
-        "safari" | "arc_browser" | "zen_browser" | "thunderbird" => Some("Browser"),
+        "chrome_cache" | "edge_cache" | "brave_cache" | "firefox_cache" | "safari" | "arc_browser" | "zen_browser" | "thunderbird" => Some("Browser"),
         "adobe_cache"
         | "artcraft"
         | "battlenet"
@@ -207,7 +211,7 @@ pub fn embedded(env: &Env) -> (Vec<Cleaner>, Vec<String>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::collect::{blocking, running};
+    use crate::collect::blocking;
     use std::collections::HashMap;
 
     fn load() -> (Vec<Cleaner>, Vec<String>) {
@@ -245,7 +249,7 @@ mod tests {
     fn all_embedded_cleaners_parse() {
         let (cleaners, warnings) = load();
         assert_eq!(cleaners.len(), CLEANERS.len());
-        assert_eq!(cleaners.len(), 123);
+        assert_eq!(cleaners.len(), 127);
         assert!(warnings.is_empty(), "avvisi: {warnings:?}");
         for c in &cleaners {
             let want = group_of(&c.id).unwrap_or("Development & AI");
@@ -329,6 +333,34 @@ mod tests {
     }
 
     #[test]
+    fn offline_browser_rules_only_collect_cache_files() {
+        let temp = tempfile::tempdir().unwrap();
+        let local = temp.path().canonicalize().unwrap();
+        let env = Env(HashMap::from([("localappdata".into(), local.to_string_lossy().trim_start_matches(r"\\?\").into())]));
+        let (cleaners, _) = embedded(&env);
+        for (id, root, cache, exe) in [
+            ("chrome_cache", r"Google\Chrome\User Data\Default", r"Cache\Cache_Data", "chrome.exe"),
+            ("edge_cache", r"Microsoft\Edge\User Data\Profile 1", "Code Cache", "msedge.exe"),
+            ("brave_cache", r"BraveSoftware\Brave-Browser\User Data\Default", "GPUCache", "brave.exe"),
+            ("firefox_cache", r"Mozilla\Firefox\Profiles\work", "cache2", "firefox.exe"),
+        ] {
+            let profile = local.join(root);
+            std::fs::create_dir_all(profile.join(cache)).unwrap();
+            std::fs::write(profile.join(cache).join("entry"), b"cache").unwrap();
+            for personal in ["History", "Cookies", "Login Data", "places.sqlite"] {
+                std::fs::write(profile.join(personal), b"keep").unwrap();
+            }
+            let cleaner = cleaners.iter().find(|c| c.id == id).unwrap();
+            let option = &cleaner.options[0];
+            assert!(option.warning.is_some() && !option.default_on);
+            assert!(!blocking(cleaner, option, &[exe.into()]).is_empty());
+            let found = crate::collect(option, &env, &|_| false);
+            assert_eq!(found.files.len(), 1, "{id}: {:?}", found.skipped_reasons);
+            assert!(found.files[0].0.ends_with("entry"));
+        }
+    }
+
+    #[test]
     fn every_option_is_off_by_default() {
         let (cleaners, _) = load();
         assert!(!cleaners.is_empty());
@@ -341,14 +373,18 @@ mod tests {
     }
 
     #[test]
-    fn claude_code_cleaner_blocks_while_claude_runs() {
+    fn background_processes_leave_only_independent_options_available() {
         let (cleaners, _) = load();
-        let c = cleaners
-            .iter()
-            .find(|c| c.id == "ai_claude_code")
-            .expect("cleaner ai_claude_code");
-        assert_eq!(running(c, &["claude.exe".to_string()]), vec!["claude.exe"]);
-        assert!(running(c, &["notepad.exe".to_string()]).is_empty());
+        for (id, exe, free, gated) in [
+            ("ai_claude_code", "claude.exe", "logs", "transcripts"),
+            ("bbag_npm", "node.exe", "downloads", "npx"),
+            ("vscode", "Code.exe", "logs", "cache"),
+        ] {
+            let c = cleaners.iter().find(|c| c.id == id).unwrap();
+            let busy = |id| !blocking(c, c.options.iter().find(|o| o.id == id).unwrap(), &[exe.into()]).is_empty();
+            assert!(!busy(free), "{id}");
+            assert!(busy(gated), "{id}");
+        }
     }
 
     /// Codex keeps a daemon running in the background. Only the options that need Codex closed

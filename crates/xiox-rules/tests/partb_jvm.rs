@@ -282,7 +282,7 @@ fn warnings_are_present_where_the_table_asks_and_on_every_redownloadable_option(
 #[test]
 fn running_blocks_only_the_processes_of_the_table() {
     let sb = Sandbox::new(&[]);
-    let blocked = |id: &str| load(id, &sb.env).running;
+    let blocked = |id: &str| load(id, &sb.env).running.into_iter().map(|g| g.name).collect::<Vec<_>>();
     assert_eq!(blocked("android"), vec!["studio64.exe"]);
     assert_eq!(blocked("visualstudio"), vec!["devenv.exe"]);
     // java.exe non basta a dire che c'è un daemon Gradle: solo gradle.exe.

@@ -42,7 +42,7 @@ test('a state with a job offers nothing but Cancel, and a report that dropped it
     if (name === 'cancelled') assert.equal(view.rows.length, 0, `${section}:${name} still lists the dropped analysis`);
   }
   // Developers: a scan cannot be stopped, so its view has no Cancel; a clean can.
-  assert.ok(!fixture.views.developers.analyzing?.actions.some((a) => a.id === 'cancel'));
+  assert.ok(fixture.views.developers.analyzing?.actions.some((a) => a.id === 'cancel' && a.enabled));
   assert.ok(fixture.views.developers.cleaning?.actions.some((a) => a.id === 'cancel' && a.enabled));
 });
 
@@ -109,7 +109,7 @@ test('closeDialog over a report releases the section, whatever was recorded; a d
   assert.equal(model.stateOf('developers'), 'worktrees');
 });
 
-test('cancel: a clean goes to the cancelled report, a Developers scan is refused, other jobs go back', () => {
+test('cancel: a clean goes to the cancelled report, a Developers scan drops the list, other jobs go back', () => {
   const model = fresh();
   for (const section of ['cleanup', 'developers'] as const) {
     model.go(section, 'cleaning');
@@ -118,7 +118,7 @@ test('cancel: a clean goes to the cancelled report, a Developers scan is refused
   }
   model.go('developers', 'analyzing');
   model.intent('developers', { kind: 'cancel' });
-  assert.equal(model.stateOf('developers'), 'analyzing', 'a scan cannot be cancelled');
+  assert.equal(model.stateOf('developers'), 'idle', 'a cancelled scan must discard partial results');
   model.go('cleanup', 'analyzing');
   model.intent('cleanup', { kind: 'cancel' });
   assert.equal(model.stateOf('cleanup'), 'interrupted', 'a Cleanup analysis can, and keeps its partial list');

@@ -762,15 +762,9 @@ impl CleanupState {
         if let Some(f) = found.filter(|f| f.unverified > 0) {
             detail.push(("unverified".into(), format!("{} files could not be verified and were left out.", f.unverified)));
         }
-        if let Some(f) = found.filter(|f| f.skipped_dirs > 0 && !admin) {
-            let n = f.skipped_dirs as usize;
-            detail.push((
-                "skipped".into(),
-                format!(
-                    "{} skipped: they need administrator rights",
-                    sys::plural(n, "folder", "folders")
-                ),
-            ));
+        if let Some(f) = found.filter(|f| f.skipped_dirs > 0) {
+            let folders = sys::plural(f.skipped_dirs, "folder", "folders");
+            detail.push(("skipped".into(), format!("{folders} could not be read or verified.")));
         }
         RowView {
             check: if self.clean_sel[i] {
@@ -787,6 +781,7 @@ impl CleanupState {
             bytes: found.map(|f| f.bytes),
             why: (c.needs_admin && !admin).then(|| NEEDS_ADMIN.to_string()),
             detail,
+            lines: found.map(|f| f.verified.reasons.clone()).unwrap_or_default(),
             ..blank_row(format!("cat:{i}"), RowKind::Item)
         }
     }
@@ -1180,16 +1175,13 @@ impl CleanupState {
                 if cancelling { "Cancelling" } else { "Cleaning" }.to_string(),
                 format!("{} freed", sys::fmt_size(self.freed_so_far())),
             ),
-            CleanView::Cleaned => {
-                let freed = self
-                    .clean_report
-                    .as_ref()
-                    .map_or_else(|| self.freed_so_far(), |r| r.freed_bytes);
-                (
-                    self.report_title().to_string(),
-                    format!("{} freed", sys::fmt_size(freed)),
-                )
-            }
+            CleanView::Cleaned => (
+                self.report_title().to_string(),
+                self.clean_report.as_ref().map_or_else(
+                    || format!("{} freed", sys::fmt_size(self.freed_so_far())),
+                    sys::cleanup_status,
+                ),
+            ),
         };
         StatusView { badge, text }
     }

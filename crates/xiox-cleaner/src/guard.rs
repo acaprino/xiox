@@ -140,6 +140,19 @@ fn lexical_refusal(path: &Path, kind: ArtifactKind) -> Option<String> {
     protected_reason(path)
 }
 
+fn check_parent(path: &Path, kind: ArtifactKind) -> Result<(), String> {
+    let parent = path.parent().ok_or("missing parent")?;
+    let name = path.file_name().ok_or("missing file name")?;
+    let resolved = fs::canonicalize(verbatim(parent)).map_err(|e| format!("cannot resolve parent: {e}"))?;
+    let real = normalize_path(&resolved).join(name);
+    if path_key(&real) != path_key(path)
+        && let Some(reason) = lexical_refusal(&real, kind)
+    {
+        return Err(format!("resolves to {}: {reason}", real.display()));
+    }
+    Ok(())
+}
+
 /// Validate `item`; `Err(reason)` means the item must be reported as `Skipped`.
 pub fn validate(item: &PlanItem) -> Result<Checked, String> {
     if !item.path.is_absolute() {
@@ -160,18 +173,7 @@ pub fn validate(item: &PlanItem) -> Result<Checked, String> {
         return Err("path is not a directory".into());
     }
 
-    // Resolve links in the *parent* chain (e.g. D:\proj being a junction into C:\Windows)
-    // and re-run the protected-location rules on the real location.
-    if let (Some(parent), Some(name)) = (path.parent(), path.file_name())
-        && let Ok(real_parent) = fs::canonicalize(verbatim(parent))
-    {
-        let real = normalize_path(&real_parent).join(name);
-        if path_key(&real) != path_key(&path)
-            && let Some(r) = lexical_refusal(&real, item.kind)
-        {
-            return Err(format!("resolves to {}: {r}", real.display()));
-        }
-    }
+    check_parent(&path, item.kind)?;
     Ok(Checked { path, is_link })
 }
 
@@ -200,15 +202,13 @@ pub fn validate_file(path: &Path) -> Result<PathBuf, String> {
     if !md.is_file() {
         return Err("path is not a regular file".into());
     }
-    if let (Some(parent), Some(name)) = (path.parent(), path.file_name())
-        && let Ok(real_parent) = fs::canonicalize(verbatim(parent))
-    {
-        let real = normalize_path(&real_parent).join(name);
-        if path_key(&real) != path_key(&path)
-            && let Some(r) = lexical_refusal(&real, ArtifactKind::Other)
-        {
-            return Err(format!("resolves to {}: {r}", real.display()));
-        }
-    }
+    check_parent(&path, ArtifactKind::Other)?;
     Ok(path)
+}
+
+#[test]
+fn an_unresolvable_parent_is_not_a_valid_target() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("missing").join("target");
+    assert!(check_parent(&path, ArtifactKind::Other).is_err());
 }

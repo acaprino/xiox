@@ -24,7 +24,7 @@ use std::str::Chars;
 use roxmltree::{Document, Node};
 
 use crate::expand::expand;
-use crate::model::{Action, Cleaner, Env, Opt, Origin, RegRoot, Search};
+use crate::model::{Action, Cleaner, Env, Opt, Origin, ProcessGate, RegRoot, Search};
 
 /// Gruppo con cui compaiono i cleaner CleanerML nell'elenco.
 const GROUP: &str = "Development & AI";
@@ -75,15 +75,16 @@ pub fn parse_cleaner(xml: &str, origin: &'static str, env: &Env) -> Result<Clean
 /// può togliere anche a programma aperto non li dichiara). Il secondo valore è il motivo se uno
 /// è di un tipo che non si gestisce (es. `pathname`): una guardia di sicurezza non sparisce in
 /// silenzio, rende non supportate le opzioni che copre.
-fn read_running(node: Node) -> (Vec<String>, Option<String>) {
+fn read_running(node: Node) -> (Vec<ProcessGate>, Option<String>) {
     let mut names = Vec::new();
     let mut bad = None;
     for n in node.children().filter(|n| n.has_tag_name("running") && os_ok(n.attribute("os"))) {
         match n.attribute("type").map(str::trim) {
             Some("exe") => {
                 let name = text(n);
-                if !name.is_empty() && !names.contains(&name) {
-                    names.push(name);
+                let gate = ProcessGate { name, same_user: n.attribute("same_user") == Some("true") };
+                if !gate.name.is_empty() && !names.contains(&gate) {
+                    names.push(gate);
                 }
             }
             other => bad = bad.or(Some(format!("process type “{}”", other.unwrap_or("")))),
@@ -515,10 +516,21 @@ mod tests {
     }
 
     #[test]
+    fn only_explicit_same_user_conditions_ignore_other_users() {
+        let xml = r#"<cleaner id="c">
+          <running type="exe" same_user="true">local.exe</running>
+          <running type="exe">all.exe</running>
+          <running type="exe" same_user="false">shared.exe</running>
+        </cleaner>"#;
+        let c = parse_cleaner(xml, "c", &Env::default()).unwrap();
+        assert_eq!(c.running.iter().map(|g| g.same_user).collect::<Vec<_>>(), [true, false, false]);
+    }
+
+    #[test]
     fn running_processes_are_collected() {
         let c = parse(&full_env());
         // il processo con os="linux" non conta
-        assert_eq!(c.running, vec!["claude.exe", "claude-helper.exe"]);
+        assert_eq!(c.running.iter().map(|g| g.name.as_str()).collect::<Vec<_>>(), ["claude.exe", "claude-helper.exe"]);
     }
 
     #[test]
@@ -705,7 +717,7 @@ mod tests {
           <option id="a"><label>A</label><action command="delete" search="file" path="%TEMP%\a"/></option>
         </cleaner>"#;
         let c = parse_cleaner(xml, "x", &env(&[])).unwrap();
-        assert_eq!(c.running, vec!["x.exe"]);
+        assert_eq!(c.running, [ProcessGate::from("x.exe")]);
         let reason = opt(&c, "a").unsupported.as_deref().unwrap();
         assert!(reason.starts_with("unsupported: "), "{reason}");
         assert!(reason.contains("process type"), "{reason}");
@@ -732,9 +744,9 @@ mod tests {
             <action command="delete" search="file" path="%TEMP%\c"/></option>
         </cleaner>"#;
         let c = parse_cleaner(xml, "x", &env(&[])).unwrap();
-        assert_eq!(c.running, vec!["x.exe"]);
+        assert_eq!(c.running, [ProcessGate::from("x.exe")]);
         assert!(opt(&c, "free").running.is_empty());
-        assert_eq!(opt(&c, "gated").running, vec!["daemon.exe"]);
+        assert_eq!(opt(&c, "gated").running, [ProcessGate::from("daemon.exe")]);
         assert_eq!(c.gate(opt(&c, "gated")).collect::<Vec<_>>(), ["x.exe", "daemon.exe"]);
         // un tipo non gestito dentro un'opzione ferma solo quell'opzione
         assert!(opt(&c, "free").unsupported.is_none() && opt(&c, "gated").unsupported.is_none());

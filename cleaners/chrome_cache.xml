@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cleaner id="chrome_cache" os="windows">
+  <label>Google Chrome</label>
+  <description>Cached web resources in local Google Chrome profiles.</description>
+  <running type="exe" os="windows" same_user="true">chrome.exe</running>
+  <option id="cache">
+    <label>Google Chrome cache</label>
+    <description>Keeps history, bookmarks, cookies, passwords and site storage.</description>
+    <warning>Close Google Chrome. Pages may load more slowly on the next visit.</warning>
+    <action command="delete" search="walk.files" path="%LocalAppData%\Google\Chrome\User Data\Default\Cache\Cache_Data"/>
+    <action command="delete" search="walk.files" path="%LocalAppData%\Google\Chrome\User Data\Default\Code Cache"/>
+    <action command="delete" search="walk.files" path="%LocalAppData%\Google\Chrome\User Data\Default\GPUCache"/>
+    <action command="delete" search="walk.files" path="%LocalAppData%\Google\Chrome\User Data\Profile *\Cache\Cache_Data"/>
+    <action command="delete" search="walk.files" path="%LocalAppData%\Google\Chrome\User Data\Profile *\Code Cache"/>
+    <action command="delete" search="walk.files" path="%LocalAppData%\Google\Chrome\User Data\Profile *\GPUCache"/>
+  </option>
+</cleaner>

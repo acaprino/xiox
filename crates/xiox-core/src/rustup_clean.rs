@@ -346,7 +346,6 @@ pub fn items() -> Vec<NativeItem> {
 
 mod win {
     use std::os::windows::fs::MetadataExt;
-    use std::os::windows::process::CommandExt;
     use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -478,29 +477,7 @@ mod win {
                 .as_ref()
                 .ok_or_else(|| "rustup.exe not found in Cargo bin folder".to_string())?;
             let home = self.home.as_ref().ok_or("RUSTUP_HOME is unavailable")?;
-            let out = std::process::Command::new(exe)
-                .env("RUSTUP_HOME", home)
-                .args(["toolchain", "uninstall", name])
-                .stdin(std::process::Stdio::null())
-                .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
-                .output()
-                .map_err(|e| e.to_string())?;
-            if out.status.success() {
-                return Ok(());
-            }
-            let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
-            let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
-            let msg = if !stderr.is_empty() { stderr } else { stdout };
-            Err(if msg.is_empty() {
-                format!(
-                    "exit code {}",
-                    out.status
-                        .code()
-                        .map_or_else(|| "unknown".into(), |c| c.to_string())
-                )
-            } else {
-                msg
-            })
+            crate::sys::run_tool(std::process::Command::new(exe).env("RUSTUP_HOME", home).args(["toolchain", "uninstall", name]), 600)
         }
     }
 }

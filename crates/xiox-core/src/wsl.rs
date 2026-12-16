@@ -303,9 +303,7 @@ mod win {
     use std::ffi::OsString;
     use std::os::windows::ffi::OsStringExt;
     use std::os::windows::fs::MetadataExt;
-    use std::os::windows::process::CommandExt;
     use std::path::{Path, PathBuf};
-    use std::sync::atomic::{AtomicU64, Ordering};
 
     use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
     use windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW;
@@ -313,8 +311,6 @@ mod win {
     use winreg::RegKey;
 
     use super::{strip_verbatim_prefix, FileState, Files, Lxss, WslTools, LXSS_KEY, VHDX_NAME};
-
-    static SCRIPT_SEQ: AtomicU64 = AtomicU64::new(0);
 
     pub fn system_dir() -> Option<PathBuf> {
         let mut buf = [0u16; 520];
@@ -381,11 +377,31 @@ mod win {
         }
     }
 
-    struct TempFile(PathBuf);
+    pub(super) fn write_script(path: &Path, vhdx: &Path) -> Result<TempFile, String> {
+        use std::io::Write;
+        if !super::is_safe_vhdx_path(vhdx) {
+            return Err("Unsafe virtual disk path".into());
+        }
+        let script = format!(
+            "\u{feff}select vdisk file=\"{}\"\r\nattach vdisk readonly\r\ncompact vdisk\r\ndetach vdisk\r\n",
+            vhdx.display()
+        );
+        let bytes: Vec<_> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();
+        let mut file = std::fs::File::create_new(path).map_err(|e| e.to_string())?;
+        let guard = TempFile(path.to_owned());
+        let result = file.write_all(&bytes);
+        drop(file);
+        result.map(|()| guard).map_err(|e| e.to_string())
+    }
+
+    pub(super) struct TempFile(PathBuf);
 
     impl Drop for TempFile {
         fn drop(&mut self) {
             let _ = std::fs::remove_file(&self.0);
+            if let Some(dir) = self.0.parent() {
+                let _ = std::fs::remove_dir(dir);
+            }
         }
     }
 
@@ -410,85 +426,13 @@ mod win {
     impl WslTools for RealWslTools {
         fn shutdown(&self) -> Result<(), String> {
             let (dir, exe) = self.exe("wsl.exe")?;
-            let out = std::process::Command::new(&exe)
-                .arg("--shutdown")
-                .current_dir(dir)
-                .stdin(std::process::Stdio::null())
-                .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
-                .output()
-                .map_err(|e| e.to_string())?;
-            if out.status.success() {
-                return Ok(());
-            }
-            let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
-            let stdout = String::from_utf8_lossy(&out.stdout)
-                .lines()
-                .rev()
-                .find(|l| !l.trim().is_empty())
-                .unwrap_or("")
-                .trim()
-                .to_string();
-            let msg = if !stderr.is_empty() { stderr } else { stdout };
-            Err(if msg.is_empty() {
-                format!(
-                    "exit code {}",
-                    out.status
-                        .code()
-                        .map_or_else(|| "unknown".into(), |c| c.to_string())
-                )
-            } else {
-                msg
-            })
+            crate::sys::run_tool(std::process::Command::new(exe).arg("--shutdown").current_dir(dir), 120)
         }
 
         fn compact(&self, vhdx: &Path) -> Result<(), String> {
             let (dir, exe) = self.exe("diskpart.exe")?;
-            let seq = SCRIPT_SEQ.fetch_add(1, Ordering::Relaxed);
-            let script_path = std::env::temp_dir().join(format!(
-                "xiox-wsl-compact-{}-{seq}.txt",
-                std::process::id()
-            ));
-            let script = format!(
-                "select vdisk file=\"{}\"\r\nattach vdisk readonly\r\ncompact vdisk\r\ndetach vdisk\r\n",
-                vhdx.display()
-            );
-            // UTF-16 LE with BOM so diskpart.exe handles non-ASCII Windows usernames reliably.
-            let mut bytes = Vec::with_capacity(2 + script.len() * 2);
-            bytes.extend_from_slice(&[0xFF, 0xFE]);
-            for unit in script.encode_utf16() {
-                bytes.extend_from_slice(&unit.to_le_bytes());
-            }
-            std::fs::write(&script_path, bytes).map_err(|e| e.to_string())?;
-            let _guard = TempFile(script_path.clone());
-            let out = std::process::Command::new(&exe)
-                .args(["/s", &script_path.to_string_lossy()])
-                .current_dir(dir)
-                .stdin(std::process::Stdio::null())
-                .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
-                .output()
-                .map_err(|e| e.to_string())?;
-            if out.status.success() {
-                return Ok(());
-            }
-            let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
-            let stdout = String::from_utf8_lossy(&out.stdout)
-                .lines()
-                .rev()
-                .find(|l| !l.trim().is_empty())
-                .unwrap_or("")
-                .trim()
-                .to_string();
-            let msg = if !stderr.is_empty() { stderr } else { stdout };
-            Err(if msg.is_empty() {
-                format!(
-                    "exit code {}",
-                    out.status
-                        .code()
-                        .map_or_else(|| "unknown".into(), |c| c.to_string())
-                )
-            } else {
-                msg
-            })
+            let script = write_script(&crate::regbackup::admin_work_dir()?.join("compact.txt"), vhdx)?;
+            crate::sys::run_tool(std::process::Command::new(exe).arg("/s").arg(&script.0).current_dir(dir), 3600)
         }
     }
 }
@@ -498,6 +442,15 @@ mod tests {
     use super::*;
     use std::cell::RefCell;
     use std::collections::HashMap;
+
+    #[test]
+    fn diskpart_script_never_overwrites_an_existing_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("compact.txt");
+        std::fs::write(&path, b"existing").unwrap();
+        assert!(super::win::write_script(&path, Path::new(r"C:\VM\disk.vhdx")).is_err());
+        assert_eq!(std::fs::read(path).unwrap(), b"existing");
+    }
 
     struct FakeLxss(Vec<(String, PathBuf)>);
 

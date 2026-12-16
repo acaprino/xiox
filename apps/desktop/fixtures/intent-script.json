@@ -1023,11 +1023,11 @@
    ]
   },
   {
-   "note": "cancel of a scan is refused: the page is not offered it and Rust says nothing can be cancelled",
+   "note": "a second analysis is refused while the scan is running",
    "op": "intent",
    "section": "developers",
    "intent": {
-    "kind": "cancel"
+    "kind": "analyze"
    },
    "expect": {
     "state": "analyzing",
@@ -1035,7 +1035,7 @@
    }
   },
   {
-   "note": "a refused cancel does not stop the scan: it goes on ticking",
+   "note": "the original scan continues",
    "op": "tick",
    "pushed": [
     {
@@ -1372,11 +1372,11 @@
    ]
   },
   {
-   "note": "cancel of a scan is refused here too",
+   "note": "a second analysis is refused while the scan is running",
    "op": "intent",
    "section": "developers",
    "intent": {
-    "kind": "cancel"
+    "kind": "analyze"
    },
    "expect": {
     "state": "analyzing",

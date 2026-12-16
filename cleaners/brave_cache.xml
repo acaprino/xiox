@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cleaner id="brave_cache" os="windows">
+  <label>Brave</label>
+  <description>Cached web resources in local Brave profiles.</description>
+  <running type="exe" os="windows" same_user="true">brave.exe</running>
+  <option id="cache">
+    <label>Brave cache</label>
+    <description>Keeps history, bookmarks, cookies, passwords and site storage.</description>
+    <warning>Close Brave. Pages may load more slowly on the next visit.</warning>
+    <action command="delete" search="walk.files" path="%LocalAppData%\BraveSoftware\Brave-Browser\User Data\Default\Cache\Cache_Data"/>
+    <action command="delete" search="walk.files" path="%LocalAppData%\BraveSoftware\Brave-Browser\User Data\Default\Code Cache"/>
+    <action command="delete" search="walk.files" path="%LocalAppData%\BraveSoftware\Brave-Browser\User Data\Default\GPUCache"/>
+    <action command="delete" search="walk.files" path="%LocalAppData%\BraveSoftware\Brave-Browser\User Data\Profile *\Cache\Cache_Data"/>
+    <action command="delete" search="walk.files" path="%LocalAppData%\BraveSoftware\Brave-Browser\User Data\Profile *\Code Cache"/>
+    <action command="delete" search="walk.files" path="%LocalAppData%\BraveSoftware\Brave-Browser\User Data\Profile *\GPUCache"/>
+  </option>
+</cleaner>

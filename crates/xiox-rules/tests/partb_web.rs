@@ -541,8 +541,9 @@ fn undefined_variable_discards_only_its_value() {
 fn running_programs_block_vscode_and_ollama() {
     let fake = Fake::new(&[]);
     let vs = fake.cleaner("vscode");
+    let cache = vs.options.iter().find(|o| o.id == "cache").unwrap();
     for exe in ["Code.exe", "Code - Insiders.exe", "VSCodium.exe", "Cursor.exe", "Windsurf.exe"] {
-        assert_eq!(running(&vs, &[exe.to_string()]), vec![exe], "{exe}");
+        assert_eq!(xiox_rules::blocking(&vs, cache, &[exe.to_string()]), vec![exe], "{exe}");
     }
     assert!(running(&vs, &["notepad.exe".to_string()]).is_empty());
     let ol = fake.cleaner("ollama");

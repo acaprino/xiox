@@ -482,7 +482,7 @@ fn confirmation_texts_follow_section_and_mode() {
     );
     assert_eq!(
         confirm_text(Section::Projects, RemoveMode::Recycle),
-        "The selected items go to the Recycle Bin."
+        "The selected items go to the Recycle Bin. Space is freed when you empty it. To delete permanently, change Deletion in Developers options."
     );
     assert_eq!(
         confirm_text(Section::Projects, RemoveMode::Permanent),

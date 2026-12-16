@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use xiox_rules::model::PROTECT_TREE_PREFIX;
 use xiox_rules::updater::UpdateOutcome;
 use xiox_rules::{
-    collect_ctl, present, within, reg_allowed, updater, winapp2, Action, Cleaner,
+    collect_ctl, within, reg_allowed, updater, winapp2, Action, Cleaner,
     CollectCtl, Env, Guard, Opt, Origin, RegItem, RegRoot,
 };
 
@@ -134,7 +134,10 @@ pub fn load_with(
     reg_exists: &dyn Fn(&RegItem) -> bool,
 ) -> RuleSet {
     let (all, mut warnings) = xiox_rules::embedded(env);
-    let mut cleaners: Vec<Cleaner> = all.into_iter().filter(|c| present(c, env, reg_exists)).collect();
+    let guard = Guard::new(env);
+    let mut cleaners: Vec<Cleaner> = all.into_iter()
+        .filter(|c| xiox_rules::collect::present_with_guard(c, env, &guard, reg_exists))
+        .collect();
     let mut winapp: Vec<Cleaner> = Vec::new();
     let (status, version) = match read_winapp2(dir) {
         Ok((text, version)) => {
@@ -386,7 +389,15 @@ pub fn is_embedded(c: &Cleaner) -> bool {
 pub const PROCESS_ERROR: &str = "Could not verify running apps. Try analyzing again.";
 
 /// A successful Windows snapshot always contains at least Xiox itself.
-pub struct Processes(HashSet<String>);
+pub struct Processes {
+    names: std::collections::HashMap<String, Vec<Process>>,
+    owner: fn(u32) -> Option<bool>,
+}
+
+struct Process {
+    pid: u32,
+    same_user: std::sync::OnceLock<bool>,
+}
 
 fn process_name(name: &str) -> String {
     let mut name = name.trim().to_lowercase();
@@ -398,7 +409,19 @@ fn process_name(name: &str) -> String {
 
 impl Processes {
     pub fn new(names: &[String]) -> Self {
-        Self(names.iter().map(|name| process_name(name)).collect())
+        Self::from_snapshot(names.iter().cloned().map(|name| (0, name)), |_| None)
+    }
+
+    pub fn current() -> Self {
+        Self::from_snapshot(win::snapshot(), win::same_user)
+    }
+
+    fn from_snapshot(entries: impl IntoIterator<Item = (u32, String)>, owner: fn(u32) -> Option<bool>) -> Self {
+        let mut names = std::collections::HashMap::<_, Vec<Process>>::new();
+        for (pid, name) in entries {
+            names.entry(process_name(&name)).or_default().push(Process { pid, same_user: Default::default() });
+        }
+        Self { names, owner }
     }
 
     pub fn blocked(&self, cleaner: &Cleaner, opt: &Opt) -> Option<String> {
@@ -409,24 +432,32 @@ impl Processes {
             }
             return Some(format!("{s}: this option cannot be used"));
         }
-        let reason = self.reason(cleaner.gate(opt));
-        if reason.is_some() && !self.0.is_empty() && matches!(cleaner.origin, Origin::CleanerMl("ai_claude_code")) {
+        let gates = cleaner.running.iter().chain(&opt.running);
+        let reason = self.reason(gates.map(|g| (g.name.as_str(), g.same_user)));
+        if reason.is_some() && !self.names.is_empty() && matches!(cleaner.origin, Origin::CleanerMl("ai_claude_code")) {
             return Some("Close claude.exe or disable Claude in Chrome".into());
         }
         reason
     }
 
     pub fn native_blocked(&self, item: &NativeItem) -> Option<String> {
-        self.reason(item.running.iter().copied())
+        self.reason(item.running.iter().map(|&name| (name, false)))
     }
 
-    fn reason<'a>(&self, wanted: impl Iterator<Item = &'a str>) -> Option<String> {
+    fn reason<'a>(&self, wanted: impl Iterator<Item = (&'a str, bool)>) -> Option<String> {
         let mut wanted = wanted.peekable();
         wanted.peek()?;
-        if self.0.is_empty() {
+        if self.names.is_empty() {
             return Some(PROCESS_ERROR.into());
         }
-        let hits: Vec<_> = wanted.filter(|name| self.0.contains(&process_name(name))).collect();
+        let hits: Vec<_> = wanted.filter_map(|(name, scoped)| {
+            let matching = self.names.get(&process_name(name))?;
+            // Only a positively identified different owner may bypass a scoped condition.
+            let blocks = !scoped || matching.iter().any(|p| {
+                *p.same_user.get_or_init(|| (self.owner)(p.pid).unwrap_or(true))
+            });
+            blocks.then_some(name)
+        }).collect();
         (!hits.is_empty()).then(|| format!("Close {} to clean", hits.join(", ")))
     }
 }
@@ -463,7 +494,7 @@ pub fn native_blocked(item: &NativeItem, processes: &[String]) -> Option<String>
 /// maiuscole e con `.exe` facoltativo (come `xiox_rules::running`).
 pub fn running_among<'a>(wanted: &[&'a str], processes: &[String]) -> Vec<&'a str> {
     let active = Processes::new(processes);
-    wanted.iter().copied().filter(|name| active.0.contains(&process_name(name))).collect()
+    wanted.iter().copied().filter(|name| active.names.contains_key(&process_name(name))).collect()
 }
 
 /// Voci native spuntate e non bloccate (abilitano «Avvia pulizia»).
@@ -539,14 +570,15 @@ pub fn analyze_option(
         return RuleFound::default();
     }
     let mut c = collect_ctl(opt, env, &[], reg_exists, ctl);
-    let before = c.files.len();
-    let verified = crate::cleanup::verified::Verified::capture(
+    let before = c.files.len() + c.dirs_to_remove.len();
+    let mut verified = crate::cleanup::verified::Verified::capture(
         &mut c.files, &mut c.dirs_to_remove, &Guard::new(env), ctl.cancel,
     );
-    let missed = before - c.files.len();
+    let missed = before - c.files.len() - c.dirs_to_remove.len();
     if missed > 0 {
         c.skipped += missed as u64;
-        c.skipped_reasons.push(format!("{missed} files could not be verified and were left out."));
+        c.skipped_reasons.push(format!("{missed} items could not be verified and were left out."));
+        c.skipped_reasons.append(&mut verified.reasons);
         c.bytes = c.files.iter().map(|(_, size)| size).sum();
     }
     RuleFound {
@@ -617,26 +649,26 @@ pub fn clean_option(
         return out;
     }
     let bases = rule_bases(opt, env);
-    for (i, (path, size)) in found.files.iter().enumerate() {
-        if cancel.load(Ordering::Relaxed) {
-            out.note("Cleanup interrupted".to_string());
+    if !found.files.is_empty() {
+        let (bytes, removed, failed, untried) = xiox_cleaner::remove_files_with(
+            &found.files, xiox_cleaner::worker_count(), &|_| {}, cancel,
+            &|i, path, _| {
+                if !under_any(path, &bases) {
+                    return Err("Not touched, outside the rule's folders".into());
+                }
+                found.verified.delete_file(i, path, guard).map(|()| true)
+            },
+        );
+        out.freed = bytes;
+        out.files = removed;
+        out.removed = removed;
+        out.failed = failed.len() as u64;
+        for (path, reason) in failed.into_iter().take(MAX_NOTES) {
+            out.note(format!("{}: {reason}", path.display()));
+        }
+        if untried > 0 || cancel.load(Ordering::Relaxed) {
+            out.note("Cleanup interrupted".into());
             return out;
-        }
-        if !under_any(path, &bases) {
-            out.failed += 1;
-            out.note(format!("Not touched, outside the rule's folders: {}", path.display()));
-            continue;
-        }
-        match found.verified.delete_file(i, path, guard) {
-            Ok(()) => {
-                out.removed += 1;
-                out.files += 1;
-                out.freed += size;
-            }
-            Err(e) => {
-                out.failed += 1;
-                out.note(e);
-            }
         }
     }
     for (i, dir) in found.dirs_to_remove.iter().enumerate() {
@@ -739,13 +771,13 @@ pub fn clean_checked(
     cleaner: &Cleaner,
     opt: &Opt,
     found: &RuleFound,
-    processes: &[String],
+    processes: &Processes,
     env: &Env,
     guard: &Guard,
     reg: &dyn RuleRegistry,
     cancel: &AtomicBool,
 ) -> RuleCleaned {
-    if let Some(why) = blocked(cleaner, opt, processes) {
+    if let Some(why) = processes.blocked(cleaner, opt) {
         let mut out = RuleCleaned::default();
         out.note(format!("Skipped: {why}"));
         return out;
@@ -761,7 +793,7 @@ pub struct RunCtx<'a> {
     pub reg: &'a dyn RuleRegistry,
     pub reg_exists: &'a (dyn Fn(&RegItem) -> bool + Sync),
     /// Elenco dei processi attivi, riletto prima di ogni analisi e di ogni pulizia.
-    pub processes: &'a (dyn Fn() -> Vec<String> + Sync),
+    pub processes: &'a (dyn Fn() -> Processes + Sync),
     pub cancel: &'a AtomicBool,
 }
 
@@ -786,7 +818,7 @@ pub fn run_options(
         progress(k, format!("{verb} – {label}"));
         let key = key(c, o);
         if also_clean {
-            if let Some(why) = blocked(c, o, &(run.processes)()) {
+            if let Some(why) = (run.processes)().blocked(c, o) {
                 let mut skipped = RuleCleaned::default();
                 skipped.note(format!("Skipped: {why}"));
                 emit(key, label, RuleFound::default(), Some(skipped));
@@ -1068,13 +1100,32 @@ mod win {
     /// SID (stringa) dell'utente del token del processo; vuoto se non si legge.
     fn user_sid() -> &'static str {
         static SID: OnceLock<String> = OnceLock::new();
-        SID.get_or_init(|| read_user_sid().unwrap_or_default())
+        SID.get_or_init(|| {
+            // SAFETY: this pseudo-handle is valid for this process and must not be closed.
+            read_user_sid(unsafe { GetCurrentProcess() }).unwrap_or_default()
+        })
     }
 
-    fn read_user_sid() -> Option<String> {
+    pub fn same_user(pid: u32) -> Option<bool> {
+        let me = user_sid();
+        if me.is_empty() {
+            return None;
+        }
+        // SAFETY: minimal query access, no handle inheritance, closed below on success.
+        let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+        if process.is_null() {
+            return None;
+        }
+        let sid = read_user_sid(process);
+        // SAFETY: the unique handle from OpenProcess is no longer needed.
+        unsafe { CloseHandle(process) };
+        sid.map(|sid| sid == me)
+    }
+
+    fn read_user_sid(process: HANDLE) -> Option<String> {
         let mut token: HANDLE = std::ptr::null_mut();
-        // SAFETY: pseudo-handle del processo; `token` valido.
-        if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) } == 0 {
+        // SAFETY: the caller keeps the process handle alive and token is writable.
+        if unsafe { OpenProcessToken(process, TOKEN_QUERY, &mut token) } == 0 {
             return None;
         }
         let mut len = 0u32;
@@ -1380,7 +1431,7 @@ mod tests {
             group: EMBEDDED_GROUP.into(),
             origin: Origin::CleanerMl("c"),
             description: String::new(),
-            running: running.iter().map(|s| s.to_string()).collect(),
+            running: running.iter().map(|&s| s.into()).collect(),
             options,
         }
     }
@@ -1538,7 +1589,7 @@ mod tests {
         write(&dir.join("new.tmp"), "created after Analyze");
         let cancel = AtomicBool::new(false);
         let run = RunCtx { env: &env, guard: &Guard::new(&env), reg: &FakeReg::default(),
-            reg_exists: &never, processes: &Vec::new, cancel: &cancel };
+            reg_exists: &never, processes: &|| Processes::new(&[]), cancel: &cancel };
         run_options(&[(c, o)], Some(&mut previews), &run, &|_, _| {}, &mut |_, _, _, c| {
             assert_eq!(c.unwrap().removed, 0);
         });
@@ -1625,7 +1676,7 @@ mod tests {
             &c,
             &o,
             &found,
-            &["claude.exe".into()],
+            &Processes::new(&["claude.exe".into()]),
             &env,
             &Guard::new(&env),
             &reg,
@@ -1667,13 +1718,32 @@ mod tests {
     }
 
     #[test]
-    fn claude_code_cache_block_mentions_the_browser_extension() {
+    fn only_confirmed_foreign_processes_are_ignored_for_scoped_rules() {
+        let mut c = cleaner(&["tool.exe"], vec![]);
+        let free = opt(vec![]);
+        c.running[0].same_user = true;
+        for (pid, blocks) in [(1, false), (2, true), (3, true)] {
+            let active = Processes::from_snapshot([(pid, "TOOL".into())], |id| match id {
+                1 => Some(false),
+                2 => Some(true),
+                _ => None,
+            });
+            assert_eq!(active.blocked(&c, &free).is_some(), blocks);
+            assert!(active.reason([("tool.exe", false)].into_iter()).is_some());
+        }
+        assert!(Processes::new(&[]).blocked(&c, &free).is_some());
+    }
+
+    #[test]
+    fn claude_code_state_block_mentions_the_browser_extension() {
         let (cleaners, _) = xiox_rules::embedded(&Env::default());
         let claude = cleaners.iter().find(|c| c.id == "ai_claude_code").unwrap();
         let cache = claude.options.iter().find(|o| o.id == "cache").unwrap();
 
         assert_eq!(blocked(claude, cache, &["chrome.exe".into()]), None);
-        let reason = blocked(claude, cache, &["chrome.exe".into(), "Claude.EXE".into()]).unwrap();
+        assert_eq!(blocked(claude, cache, &["Claude.EXE".into()]), None);
+        let history = claude.options.iter().find(|o| o.id == "prompt_history").unwrap();
+        let reason = blocked(claude, history, &["chrome.exe".into(), "Claude.EXE".into()]).unwrap();
         assert!(reason.contains("disable Claude in Chrome"), "{reason}");
     }
 
@@ -1701,7 +1771,7 @@ mod tests {
         let done = clean_option(&found, &o, &env, &guard, &reg, &AtomicBool::new(false));
         assert_eq!(done.removed, 0);
         assert!(dir.join("a.tmp").exists());
-        let done = clean_checked(&c, &o, &found, &[], &env, &guard, &reg, &AtomicBool::new(false));
+        let done = clean_checked(&c, &o, &found, &Processes::new(&[]), &env, &guard, &reg, &AtomicBool::new(false));
         assert_eq!(done.removed, 0);
         assert!(dir.join("a.tmp").exists());
     }
@@ -1931,7 +2001,7 @@ mod tests {
         let calls = std::sync::atomic::AtomicUsize::new(0);
         let procs = || {
             let n = calls.fetch_add(1, Ordering::SeqCst) + 1;
-            if n >= 4 { vec!["b.exe".to_string()] } else { vec!["explorer.exe".to_string()] }
+            Processes::new(&[if n >= 4 { "b.exe" } else { "explorer.exe" }.into()])
         };
         let reg = FakeReg::default();
         let guard = Guard::new(&env);
@@ -1951,7 +2021,7 @@ mod tests {
         calls.store(0, Ordering::SeqCst);
         let busy_procs = || {
             calls.fetch_add(1, Ordering::SeqCst);
-            vec!["a.exe".to_string(), "b.exe".to_string()]
+            Processes::new(&["a.exe".into(), "b.exe".into()])
         };
         let run_ro = RunCtx { env: &env, guard: &guard, reg: &reg, reg_exists: &never, processes: &busy_procs, cancel: &cancel };
         let mut rows = Vec::new();

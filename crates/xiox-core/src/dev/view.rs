@@ -111,7 +111,7 @@ impl DevState {
                 detail: Some(tick_text(t)),
             },
             None => JobView {
-                label: self.text.clone(),
+                label: if self.cancelling() { "Cancelling…".into() } else { self.text.clone() },
                 fraction: self.progress,
                 detail: None,
             },
@@ -158,7 +158,7 @@ impl DevState {
                 (
                     "Analysis done".to_string(),
                     format!(
-                        "{} to free · {} of {} selected · {} · {how}{}",
+                        "{} on disk · {} of {} selected · {} · {how}{}",
                         sys::fmt_size(bytes),
                         sys::fmt_count(selected as u64),
                         sys::fmt_count(total as u64),
@@ -170,9 +170,7 @@ impl DevState {
             (View::Scanned, None, _) => ("Analysis done".to_string(), String::new()),
             (View::Cleaned, _, c) => (
                 cleaned_title(c.as_ref(), false).to_string(),
-                c.as_ref().map_or_else(String::new, |c| {
-                    format!("{} freed", sys::fmt_size(c.report.freed_bytes))
-                }),
+                c.as_ref().map_or_else(String::new, |c| sys::cleanup_status(&c.report)),
             ),
         };
         StatusView { badge, text }
@@ -845,6 +843,9 @@ impl DevState {
             }
         }
         if self.view == View::Empty {
+            if let Some(n) = &self.notice {
+                v.push(warn(n.clone(), Vec::new()));
+            }
             if let Some(e) = &self.error {
                 v.push(error(e.clone()));
             }

@@ -140,25 +140,10 @@ fn system_dir() -> Option<PathBuf> {
 pub fn reg_exe_export(root: RegRoot, path: &str, out: &Path) -> Result<(), String> {
     let reg = system_dir().map(|d| d.join("reg.exe")).filter(|p| p.is_file()).ok_or("reg.exe not found")?;
     let full = format!("{}\\{path}", root_name(root));
-    let mut cmd = std::process::Command::new(&reg);
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
-    let st = cmd
-        .args(["export", &full])
-        .arg(out)
-        .args(["/y", "/reg:64"])
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .map_err(|e| e.to_string())?;
-    if st.success() {
-        Ok(())
-    } else {
-        Err(format!("reg.exe ended with code {}", st.code().unwrap_or(-1)))
-    }
+    crate::sys::run_tool(
+        std::process::Command::new(reg).args(["export", &full]).arg(out).args(["/y", "/reg:64"]),
+        120,
+    ).map_err(|e| format!("reg.exe: {e}"))
 }
 
 /// Cartella di lavoro nuova per l'esportazione: `%ProgramData%\Xiox\tmp\<casuale>`,
@@ -250,21 +235,8 @@ pub fn private_dir(dir: &Path, user_sid: &str) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|e| format!("backup folder {}: {e}", dir.display()))?;
     check_real_dir(dir)?;
     let icacls = system_dir().map(|d| d.join("icacls.exe")).filter(|p| p.is_file()).ok_or("icacls.exe not found")?;
-    let mut cmd = std::process::Command::new(&icacls);
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
-    let st = cmd
-        .args(private_icacls_args(dir, user_sid))
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .map_err(|e| format!("icacls.exe: {e}"))?;
-    if !st.success() {
-        return Err(format!("backup folder permissions not set (icacls, code {})", st.code().unwrap_or(-1)));
-    }
+    crate::sys::run_tool(std::process::Command::new(icacls).args(private_icacls_args(dir, user_sid)), 120)
+        .map_err(|e| format!("backup folder permissions not set (icacls): {e}"))?;
     check_real_dir(dir)
 }
 

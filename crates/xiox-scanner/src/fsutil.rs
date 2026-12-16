@@ -142,13 +142,14 @@ const MAX_SIZE_WARNINGS: usize = 5;
 
 /// Logical + allocated size and file count of one artifact directory (single walk, links not
 /// followed). Hardlinks are NOT deduplicated (would need a file handle per file).
-pub fn dir_size(root: &Path) -> (SizeInfo, Vec<String>) {
+pub fn dir_size(root: &Path, opts: &xiox_model::ScanOptions) -> (SizeInfo, Vec<String>) {
     let mut info = SizeInfo::default();
     let mut allocated = 0u64;
     let mut warnings = Vec::new();
     let mut dropped = 0usize;
     let mut stack = vec![root.to_path_buf()];
     while let Some(dir) = stack.pop() {
+        if opts.cancelled() { break; }
         let rd = match fs::read_dir(&dir) {
             Ok(rd) => rd,
             Err(e) => {

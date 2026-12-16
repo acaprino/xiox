@@ -537,6 +537,18 @@ pub enum Origin {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProcessGate {
+    pub name: String,
+    pub same_user: bool,
+}
+
+impl From<&str> for ProcessGate {
+    fn from(name: &str) -> Self {
+        Self { name: name.into(), same_user: false }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Cleaner {
     pub id: String,
     pub label: String,
@@ -544,14 +556,14 @@ pub struct Cleaner {
     pub origin: Origin,
     pub description: String,
     /// Processi che bloccano ogni opzione finché sono attivi.
-    pub running: Vec<String>,
+    pub running: Vec<ProcessGate>,
     pub options: Vec<Opt>,
 }
 
 impl Cleaner {
     /// I processi che bloccano `opt`: quelli del cleaner e quelli della sola opzione.
     pub fn gate<'a>(&'a self, opt: &'a Opt) -> impl Iterator<Item = &'a str> {
-        self.running.iter().chain(&opt.running).map(String::as_str)
+        self.running.iter().chain(&opt.running).map(|g| g.name.as_str())
     }
 }
 
@@ -566,7 +578,7 @@ pub struct Opt {
     /// File che la raccolta deve lasciare (Winapp2 `ExcludeKey`).
     pub excludes: Vec<ExcludeRule>,
     /// Processi che bloccano solo questa opzione, oltre a quelli di [`Cleaner::running`].
-    pub running: Vec<String>,
+    pub running: Vec<ProcessGate>,
     /// Motivo per cui l'opzione compare disattivata ("non supportato").
     pub unsupported: Option<String>,
 }

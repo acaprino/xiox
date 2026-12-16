@@ -611,7 +611,7 @@ fn cleanup_view_groups_levels_and_modes() {
     let bin = row(&v, "cat:0");
     assert_eq!((bin.cells.as_slice(), bin.bytes), (&["5".to_string()][..], Some(1000)));
     assert!(detail(bin, "skipped").is_some(), "folders were skipped without administrator rights");
-    assert_eq!(detail(row(&view(&st, true), "cat:0"), "skipped"), None);
+    assert_eq!(detail(row(&view(&st, true), "cat:0"), "skipped"), Some("2 folders could not be read or verified."));
 }
 
 #[test]

@@ -2,8 +2,7 @@
 //!
 //! Safety model (see docs/reference/devclean-DESIGN.md): every item is validated first (`guard`), measured
 //! right before removal (`fsops::measure`), removed by the worker pool (`parallel`), then
-//! verified gone. Validation and measurement run in sequence before anything is queued: the
-//! workers only delete. `bytes_freed` is
+//! verified gone. Validation and measurement finish before anything is queued for deletion. `bytes_freed` is
 //! the measured size and is only reported when the path is verified gone afterwards.
 //! A failed or partial removal is `Failed` and contributes 0 bytes. Processes are never
 //! killed; `locked_by` is informational (Windows Restart Manager).
@@ -115,6 +114,9 @@ fn validate_repo(repo: &Path, worktree: &Path) -> Result<(), String> {
     Ok(())
 }
 
+#[path = "../../shared/bounded.rs"]
+mod bounded;
+
 fn git(args: &[&std::ffi::OsStr]) -> std::io::Result<Output> {
     let mut cmd = Command::new("git");
     cmd.args(args).env("GIT_TERMINAL_PROMPT", "0").stdin(std::process::Stdio::null());
@@ -123,7 +125,7 @@ fn git(args: &[&std::ffi::OsStr]) -> std::io::Result<Output> {
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
-    cmd.output()
+    bounded::run_bounded(&mut cmd, bounded::Limits::default()).map_err(std::io::Error::other)
 }
 
 fn remove_git_worktree(repo: &Path, worktree: &Path) -> Result<(), ItemOutcome> {

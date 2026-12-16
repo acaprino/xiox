@@ -207,9 +207,14 @@ impl SessionSource for Preloaded {
 /// (`xiox_mukade::claude_worktrees` names the worktree a session folder points into without
 /// checking it is still there).
 pub fn load_sessions(cache_dir: Option<PathBuf>) -> (Vec<Preloaded>, Vec<String>) {
+    load_sessions_until(cache_dir, &Cancel::default())
+}
+
+fn load_sessions_until(cache_dir: Option<PathBuf>, cancel: &Cancel) -> (Vec<Preloaded>, Vec<String>) {
     let mut warnings = Vec::new();
     let mut out = Vec::new();
     for agent in AGENTS {
+        if cancel.is_cancelled() { break; }
         let src = MukadeSessions::from_env(agent).with_cache_dir(cache_dir.clone());
         let loaded = catch_unwind(AssertUnwindSafe(|| src.load())).unwrap_or_else(|_| Loaded {
             items: Vec::new(),
@@ -246,9 +251,10 @@ fn guarded_listing(agent: Agent, list: impl FnOnce() -> Loaded<Descriptor>) -> L
 }
 
 /// Archived root sessions of every harness. A source that panics becomes a warning.
-fn load_archived(cache_dir: Option<PathBuf>) -> Loaded<ArchivedSession> {
+fn load_archived(cache_dir: Option<PathBuf>, cancel: &Cancel) -> Loaded<ArchivedSession> {
     let mut out = Loaded::default();
     for agent in AGENTS {
+        if cancel.is_cancelled() { break; }
         let src = MukadeSessions::from_env(agent).with_cache_dir(cache_dir.clone());
         match catch_unwind(AssertUnwindSafe(|| src.archived())) {
             Ok(l) => {
@@ -265,7 +271,7 @@ fn load_archived(cache_dir: Option<PathBuf>) -> Loaded<ArchivedSession> {
 
 /// Archived root sessions of every harness, read as [`run_scan`] reads them, and the warnings.
 pub fn load_archived_sessions(cache_dir: Option<PathBuf>) -> (Vec<ArchivedSession>, Vec<String>) {
-    let l = load_archived(cache_dir);
+    let l = load_archived(cache_dir, &Cancel::default());
     (l.items, l.warnings)
 }
 
@@ -433,12 +439,18 @@ pub fn split_reports(reports: Vec<ProjectReport>) -> (Vec<ProjectReport>, Vec<Pr
 /// gives no reports and a warning (the archived sessions are still listed). Nothing is written
 /// except mukade's listing cache in [`cache_dir`].
 pub fn run_scan(settings: &Settings, admin: bool, step: &dyn Fn(&str, f32)) -> DevScan {
+    run_scan_cancellable(settings, admin, step, &Cancel::default()).unwrap_or_default()
+}
+
+/// A stopped analysis must never become an actionable selection.
+pub fn run_scan_cancellable(settings: &Settings, admin: bool, step: &dyn Fn(&str, f32), cancel: &Cancel) -> Option<DevScan> {
     let started = Instant::now();
     let scanned_at_ms = now_ms();
     let cache = Some(cache_dir());
 
     step("Reading sessions…", 0.05);
-    let (sessions, mut warnings) = load_sessions(cache.clone());
+    let (sessions, mut warnings) = load_sessions_until(cache.clone(), cancel);
+    if cancel.is_cancelled() { return None; }
     // A listing that returned nothing and complained, or a complaint of the loader itself.
     let sessions_failed = !warnings.is_empty() || sessions.iter().any(|p| p.loaded.items.is_empty() && !p.loaded.warnings.is_empty());
     let home = home_dir();
@@ -457,12 +469,16 @@ pub fn run_scan(settings: &Settings, admin: bool, step: &dyn Fn(&str, f32)) -> D
     );
     let index = if admin && !index_roots.is_empty() {
         guarded_index(
-            || xiox_disktree::build_for_roots(&index_roots, true, &xiox_disktree::Progress::default()),
+            || xiox_disktree::build_for_roots(&index_roots, true, &xiox_disktree::Progress {
+                cancel: cancel.flag().clone(),
+                ..Default::default()
+            }),
             &mut warnings,
         )
     } else {
         None
     };
+    if cancel.is_cancelled() { return None; }
     // Searched whole: the NTFS drives the index covers, and every drive that is not NTFS.
     let drives: Vec<PathBuf> = fixed
         .iter()
@@ -484,7 +500,7 @@ pub fn run_scan(settings: &Settings, admin: bool, step: &dyn Fn(&str, f32)) -> D
         roots: plan.roots.clone(),
         container_roots: plan.container_roots.clone(),
         inactive_days: settings.inactive_days,
-        scan: ScanOptions::default(),
+        scan: ScanOptions { cancel: cancel.flag().clone(), ..Default::default() },
         now_ms: now_ms(),
     };
     let sources: Vec<&dyn SessionSource> = sessions.iter().map(|s| s as &dyn SessionSource).collect();
@@ -509,16 +525,18 @@ pub fn run_scan(settings: &Settings, admin: bool, step: &dyn Fn(&str, f32)) -> D
             },
         )
     });
+    if cancel.is_cancelled() { return None; }
     let repo_roots = index.as_ref().map_or_else(Vec::new, |ix| repo_roots_from(ix, &index_roots));
     drop(index);
     warnings.extend(analysis.warnings);
     let (projects, worktrees, other_worktrees) = split_reports(analysis.reports);
 
     step("Archived sessions…", 0.9);
-    let archived = load_archived(cache);
+    let archived = load_archived(cache, cancel);
+    if cancel.is_cancelled() { return None; }
     warnings.extend(archived.warnings);
 
-    DevScan {
+    Some(DevScan {
         projects,
         worktrees,
         other_worktrees,
@@ -531,7 +549,7 @@ pub fn run_scan(settings: &Settings, admin: bool, step: &dyn Fn(&str, f32)) -> D
         sessions,
         sessions_failed,
         repo_roots,
-    }
+    })
 }
 
 /// The folders that hold a `.git` folder the disk index knows under `roots`: the repositories the scan saw. In

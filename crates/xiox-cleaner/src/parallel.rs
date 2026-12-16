@@ -46,6 +46,10 @@ impl Cancel {
         self.0.store(true, SeqCst);
     }
 
+    pub fn flag(&self) -> &Arc<AtomicBool> {
+        &self.0
+    }
+
     pub fn is_cancelled(&self) -> bool {
         self.0.load(SeqCst)
     }
@@ -485,7 +489,8 @@ impl ParallelRemover {
         let mut jobs: Vec<Prepared> = Vec::new();
         let mut seen: HashSet<String> = HashSet::new();
 
-        // 1. Validation and measurement, in sequence: nothing refused reaches a worker.
+        // Resolve duplicates in plan order before measuring independent targets on the deletion pool.
+        let mut unique = Vec::new();
         for (idx, item) in plan.items.iter().enumerate() {
             if cancel.is_cancelled() {
                 outcomes[idx] = Some(skipped(CANCELLED));
@@ -496,12 +501,29 @@ impl ParallelRemover {
                 outcomes[idx] = Some(skipped("duplicate of an earlier plan item"));
                 continue;
             }
-            match catch_unwind(AssertUnwindSafe(|| prepare(plan.mode, idx, item, dry_run))) {
-                Ok(Ok(job)) => jobs.push(job),
-                Ok(Err(outcome)) => outcomes[idx] = Some(outcome),
-                Err(_) => outcomes[idx] = Some(internal_error()),
+            unique.push((idx, item));
+        }
+        let workers = pool(self.workers);
+        let measure = |&(idx, item): &(usize, &PlanItem)| {
+            let outcome = if cancel.is_cancelled() {
+                Err(skipped(CANCELLED))
+            } else {
+                catch_unwind(AssertUnwindSafe(|| prepare(plan.mode, idx, item, dry_run)))
+                    .unwrap_or_else(|_| Err(internal_error()))
+            };
+            (idx, outcome)
+        };
+        let prepared: Vec<_> = match &workers {
+            Ok(pool) if unique.len() > 1 => pool.install(|| unique.par_iter().map(measure).collect()),
+            _ => unique.iter().map(measure).collect(),
+        };
+        for (idx, outcome) in prepared {
+            match outcome {
+                Ok(job) => jobs.push(job),
+                Err(reason) => outcomes[idx] = Some(reason),
             }
         }
+        result.cancelled |= cancel.is_cancelled();
 
         let progress = Progress {
             total_bytes: jobs.iter().map(|j| j.bytes).sum(),
@@ -513,7 +535,7 @@ impl ParallelRemover {
         before_work();
 
         if !jobs.is_empty() {
-            match pool(self.workers) {
+            match workers {
                 Err(e) => {
                     for j in &jobs {
                         outcomes[j.idx] = Some(failed(e.clone(), vec![]));
@@ -586,7 +608,7 @@ fn remove_one_file(p: &Path, patient: bool) -> Result<bool, String> {
     };
     r.map(|()| true).map_err(|e| {
         let locked_by =
-            if matches!(e.raw_os_error(), Some(5 | 32 | 33)) { locks::locking_processes(p) } else { vec![] };
+            if patient && matches!(e.raw_os_error(), Some(5 | 32 | 33)) { locks::locking_processes(p) } else { vec![] };
         if locked_by.is_empty() { e.to_string() } else { format!("{e} (in use by: {})", locked_by.join(", ")) }
     })
 }
@@ -605,7 +627,7 @@ pub fn remove_files_parallel(
     tick: &(dyn Fn(Tick) + Sync),
     cancel: &Cancel,
 ) -> (u64, u64, Vec<(PathBuf, String)>, u64) {
-    remove_files_with(files, workers, tick, cancel, &|_, path, patient| remove_one_file(path, patient))
+    remove_files_with(files, workers, tick, cancel.flag(), &|_, path, patient| remove_one_file(path, patient))
 }
 
 /// Execute the caller's checked deletion on the same pool, retaining cancellation and progress.
@@ -613,7 +635,7 @@ pub fn remove_files_with(
     files: &[(PathBuf, u64)],
     workers: usize,
     tick: &(dyn Fn(Tick) + Sync),
-    cancel: &Cancel,
+    cancel: &AtomicBool,
     remove: &(dyn Fn(usize, &Path, bool) -> Result<bool, String> + Sync),
 ) -> (u64, u64, Vec<(PathBuf, String)>, u64) {
     let pool = match pool(workers) {
@@ -628,7 +650,7 @@ pub fn remove_files_with(
     with_ticker(&progress, tick, || {
         pool.install(|| {
             files.par_iter().enumerate().for_each(|(i, (p, len))| {
-                if cancel.is_cancelled() {
+                if cancel.load(SeqCst) {
                     untried.fetch_add(1, SeqCst);
                     return;
                 }

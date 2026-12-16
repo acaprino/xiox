@@ -184,9 +184,107 @@ fn civil(z: i64) -> (i64, u32, u32) {
     (if m <= 2 { y + 1 } else { y }, m, d)
 }
 
+/// A protected installation may keep a small local diagnostic. Panic messages can contain
+/// file names, commands or session data, so only the source position and version are logged.
+pub fn install_panic_log() {
+    use std::sync::Mutex;
+    let previous = std::panic::take_hook();
+    let writing = Mutex::new(());
+    std::panic::set_hook(Box::new(move |info| {
+        if let (Ok(_guard), Some(loc)) = (writing.try_lock(), info.location()) {
+            let source = std::path::Path::new(loc.file()).file_name().and_then(|n| n.to_str()).unwrap_or("unknown");
+            let line = format!("{} UTC Xiox {} panic {source}:{}:{}\n", stamp(), env!("CARGO_PKG_VERSION"), loc.line(), loc.column());
+            let _ = record_panic(&line);
+        }
+        previous(info);
+    }));
+}
+
+fn record_panic(line: &str) -> Option<()> {
+    use xiox_rules::updater::check_admin_only;
+    let exe = std::env::current_exe().ok()?;
+    let dir = exe.parent()?;
+    check_admin_only(dir).ok()?;
+    let log = dir.join("xiox.log");
+    if log.try_exists().ok()? {
+        check_admin_only(&log).ok()?;
+    }
+    let mut file = std::fs::OpenOptions::new().create(true).truncate(false).write(true).read(true).open(log).ok()?;
+    xiox_rules::updater::check_admin_only_file(&file).ok()?;
+    append_diagnostic(&mut file, line).ok()
+}
+
+fn append_diagnostic(file: &mut std::fs::File, line: &str) -> std::io::Result<()> {
+    use std::io::{Seek, SeekFrom, Write};
+    if file.seek(SeekFrom::End(0))?.saturating_add(line.len() as u64) > 64 * 1024 {
+        file.set_len(0)?;
+        file.rewind()?;
+    }
+    file.write_all(line.as_bytes())
+}
+
+pub(crate) fn cleanup_status(report: &xiox_model::CleanReport) -> String {
+    let freed = format!("{} freed", fmt_size(report.freed_bytes));
+    if report.recycled_bytes == 0 {
+        return freed;
+    }
+    let recycled = format!("{} sent to the Recycle Bin", fmt_size(report.recycled_bytes));
+    if report.freed_bytes == 0 { recycled } else { format!("{freed} · {recycled}") }
+}
+
+pub(crate) fn run_tool(cmd: &mut std::process::Command, seconds: u64) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    cmd.stdin(std::process::Stdio::null()).creation_flags(0x0800_0000);
+    let limits = xiox_mukade::Limits {
+        timeout: std::time::Duration::from_secs(seconds),
+        max_stdout: 4 * 1024 * 1024,
+    };
+    let out = xiox_mukade::run_bounded(cmd, limits).map_err(|e| e.to_string())?;
+    if out.status.success() {
+        return Ok(());
+    }
+    let detail = [out.stderr, out.stdout].iter()
+        .map(|bytes| command_text(bytes))
+        .find(|s| !s.is_empty())
+        .unwrap_or_else(|| out.status.to_string());
+    Err(detail.chars().take(2048).collect())
+}
+
+fn command_text(bytes: &[u8]) -> String {
+    // wsl.exe can emit UTF-16LE even without a byte order mark.
+    let text = if bytes.starts_with(&[0xff, 0xfe]) || bytes.chunks_exact(2).any(|pair| pair[1] == 0) {
+        let wide: Vec<_> = bytes.chunks_exact(2).map(|p| u16::from_le_bytes([p[0], p[1]])).collect();
+        String::from_utf16_lossy(&wide)
+    } else {
+        String::from_utf8_lossy(bytes).into_owned()
+    };
+    text.trim_start_matches('\u{feff}').trim_matches(['\0', '\r', '\n', ' ', '\t']).to_string()
+}
+
+#[cfg(test)]
+#[test]
+fn command_errors_accept_utf8_and_windows_wide_text() {
+    let line = "Errore: unità bloccata\r\n";
+    for text in [line.to_string(), format!("\u{feff}{line}")] {
+        let bytes: Vec<_> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
+        assert_eq!(command_text(&bytes), line.trim());
+    }
+    assert_eq!(command_text(line.as_bytes()), line.trim());
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn diagnostic_limit_keeps_the_latest_event() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("test.log");
+        let mut file = std::fs::OpenOptions::new().create_new(true).write(true).open(&path).unwrap();
+        file.set_len(64 * 1024).unwrap();
+        append_diagnostic(&mut file, "new event\n").unwrap();
+        assert_eq!(std::fs::read_to_string(path).unwrap(), "new event\n");
+    }
 
     /// I backup stanno in `Documents\Xiox`, che si crea al primo uso.
     #[test]

@@ -22,6 +22,7 @@
 //! Agent-managed git worktrees (Codex `~/.codex/worktrees`, OpenCode's `worktree` table and
 //! `project.sandboxes`) are not a mukade concern: they are discovered here, read-only.
 
+#[path = "../../shared/bounded.rs"]
 mod bounded;
 mod calls;
 mod descriptors;
@@ -30,7 +31,7 @@ mod descriptors;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
 
-pub use bounded::{BoundedError, Limits};
+pub use bounded::{run_bounded, BoundedError, Limits};
 pub use descriptors::{parse_time_ms, Descriptor};
 pub use calls::{cut_input, parse_stream, strip_verbatim, was_cut, CallReader, DumpError, Outcome, ToolCall, CUT_MARK, MAX_INPUT_CHARS};
 
@@ -227,8 +228,7 @@ impl MukadeSessions {
         if children {
             cmd.arg("--children");
         }
-        let out = cmd
-            .output()
+        let out = run_bounded(&mut cmd, Limits::default())
             .map_err(|e| anyhow::anyhow!("{}: {e}", cmd.get_program().to_string_lossy()))?;
         if !out.status.success() {
             let err = String::from_utf8_lossy(&out.stderr);

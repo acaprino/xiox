@@ -179,6 +179,9 @@ fn main() {
         }
     };
     let fake = fake_requested();
+    if !fake && only_root.is_none() {
+        xiox_core::sys::install_panic_log();
+    }
     // Where the shell remembers the window theme, the glass and the window's place: not on fixtures, and not under `--only-root` (the
     // flag promises that no file outside its folder is written).
     let data_dir = data_dir(fake, only_root.is_some());

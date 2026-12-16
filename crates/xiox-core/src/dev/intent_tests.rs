@@ -131,7 +131,7 @@ fn levels_project() -> ProjectReport {
 
 // ---------- worker seam ----------
 
-fn scan_none(_: Settings, _: bool, _: Outbox<DevMsg>) {}
+fn scan_none(_: Settings, _: bool, _: xiox_app::Cancel, _: Outbox<DevMsg>) {}
 
 /// What the recording clean worker was asked to do: (mode, plan items).
 static CALLS: Mutex<Vec<(RemoveMode, usize)>> = Mutex::new(Vec::new());
@@ -869,7 +869,7 @@ fn nothing_changes_while_busy_or_with_the_dialog_open() {
     }
     assert_eq!(snapshot(&st), before);
     assert!(st.confirm.is_none() && st.busy());
-    // `cancel` is allowed while busy: here nothing can be cancelled (an analysis), and it says so.
+    // `cancel` is allowed while busy: here nothing can be cancelled (a job without a cancellation flag), and it says so.
     assert_eq!(err(st.cancel()), NOTHING_TO_CANCEL);
     st.job = None;
 
@@ -1166,6 +1166,21 @@ fn request_clean_opens_the_dialog_or_says_why_not() {
 // ---------- cancel ----------
 
 #[test]
+fn cancel_discards_even_a_scan_that_already_sent_its_results() {
+    let mut st = scanned();
+    st.workers.scan = scan_script;
+    st.analyze(notifier(), false).unwrap();
+    assert!(action(&st.view(false), "cancel").enabled);
+    st.cancel().unwrap();
+    assert!(!action(&st.view(false), "cancel").enabled);
+    finish(&mut st);
+    assert!(st.scan.is_none() && st.relations.is_none() && st.cancel.is_none());
+    let v = st.view(false);
+    assert!(v.notices.iter().any(|n| n.text == "Analysis cancelled"));
+    assert!(!action(&v, "clean").enabled);
+}
+
+#[test]
 fn cancel_stops_a_running_cleanup_and_never_leaves_the_old_analysis_to_clean() {
     let mut st = scanned();
     assert_eq!(err(st.cancel()), NOTHING_TO_CANCEL, "idle");
@@ -1248,7 +1263,7 @@ fn dev_view_lists_sections_rows_and_the_clean_button() {
     assert_eq!(v.status.badge, "Analysis done");
     assert!(
         v.status.text.starts_with(&format!(
-            "{} to free · 1 of 2 selected · Analysis in ",
+            "{} on disk · 1 of 2 selected · Analysis in ",
             sys::fmt_size(100)
         )),
         "{}",
@@ -1554,6 +1569,23 @@ fn dev_view_dialog_shows_cautions_ack_and_shortfall() {
         confirm_text(Section::Projects, RemoveMode::Permanent),
         "the text describes what the button does"
     );
+}
+
+#[test]
+fn recycled_space_is_not_reported_as_reclaimed() {
+    for freed in [0, 512] {
+        let mut st = scanned();
+        let (tx, rx) = std::sync::mpsc::channel();
+        st.job = Some(rx);
+        let mut out = DevCleaned::new();
+        out.report.freed_bytes = freed;
+        out.report.recycled_bytes = 1024;
+        tx.send(DevMsg::Cleaned(out)).unwrap();
+        st.poll();
+        let status = st.view(false).status.text;
+        assert!(status.contains(&format!("{} sent to the Recycle Bin", sys::fmt_size(1024))));
+        assert_eq!(status.contains("freed"), freed != 0);
+    }
 }
 
 #[test]
@@ -1876,7 +1908,7 @@ fn shape(st: &DevState) -> &'static str {
 }
 
 /// The scan worker of the replay: lands the script's own scan (the ids it names).
-fn scan_script(_: Settings, _: bool, out: Outbox<DevMsg>) {
+fn scan_script(_: Settings, _: bool, _: xiox_app::Cancel, out: Outbox<DevMsg>) {
     out.send(DevMsg::Scanned(script_scan()));
 }
 
@@ -1968,7 +2000,7 @@ fn apply(st: &mut DevState, intent: DevIntent) -> Result<(), String> {
 /// state, through the worker seam. The script is the spec for the transitions and none of them is
 /// bent to fit: a `tick` is replayed by letting the worker answer (the scan lands, the cleanup
 /// ends), a `cancel` of a cleanup raises the job's flag and waits for the cancelled report, and a
-/// refused intent (`cancel` of a scan, `select` over a report) must leave the shape unchanged.
+/// refused intent (`analyze` while busy, `select` over a report) must leave the shape unchanged.
 /// The ticks of the script that only move a fraction are not replayed.
 #[test]
 fn replays_the_developers_steps_of_the_shared_script() {

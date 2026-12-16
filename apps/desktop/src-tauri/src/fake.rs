@@ -127,14 +127,12 @@ fn empty(s: SectionId) -> Option<&'static str> {
     }
 }
 
-/// Where `cancel` goes from a busy state: `Some(Some(state))`, `Some(None)` = that job cannot be
-/// cancelled (refused), `None` = back to where the job started.
-fn cancel_to(s: SectionId, state: &str) -> Option<Option<&'static str>> {
+/// A cancelled analysis drops its selection. Other jobs can return to their previous page.
+fn cancel_to(s: SectionId, state: &str) -> Option<&'static str> {
     match (s, state) {
-        (SectionId::Cleanup, "analyzing") => Some(Some("interrupted")),
-        (SectionId::Cleanup, "cleaning") => Some(Some("cancelled")),
-        (SectionId::Developers, "analyzing") => Some(None),
-        (SectionId::Developers, "cleaning") => Some(Some("cancelled")),
+        (SectionId::Cleanup, "analyzing") => Some("interrupted"),
+        (SectionId::Developers, "analyzing") => Some("idle"),
+        (SectionId::Cleanup | SectionId::Developers, "cleaning") => Some("cancelled"),
         _ => None,
     }
 }
@@ -657,8 +655,7 @@ impl FakeModel {
                 return;
             }
             match cancel_to(s, &here) {
-                Some(None) => {} // a scan cannot be cancelled
-                Some(Some(to)) => {
+                Some(to) => {
                     self.back.remove(&s); // the analysis is dropped: nothing to go back to
                     self.go_to(s, to);
                 }
@@ -1160,7 +1157,7 @@ mod tests {
         assert_eq!(m.state_of(SectionId::Registry), "scanning");
         intent(&mut m, SectionId::Registry, json!({ "kind": "cancel" }));
         assert_eq!(m.state_of(SectionId::Registry), "idle");
-        // A cleaning ends in the cancelled report, an analysis keeps what it had, a scan cannot stop.
+        // A cleaning ends in the cancelled report, an analysis keeps what it had, a Developers scan drops the list.
         m.go(SectionId::Developers, "cleaning");
         intent(&mut m, SectionId::Developers, json!({ "kind": "cancel" }));
         assert_eq!(m.state_of(SectionId::Developers), "cancelled");
@@ -1179,8 +1176,8 @@ mod tests {
         intent(&mut m, SectionId::Developers, json!({ "kind": "cancel" }));
         assert_eq!(
             m.state_of(SectionId::Developers),
-            "analyzing",
-            "a Developers scan is refused"
+            "idle",
+            "a stopped Developers scan cannot be cleaned"
         );
         // Nothing busy: nothing to cancel.
         m.go(SectionId::Cleanup, "analyzed");

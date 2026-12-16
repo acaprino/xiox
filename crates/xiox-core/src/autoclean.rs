@@ -164,14 +164,13 @@ impl<'a> Protection<'a> {
         Self { manual: PathExclusions::new(&manual, world.env), app_paths: PathExclusions::new(&app_paths, world.env), apps }
     }
 
-    fn running_app_owns(&self, path: &Path, processes: &dyn Fn() -> Vec<String>) -> bool {
+    fn running_app_owns(&self, path: &Path, processes: &dyn Fn() -> crate::rules::Processes) -> bool {
         if !self.app_paths.file(path) {
             return false;
         }
         let active = processes();
-        // A Windows process snapshot cannot be empty on success.
-        active.is_empty() || self.apps.iter().any(|(cleaner, option, paths)| {
-            paths.file(path) && !xiox_rules::blocking(cleaner, option, &active).is_empty()
+        self.apps.iter().any(|(cleaner, option, paths)| {
+            paths.file(path) && active.blocked(cleaner, option).is_some()
         })
     }
 }
@@ -191,7 +190,7 @@ pub fn run(store: &xiox_app::prefs::Store) -> Report {
     env.0.insert("tmp".into(), temp);
     let cleaners = xiox_rules::embedded(&env).0;
     let world = World {
-        cleaners: &cleaners, env: &env, profile: roots.profile.clone(), processes: &crate::rules::processes,
+        cleaners: &cleaners, env: &env, profile: roots.profile.clone(), processes: &crate::rules::Processes::current,
         now: SystemTime::now(), roots: Some(&roots),
     };
     let built_in = |index: usize| {
@@ -215,7 +214,7 @@ struct World<'a> {
     env: &'a Env,
     profile: String,
     /// Read again before each rule: a program started meanwhile keeps its files.
-    processes: &'a dyn Fn() -> Vec<String>,
+    processes: &'a dyn Fn() -> crate::rules::Processes,
     now: SystemTime,
     roots: Option<&'a Roots>,
 }
@@ -235,7 +234,7 @@ fn run_in(
     }
     for cleaner in world.cleaners {
         for option in cleaner.options.iter().filter(|o| chosen.rule_selected(cleaner, o) && option_eligible(cleaner, o)) {
-            let runs = || !xiox_rules::blocking(cleaner, option, &(world.processes)()).is_empty();
+            let runs = || (world.processes)().blocked(cleaner, option).is_some();
             if runs() {
                 report.skipped.push(format!("{} is running", cleaner.label));
                 continue;
@@ -383,7 +382,7 @@ mod tests {
         std::fs::write(&outside, "x").unwrap();
         let env = Env::default();
         let deleted = RefCell::new(Vec::new());
-        let none = Vec::new;
+        let none = || crate::rules::Processes::new(&[]);
         let mut world = World { cleaners: &[], env: &env, profile: path_key(&profile), processes: &none, now: SystemTime::now(), roots: None };
         let store = xiox_app::prefs::Store::at(root.join("pref.json"));
         let mut chosen = Prefs::load(&store).unwrap();
@@ -437,7 +436,7 @@ mod tests {
         prefs.items.insert("app/chosen".into(), true);
         prefs.items.insert("app/caution".into(), true);
         let env = Env::default();
-        let world = World { cleaners: &cleaners, env: &env, profile: path_key(&root), processes: &Vec::new, now: SystemTime::now() + 2 * MIN_AGE, roots: None };
+        let world = World { cleaners: &cleaners, env: &env, profile: path_key(&root), processes: &|| crate::rules::Processes::new(&[]), now: SystemTime::now() + 2 * MIN_AGE, roots: None };
         let deleted = RefCell::new(Vec::new());
         let report = run_in(&prefs, &world, &|_| Vec::new(), &|path, _| {
             deleted.borrow_mut().push(path.to_path_buf());
@@ -473,7 +472,7 @@ mod tests {
         let launched = Cell::new(false);
         let processes = || {
             let name = if launched.get() { "Roblox.exe" } else { "explorer.exe" };
-            vec![name.into()]
+            crate::rules::Processes::new(&[name.into()])
         };
         let world = World {
             cleaners: &cleaners, env: &env, profile: path_key(&root),
@@ -510,7 +509,7 @@ mod tests {
         ].into_iter().collect());
         let default = roots(&env).unwrap();
         assert_eq!(temp_files(&default), [default_file.clone()]);
-        let world = World { cleaners: &[], env: &env, profile: path_key(&profile), processes: &Vec::new, now: SystemTime::now(), roots: Some(&default) };
+        let world = World { cleaners: &[], env: &env, profile: path_key(&profile), processes: &|| crate::rules::Processes::new(&[]), now: SystemTime::now(), roots: Some(&default) };
         assert!(is_other_temp_session(&session_file, &world));
         assert!(!is_other_temp_session(&default_file, &world));
         env.0.insert("temp".into(), numbered.to_string_lossy().into_owned());
