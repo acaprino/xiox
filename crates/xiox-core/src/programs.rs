@@ -146,7 +146,7 @@ impl Default for Switches {
             show_system: false,
             quiet: false,
             backup: true,
-            recycle: true,
+            recycle: false,
         }
     }
 }

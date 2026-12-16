@@ -415,7 +415,7 @@ those agents worked in; you can add more folders to look through.
 |---|---|
 | `Days of inactivity` | how long a project must have been untouched to be suggested for cleaning (1 to 365, default 14) |
 | `Copies without git: same files, at least (%)` | from which share of files in a project's history a folder without git is listed in `Copies` (30 to 100, default 80); it changes the list at once |
-| `Deletion` | `To the Recycle Bin (recoverable)` (default) or `Permanently` |
+| `Deletion` | `Permanently` (default) or `To the Recycle Bin (recoverable)` |
 | `Also analyze these folders` | also look through the folders in the list below |
 | `Extra folders` | the folders you add with `Add folder…` (a folder picker opens) and take away with `Remove` (select one first); a folder dragged onto the window (once you answer `Add`), or added with `Add to Developers` in Storage, joins this list too |
 
@@ -622,7 +622,7 @@ reads them again. The search (`Ctrl+F`) looks in names and publishers. **Options
 others and their details say *A system component: remove it only if you know what it is for.* The Store's framework
 packages, the runtimes other apps need, are never listed),
 `Use the quiet uninstaller when there is one` (the program is removed without its questions), `Back up the leftovers
-before removing them` (on) and `Move files to the Recycle Bin` (on).
+before removing them` (on) and `Move files to the Recycle Bin` (off: files are deleted for good).
 
 **Uninstall** (`Enter`) asks first (*Uninstall Zapper?*, with the program, publisher, version and folder). A desktop
 program's own uninstaller then runs: answer its questions in its window, Xiox waits for it and for the helpers it starts.
@@ -948,8 +948,9 @@ uninstaller`.
 refused by Windows. Analyze again to see what is left; items that are still blocked say why.
 
 **Space was not freed after a Developers cleaning or a Programs removal.** It went to the Recycle
-Bin. Empty it with the `Recycle Bin` entry of Cleanup, or next time choose `Permanently`
-(Developers) or turn off `Move files to the Recycle Bin` (Programs).
+Bin because `To the Recycle Bin (recoverable)` (Developers) or `Move files to the Recycle Bin`
+(Programs) was chosen. Empty it with the `Recycle Bin` entry of Cleanup, or go back to `Permanently`
+(Developers) and turn the Programs switch off.
 
 **A Developers warning made of an agent's name and an error (`Opencode: ...`).** The list of that
 agent's sessions was not readable, so the projects only that agent knows are not in this

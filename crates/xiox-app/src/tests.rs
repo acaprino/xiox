@@ -877,9 +877,9 @@ fn without_an_index_every_root_is_walked_once() {
 // ───────────────────────────── settings ─────────────────────────────
 
 #[test]
-fn default_settings_recycle_and_sessions_only() {
+fn default_settings_delete_for_good_and_sessions_only() {
     let s = default_settings();
-    assert_eq!(s.remove_mode, RemoveMode::Recycle);
+    assert_eq!(s.remove_mode, RemoveMode::Permanent);
     assert!(s.session_projects);
     assert!(!s.scan_roots);
     assert_eq!(s.inactive_days, xiox_model::DEFAULT_INACTIVE_DAYS);
@@ -942,14 +942,14 @@ fn settings_round_trip_and_fall_back_to_defaults() {
     let tmp = tempfile::tempdir().unwrap();
     let store = prefs::Store::at(tmp.path().join("nested").join("pref.json"));
     let legacy = tmp.path().join("settings.json");
-    assert_eq!(load_settings_from(&store, &legacy).remove_mode, RemoveMode::Recycle, "neither file: the defaults");
+    assert_eq!(load_settings_from(&store, &legacy).remove_mode, RemoveMode::Permanent, "neither file: the defaults");
     let mut s = settings_walking(vec![PathBuf::from(r"D:\Projects")]);
     s.inactive_days = 30;
-    s.remove_mode = RemoveMode::Permanent;
+    s.remove_mode = RemoveMode::Recycle;
     store.write(prefs::DEVELOPERS, &s).unwrap();
     let back = load_settings_from(&store, &legacy);
     assert_eq!(back.inactive_days, 30);
-    assert_eq!(back.remove_mode, RemoveMode::Permanent);
+    assert_eq!(back.remove_mode, RemoveMode::Recycle);
     assert_eq!(back.roots, vec![PathBuf::from(r"D:\Projects")]);
     assert!(back.scan_roots);
 }
