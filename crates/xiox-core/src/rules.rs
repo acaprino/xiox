@@ -1024,7 +1024,7 @@ pub fn enum_verdict(rc: u32) -> Option<bool> {
     }
 }
 
-pub(crate) use win::user_sid;
+pub(crate) use win::{same_user, user_sid};
 
 mod win {
     use std::path::Path;

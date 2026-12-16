@@ -688,7 +688,7 @@ impl DevState {
     }
 
     pub fn save(&mut self) {
-        if self.persist {
+        if self.persist && sys::profile_mismatch().is_none() {
             self.settings_err = xiox_app::save_settings(&self.settings).err();
         }
     }

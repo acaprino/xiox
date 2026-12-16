@@ -33,33 +33,38 @@ The four browser caches have generic discovery and optional downloaded coverage.
 
 ### Task 1 — Privileged writes and subprocesses
 
-- [ ] Cover exclusive script creation, UTF-16 errors and failed parent checks in `crates/xiox-core/src/wsl.rs` and `crates/xiox-cleaner/src/guard.rs`.
-- [ ] Use `regbackup::admin_work_dir() -> Result<PathBuf, String>` and the bounded runner in `crates/xiox-mukade/src/{lib,bounded}.rs`. Harden `.github/scripts/installer.iss` without changing the portable archive.
-- [ ] Check Windows compilation in Verify and the Windows fixtures and installer in release CI.
+- [x] Cover exclusive script creation, UTF-16 errors and failed parent checks in `crates/xiox-core/src/wsl.rs` and `crates/xiox-cleaner/src/guard.rs`.
+- [x] Use `regbackup::admin_work_dir()` and `crates/shared/bounded.rs`. Harden `.github/scripts/installer.iss` without changing the portable archive.
 
 ### Task 2 — Process scope
 
-- [ ] Cover a different SID, unavailable snapshot, and protected and disposable options in `crates/xiox-core/src/rules.rs` and `crates/xiox-rules/src/cleanerml.rs`.
-- [ ] Preserve the scope of each running condition from XML through `Processes::blocked`. Limit only independent options under `cleaners/`. Keep working state, models and running tools protected.
-- [ ] Check embedded parsing, option gates, native and automatic cleanup in Windows CI.
+- [x] Cover a different SID, unavailable snapshot, and protected and disposable options in `crates/xiox-core/src/rules.rs` and `crates/xiox-rules/src/cleanerml.rs`.
+- [x] Preserve the scope of each running condition from XML through `Processes::blocked`. Limit only independent options under `cleaners/`. Keep working state, models and running tools protected.
 
 ### Task 3 — Explain the outcome
 
-- [ ] Cover refused roots, identity drift and mixed results in `crates/xiox-core/src/{cleaner.rs,cleanup/verified.rs,dev/intent_tests.rs}`.
-- [ ] Pass bounded reasons to `cleanup/view.rs` and `rules.rs`. Keep `dev/mod.rs` and `dev/view.rs` consistent with actual plan mode and report counters. Keep diagnostics local and bounded.
-- [ ] Check UI contracts in Verify and view fixtures in release CI.
+- [x] Cover refused roots, identity drift and mixed results in `crates/xiox-core/src/{cleaner.rs,cleanup/verified.rs,dev/intent_tests.rs}`.
+- [x] Pass bounded reasons to `cleanup/view.rs` and `rules.rs`. Keep `dev/mod.rs` and `dev/view.rs` consistent with actual plan mode and report counters. Keep diagnostics local and bounded.
 
 ### Task 4 — Reduce repeated work
 
-- [ ] Cover stable ordering and cancellation in `crates/xiox-cleaner/src/parallel.rs` and rule matching in `crates/xiox-rules/src/collect.rs`.
-- [ ] Use existing bounded workers for independent preparation and verified rule files, avoid empty exclusion work and repeated pattern allocations, and reduce repeated I/O without trusting stale metadata.
-- [ ] Check hard links, sparse allocation, locked files and cancellation in CI. Do not infer measured speedups from a source change.
+- [x] Cover stable ordering and cancellation in `crates/xiox-cleaner/src/parallel.rs` and rule matching in `crates/xiox-rules/src/collect.rs`.
+- [x] Use bounded workers for independent preparation and verified rule files, avoid empty exclusion work and repeated pattern allocations, and reuse the file pool across options.
 
 ### Task 5 — Expand coverage
 
-- [ ] Cover offline profile cache boundaries in `crates/xiox-rules/src/embedded.rs` and preview-only maintenance in `crates/xiox-core/src/native.rs` and its providers.
-- [ ] Register opt-in, cache-only rules and supported Windows maintenance with direct system tools, explicit warnings and no automatic execution.
-- [ ] Check registry, preview and selection invariants in Windows CI. Do not run maintenance locally.
+- [x] Cover offline profile cache boundaries in `crates/xiox-rules/src/embedded.rs` and preview-only maintenance in `crates/xiox-core/src/native.rs` and its providers.
+- [x] Register opt-in, cache-only rules and supported Windows maintenance with direct system tools, explicit warnings and no automatic execution.
+
+## Execution and independent review
+
+Direct implementation on develop. The initial changes are in `9138f1a`. Verify caught the Cargo member glob (`e0b1b40`) and a Windows lint (`49b5d8f`). Follow-up changes include `68903f7` and the session and installer hardening. The checks for each revision are recorded by GitHub Actions. Verify covers Linux tests, UI contracts, Windows Clippy and compilation. Release on develop runs the Windows tests, Playwright smoke tests and packaging. Building the installer does not exercise installation or migration on a user's PC.
+
+1. The installer uses Program Files. Settings and saved confirmations are per SID in the protected profiles directory. Sentinel state lives in that account's LocalAppData. Old per-user installs are left in place. Installed copies start with new settings. Portable copies retain their own settings.
+2. The review found account-sharing and writable-parent risks. The owner and permissions of the installed directories and the work directory chain are checked. Saved choices require a matching desktop SID. Elevated Git uses the machine installation under Program Files.
+3. Shared and custom locations retain process checks across accounts. pnpm's cache includes executable dlx content, so Node still blocks it. The disk cleanup and registry paths check cancellation again after preparation. Cancellation is cooperative.
+4. The UI distinguishes measured bytes, recycled bytes and maintenance with unknown savings. The installed app logs only panic location, version and time to the account's `xiox.log` (64 KiB). Paths from skipped files remain in the interactive details.
+5. Cache rules exclude browser history, credentials and cookies. The four additional Windows actions require an explicit confirmation. No automatic Docker prune, shadow copy deletion, direct Windows setup folder deletion or DISM reset of the update baseline.
 
 ## Performance evidence boundary
 

@@ -85,7 +85,7 @@ impl Space {
         }
     }
 
-    fn notice(&self, review_off: bool) -> NoticeView {
+    fn notice(&self, review_off: bool, selection: String) -> NoticeView {
         let mut more: Vec<_> = self
             .reasons
             .iter()
@@ -103,7 +103,7 @@ impl Space {
                 sys::fmt_size(self.found),
                 sys::fmt_size(self.found.saturating_sub(self.blocked)),
                 sys::fmt_size(self.blocked),
-                sys::fmt_size(self.selected),
+                selection,
             ),
             more,
         }
@@ -1135,7 +1135,7 @@ impl CleanupState {
         }
         Some(format!(
             "Selected: {} · {}",
-            sys::fmt_size(space.selected),
+            self.selected_size_label(space),
             sys::plural(self.clean_count(), "item", "items")
         ))
     }
@@ -1149,6 +1149,14 @@ impl CleanupState {
 
     fn has_maintenance(&self) -> bool {
         self.selected_natives().any(|item| crate::winupdate::always_confirm(item.id))
+    }
+
+    fn selected_size_label(&self, space: &Space) -> String {
+        if self.has_maintenance() {
+            if space.selected == 0 { return "Windows maintenance (size unknown)".into(); }
+            return format!("{} plus Windows maintenance", sys::fmt_size(space.selected));
+        }
+        sys::fmt_size(space.selected)
     }
 
     fn selection_size(&self, space: &Space) -> String {
@@ -1230,6 +1238,7 @@ impl CleanupState {
         if self.clean_end == Some(CleanEnd::Done) {
             notices.push(space.notice(
                 self.global_enabled && self.drive_prefs.enabled && !self.drive_prefs.review_only,
+                self.selected_size_label(space),
             ));
         }
         let mut push = |tone, text: String| {

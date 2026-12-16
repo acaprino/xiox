@@ -40,21 +40,27 @@ fn session_user() -> Option<String> {
     Some(name)
 }
 
-/// True when the two account names are different people: case-insensitive, the part before the last `\` (domain) ignored.
-fn names_differ(process: &str, session: &str) -> bool {
-    let base = |n: &str| n.rsplit('\\').next().unwrap_or(n).to_lowercase();
-    base(process) != base(session)
+/// Only a positive SID match permits reading saved confirmations. Display names alone
+/// cannot distinguish a local account from a domain account with the same name.
+pub fn profile_mismatch() -> Option<(String, String)> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetShellWindow, GetWindowThreadProcessId};
+    static MISMATCH: std::sync::OnceLock<Option<(String, String)>> = std::sync::OnceLock::new();
+    MISMATCH.get_or_init(|| {
+        let mut pid = 0;
+        // SAFETY: the shell owns this window. The output slot is valid for this call.
+        unsafe { GetWindowThreadProcessId(GetShellWindow(), &mut pid) };
+        let same = (pid != 0).then(|| crate::rules::same_user(pid)).flatten();
+        account_warning(same, process_user(), session_user())
+    }).clone()
 }
 
-/// `Some((process account, session account))` when the program runs under a different account
-/// from the one that opened the session (the UAC prompt was approved with another administrator):
-/// "the user's" folders would then be those of the wrong profile.
-pub fn profile_mismatch() -> Option<(String, String)> {
-    let (p, s) = (process_user()?, session_user()?);
-    if s.is_empty() || !names_differ(&p, &s) {
+fn account_warning(same: Option<bool>, process: Option<String>, session: Option<String>) -> Option<(String, String)> {
+    if same == Some(true) {
         return None;
     }
-    Some((p, s))
+    let current = process.unwrap_or_else(|| "current account".into());
+    let other = session.filter(|name| same == Some(false) && !name.is_empty() && !name.eq_ignore_ascii_case(&current));
+    Some((current, other.unwrap_or_default()))
 }
 
 pub struct Memory {
@@ -207,6 +213,9 @@ pub fn configure_profile() -> Result<(), String> {
             Err(e) => return Err(e.to_string()),
         }
         let icacls = crate::sysclean::system32_dir().ok_or("System32 not found")?.join("icacls.exe");
+        run_tool(std::process::Command::new(&icacls).arg(prefs).args([
+            "/setowner", "*S-1-5-32-544", "/L", "/Q",
+        ]), 15)?;
         run_tool(std::process::Command::new(icacls).arg(prefs).args([
             "/inheritance:r", "/grant:r", &format!("*{sid}:(OI)(CI)RX"),
             "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F", "/Q",
@@ -364,17 +373,11 @@ mod tests {
     }
 
     #[test]
-    fn same_user_any_case() {
-        assert!(!names_differ("Alfio", "alfio"));
-    }
-
-    #[test]
-    fn domain_prefix_ignored() {
-        assert!(!names_differ(r"PC\alfio", "alfio"));
-    }
-
-    #[test]
-    fn other_account() {
-        assert!(names_differ("Admin", "alfio"));
+    fn only_a_verified_session_sid_can_reuse_confirmations() {
+        let accounts = |same| account_warning(same, Some("Alfio".into()), Some("alfio".into()));
+        assert!(accounts(Some(true)).is_none());
+        assert!(accounts(Some(false)).is_some());
+        assert!(accounts(None).is_some());
+        assert!(account_warning(None, None, None).is_some());
     }
 }

@@ -209,6 +209,7 @@ fn clean_handler(d: &CleanDeps, handler: &str, cancel: &AtomicBool, mut out: Nat
         Ok(_) => {}
     }
     let guard = FlagGuard { reg: d.reg, armed: true };
+    let mut started = false;
     let ran = d
         .reg
         .set_marker()
@@ -219,6 +220,7 @@ fn clean_handler(d: &CleanDeps, handler: &str, cancel: &AtomicBool, mut out: Nat
                 return Ok(WaitEnd::Cancelled);
             }
             let mut child = d.cleanmgr.start().map_err(|e| format!("cleanmgr.exe not started: {e}"))?;
+            started = true;
             wait_child(child.as_mut(), cancel, MAX_WAIT, d.sleep)
         });
     let removed = guard.finish();
@@ -231,6 +233,7 @@ fn clean_handler(d: &CleanDeps, handler: &str, cancel: &AtomicBool, mut out: Nat
             out.failed += 1;
             out.note(format!("{handler} failed with code {code}."));
         }
+        Ok(WaitEnd::Cancelled) if !started => out.note("Cancelled before Disk Cleanup started.".into()),
         Ok(WaitEnd::Cancelled) => {
             out.note("Cancelled: stopped waiting for Disk Cleanup (cleanmgr), which may continue on its own.".into());
         }
@@ -767,6 +770,7 @@ mod tests {
         let deps = CleanDeps { fs: &fs, reg: &stopped, cleanmgr: &cm, guard: &guard, sleep: &|_| {} };
         let res = clean(&deps, &found, stopped.cancel_on_flag.as_ref().unwrap());
         assert_eq!((res.removed, cm.started.get()), (0, 1));
+        assert!(res.notes.iter().any(|note| note.contains("before Disk Cleanup")));
         assert!(!stopped.flag_set.get() && !stopped.marker.get());
     }
 }

@@ -181,7 +181,8 @@ fn main() {
         }
     };
     let fake = fake_requested();
-    if !fake && only_root.is_none() {
+    let other_account = !fake && xiox_core::sys::profile_mismatch().is_some();
+    if !fake && !other_account && only_root.is_none() {
         if let Err(message) = xiox_core::sys::configure_profile() {
             eprintln!("xiox: {message}");
             std::process::exit(1);
@@ -190,7 +191,7 @@ fn main() {
     }
     // Where the shell remembers the window theme, the glass and the window's place: not on fixtures, and not under `--only-root` (the
     // flag promises that no file outside its folder is written).
-    let data_dir = data_dir(fake, only_root.is_some());
+    let data_dir = data_dir(fake || other_account, only_root.is_some());
     // One window at a time: a copy started later shows the window of the one that runs, and ends.
     let raised = match launch(&instance_dir(fake), false) {
         Ok(Launch::First(instance)) => Some(instance),
@@ -202,7 +203,6 @@ fn main() {
     };
     // The tray program: started with the window, so that closing the window leaves its icon. Not started again at the
     // close: `Quit` in the tray holds until Xiox is opened again, and an installer that closes the window finds none back.
-    let other_account = !fake && xiox_core::sys::profile_mismatch().is_some();
     let sentinel =
         sentinel::Sentinel::new(sentinel::enabled(fake, only_root.is_some(), other_account));
     tauri::Builder::default()

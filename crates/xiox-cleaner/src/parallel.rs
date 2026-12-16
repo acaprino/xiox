@@ -661,13 +661,16 @@ pub fn remove_files_with(
     failure_limit: usize,
     remove: &(dyn Fn(usize, &Path, bool) -> Result<bool, String> + Sync),
 ) -> FileRemoval {
-    static DEFAULT_POOL: std::sync::OnceLock<Result<rayon::ThreadPool, String>> = std::sync::OnceLock::new();
+    static DEFAULT_POOL: std::sync::OnceLock<rayon::ThreadPool> = std::sync::OnceLock::new();
     let custom;
     let threads = if workers == worker_count() {
-        DEFAULT_POOL.get_or_init(|| pool(workers))
+        match DEFAULT_POOL.get() {
+            Some(shared) => Ok(shared),
+            None => pool(workers).map(|ready| DEFAULT_POOL.get_or_init(|| ready)),
+        }
     } else {
         custom = pool(workers);
-        &custom
+        custom.as_ref().map_err(Clone::clone)
     };
     let pool = match threads {
         Ok(p) => p,

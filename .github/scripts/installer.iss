@@ -47,6 +47,24 @@ begin
     Result := 'Install {#App} in its Program Files folder.';
 end;
 
+procedure SetAdminOwner(Dir: String);
+var
+  Code: Integer;
+begin
+  if not Exec(ExpandConstant('{sys}\icacls.exe'), '"' + Dir + '" /setowner *S-1-5-32-544 /L /Q',
+              '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
+    RaiseException('Cannot protect the Xiox installation folder.');
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssPostInstall then
+  begin
+    SetAdminOwner(ExpandConstant('{app}'));
+    SetAdminOwner(ExpandConstant('{app}\profiles'));
+  end;
+end;
+
 [Tasks]
 Name: desktopicon; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
