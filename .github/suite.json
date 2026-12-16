@@ -1,3 +1,7 @@
 {
+  "after": [
+    "npm ci --ignore-scripts --no-audit --no-fund",
+    "npx --no vite build --config apps/desktop/vite.config.ts --outDir \"$RUNNER_TEMP/xiox-suite\""
+  ],
   "verify": ["verify.yml"]
 }
