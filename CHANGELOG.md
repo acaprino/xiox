@@ -3,6 +3,10 @@
 One section per release, newest first: `## <version>` and what changed for whoever uses the app. The section of the
 version the files hold is the release's notes on GitHub; the pull request into main is refused without it.
 
+## 0.8.1
+
+- **Cleanup → Analyze** is faster: it checks the categories, the rules and the files it finds side by side instead of one at a time. What it finds and what Clean deletes do not change.
+
 ## 0.8.0
 
 - **Cleanup, Developers and Programs delete for good.** Cleanup no longer moves old Codex releases, pnpm stores, orphaned Claude Code plugin versions or marketplace clones to the Recycle Bin: they are deleted permanently and counted as space freed. Developers' **Deletion** now starts on **Permanently** and Programs' **Move files to the Recycle Bin** starts off; both remain options, and a Developers choice you already saved is kept.
