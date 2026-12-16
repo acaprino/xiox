@@ -4749,6 +4749,7 @@ version = "0.7.0"
 dependencies = [
  "chrono",
  "idna",
+ "rayon",
  "rusqlite",
  "serde",
  "serde_json",

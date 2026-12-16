@@ -819,56 +819,70 @@ pub struct RunCtx<'a> {
     pub cancel: &'a AtomicBool,
 }
 
-/// Analizza (e con `also_clean` pulisce) le opzioni scelte, in sequenza.
-/// I processi si rileggono subito prima dell'analisi e subito prima della
-/// pulizia di **ogni** opzione. `progress(indice, testo)` riceve l'avanzamento;
+/// Senza `previews` analizza le opzioni scelte, in parallelo ([`analyze_options`]);
+/// con `previews` le pulisce in sequenza, rileggendo i processi subito prima
+/// della pulizia di **ogni** opzione. `progress(indice, testo)` riceve l'avanzamento;
 /// `emit(chiave, etichetta, raccolta, esito)` una riga per opzione.
 pub fn run_options(
     chosen: &[(Cleaner, Opt)],
-    mut previews: Option<&mut std::collections::HashMap<String, (String, RuleFound)>>,
+    previews: Option<&mut std::collections::HashMap<String, (String, RuleFound)>>,
     run: &RunCtx,
     progress: &(dyn Fn(usize, String) + Sync),
     emit: &mut dyn FnMut(String, String, RuleFound, Option<RuleCleaned>),
 ) {
-    let also_clean = previews.is_some();
-    let verb = if also_clean { "Cleaning" } else { "Analyzing" };
+    let Some(shown) = previews else {
+        return analyze_options(chosen, run, progress, emit);
+    };
     for (k, (c, o)) in chosen.iter().enumerate() {
         if run.cancel.load(Ordering::Relaxed) {
             return;
         }
         let label = row_label(c, o);
-        progress(k, format!("{verb} – {label}"));
+        progress(k, format!("Cleaning – {label}"));
         let key = key(c, o);
-        if also_clean {
-            if let Some(why) = (run.processes)().blocked(c, o) {
-                let mut skipped = RuleCleaned::default();
-                skipped.note(format!("Skipped: {why}"));
-                emit(key, label, RuleFound::default(), Some(skipped));
-                continue;
-            }
-        } else if o.unsupported.is_some() {
-            emit(key, label, RuleFound::default(), None);
+        if let Some(why) = (run.processes)().blocked(c, o) {
+            let mut skipped = RuleCleaned::default();
+            skipped.note(format!("Skipped: {why}"));
+            emit(key, label, RuleFound::default(), Some(skipped));
             continue;
         }
-        let tick = |n: u64| progress(k, format!("{verb} – {label} ({})", sys::plural(n, "item", "items")));
-        let ctl = CollectCtl { cancel: run.cancel, tick: &tick };
-        let found = if let Some(shown) = previews.as_mut() {
-            let Some((_, found)) = shown.remove(&key) else {
-                let mut skipped = RuleCleaned::default();
-                skipped.note("Skipped: no analysis preview. Analyze again.".into());
-                emit(key, label, RuleFound::default(), Some(skipped));
-                continue;
-            };
-            found
-        } else {
-            analyze_option(o, run.env, run.reg_exists, &ctl)
+        let Some((_, found)) = shown.remove(&key) else {
+            let mut skipped = RuleCleaned::default();
+            skipped.note("Skipped: no analysis preview. Analyze again.".into());
+            emit(key, label, RuleFound::default(), Some(skipped));
+            continue;
         };
-        let done = also_clean.then(|| {
-            let now = (run.processes)();
-            clean_checked(c, o, &found, &now, run.env, run.guard, run.reg, run.cancel)
-        });
-        emit(key, label, found, done);
+        let now = (run.processes)();
+        let done = clean_checked(c, o, &found, &now, run.env, run.guard, run.reg, run.cancel);
+        emit(key, label, found, Some(done));
     }
+}
+
+/// Only reads: the options are analyzed side by side, each row emitted as soon as it is ready. `progress` hears how
+/// many are done.
+fn analyze_options(
+    chosen: &[(Cleaner, Opt)],
+    run: &RunCtx,
+    progress: &(dyn Fn(usize, String) + Sync),
+    emit: &mut dyn FnMut(String, String, RuleFound, Option<RuleCleaned>),
+) {
+    let (env, reg_exists, cancel) = (run.env, run.reg_exists, run.cancel);
+    let done = std::sync::atomic::AtomicUsize::new(0);
+    let analyze = |(c, o): &(Cleaner, Opt)| {
+        if cancel.load(Ordering::Relaxed) {
+            return None;
+        }
+        let label = row_label(c, o);
+        let tick = |n: u64| progress(done.load(Ordering::Relaxed), format!("Analyzing – {label} ({})", sys::plural(n, "item", "items")));
+        let found = analyze_option(o, env, reg_exists, &CollectCtl { cancel, tick: &tick });
+        progress(done.fetch_add(1, Ordering::Relaxed) + 1, format!("Analyzing – {label}"));
+        Some((label, found))
+    };
+    crate::parallel::each_ready(chosen, analyze, |(c, o), answer| {
+        if let Some((label, found)) = answer {
+            emit(key(c, o), label, found, None);
+        }
+    });
 }
 
 fn reg_parts(item: &RegItem) -> (RegRoot, &str, Option<&str>) {
@@ -2068,6 +2082,8 @@ mod tests {
         let run_ro = RunCtx { env: &env, guard: &guard, reg: &reg, reg_exists: &never, processes: &busy_procs, cancel: &cancel };
         let mut rows = Vec::new();
         run_options(&chosen, None, &run_ro, &|_, _| {}, &mut |key, _, f, c| rows.push((key, f, c)));
+        // The analysis emits each row when it is ready: back in the order of `chosen`.
+        rows.sort_by_key(|row| chosen.iter().position(|(c, o)| key(c, o) == row.0));
         assert_eq!(calls.load(Ordering::SeqCst), 0);
         assert!(rows.iter().all(|r| r.2.is_none()));
         assert_eq!(rows[1].1.count, 1, "b.tmp is still measured read-only even while b.exe runs");
