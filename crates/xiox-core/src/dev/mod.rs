@@ -1861,6 +1861,13 @@ pub fn tick_text(t: &Tick) -> String {
 }
 
 /// `--only-root`: solo la cartella data, niente sessioni né altri dischi.
+/// The default options with the Recycle Bin chosen. The tests' states start from it: they were written when it was the
+/// default, and those that delete for good choose so themselves.
+#[cfg(test)]
+pub(crate) fn recycling_settings() -> Settings {
+    Settings { remove_mode: RemoveMode::Recycle, ..xiox_app::default_settings() }
+}
+
 pub fn only_root_settings(mut s: Settings, dir: PathBuf) -> Settings {
     s.session_projects = false;
     s.only_root = Some(dir.clone());

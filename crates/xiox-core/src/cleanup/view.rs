@@ -805,14 +805,9 @@ impl CleanupState {
             };
             detail.push(("size".into(), size_val));
         }
-        let mode = if copies::recycles(item.id) {
-            "to the Recycle Bin"
-        } else {
-            MODE
-        };
         detail.extend([
             ("level".to_string(), level_text(level).to_string()),
-            ("mode".into(), mode.into()),
+            ("mode".into(), MODE.into()),
             ("why".into(), item.description.into()),
         ]);
         let auto = if item.needs_preview {
@@ -1382,27 +1377,15 @@ impl CleanupState {
         };
         let has_drive = !self.confirm_drive_files.is_empty();
         let (bytes, files) = (space.selected, space.files);
-        let recycling = self
-            .selected_natives()
-            .filter(|item| copies::recycles(item.id))
-            .count();
-        let permanent = has_drive || recycling < self.confirm_rows.len();
-        let text = match (recycling > 0, permanent, has_drive) {
-            (true, true, true) => "Items marked Recycle Bin go there. Other selected files are deleted permanently. Review the files below. Changed or busy files will be skipped.",
-            (true, true, false) => "Items marked Recycle Bin go there. Other selected files are deleted permanently. Files in use are left where they are.",
-            (true, false, _) => "Selected folders go to the Recycle Bin. Empty it later to reclaim the space.",
-            (false, _, true) => "The selected files will be deleted permanently. Review the files listed below. Files that changed or are open for writing will be left in place.",
-            (false, _, false) => "The selected files will be deleted permanently. Files in use are left where they are.",
+        let permanent = has_drive || !self.confirm_rows.is_empty();
+        let text = if has_drive {
+            "The selected files will be deleted permanently. Review the files listed below. Files that changed or are open for writing will be left in place."
+        } else {
+            "The selected files will be deleted permanently. Files in use are left where they are."
         };
         let maintenance = self.has_maintenance();
         let size = if maintenance {
             self.selection_size(space)
-        } else if recycling > 0 {
-            format!(
-                "{} selected ({})",
-                sys::fmt_size(bytes),
-                sys::plural(files, "file", "files")
-            )
         } else {
             to_delete_text(bytes, files)
         };

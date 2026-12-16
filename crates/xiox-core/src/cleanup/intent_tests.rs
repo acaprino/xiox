@@ -504,7 +504,7 @@ fn windows_maintenance_is_never_selected_in_bulk_or_presented_as_zero_bytes() {
 }
 
 #[test]
-fn package_copies_require_a_fresh_manual_confirmation_and_go_to_the_bin() {
+fn package_copies_require_a_fresh_manual_confirmation_and_are_deleted_for_good() {
     for item in copies::items()
         .into_iter()
         .filter(|item| copies::manual(item.id))
@@ -531,8 +531,9 @@ fn package_copies_require_a_fresh_manual_confirmation_and_go_to_the_bin() {
         st.toggle(&key).unwrap();
         st.request_clean().unwrap();
         let dialog = view(&st, false).dialog.unwrap();
-        assert!(dialog.text[0].contains("Recycle Bin"));
-        assert!(!dialog.permanent && dialog.remember.is_none());
+        assert!(dialog.text[0].contains("deleted permanently"));
+        assert!(dialog.rows.iter().all(|(name, _)| !name.contains("Recycle Bin")));
+        assert!(dialog.permanent && dialog.remember.is_none());
         assert!(st.set_remember(true).is_err());
     }
 }
@@ -759,7 +760,7 @@ fn cleanup_view_report_and_items_after_cleaning() {
     st.poll();
     let v = view(&st, false);
     let r = v.report.as_ref().expect("the report");
-    assert_eq!((r.title.as_str(), r.cancelled, r.freed_bytes, r.files, r.dirs), ("Cleanup done", false, 600, 14, 2));
+    assert_eq!((r.title.as_str(), r.cancelled, r.freed_bytes, r.recycled_bytes, r.files, r.dirs), ("Cleanup done", false, 600, 0, 14, 2));
     assert_eq!(v.status.badge, "Cleanup done");
     assert_eq!(r.by_category, [("Toolchain – History".to_string(), 500), (cleaner::CATEGORIES[1].name.to_string(), 100)]);
     // The files that stayed name their category; a counted failure names the option; the items that

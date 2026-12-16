@@ -173,7 +173,7 @@ const TEST_WORKERS: DevWorkers = DevWorkers {
 
 /// A state whose workers never reach the engine. Tests that change settings use `persist = false`.
 fn state() -> DevState {
-    DevState::with_settings(xiox_app::default_settings(), Section::Projects)
+    DevState::with_settings(recycling_settings(), Section::Projects)
         .with_workers(TEST_WORKERS)
 }
 
@@ -1932,7 +1932,7 @@ fn clean_script(job: DevCleanJob, out: Outbox<DevMsg>) {
 
 /// The state the script calls `name` (`go`).
 fn script_state(name: &str) -> DevState {
-    let mut st = DevState::with_settings(xiox_app::default_settings(), Section::Projects)
+    let mut st = DevState::with_settings(recycling_settings(), Section::Projects)
         .with_workers(DevWorkers {
             scan: scan_script,
             clean: clean_script,

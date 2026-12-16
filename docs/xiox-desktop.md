@@ -214,7 +214,7 @@ above the list does every category at once, and a search opens the categories it
 something in.
 
 **Detail.** In the inspector at the right of the list, when you ask for it with `Details` (above the list) or `i`: what the selected row says about itself, as `item`, `files`,
-`size`, `level`, `mode` (`permanently`, `empties the Recycle Bin`, `to the Recycle Bin`,
+`size`, `level`, `mode` (`permanently`, `empties the Recycle Bin`,
 `permanently (git)`), `why` and, when there is one, `warning`. A blocked row also gets a
 `blocked` line with the reason. Some rows add lines below, for example which browser profile
 holds how many cookies. In Storage a file or folder of the drive says its `path` or `folder`, its `size on disk` and its
@@ -296,8 +296,7 @@ when it carries a warning (signing out of websites, losing history, ...).
 
 **Everything here is deleted permanently**, except that the `Recycle Bin` entry empties the
 Recycle Bin (its `mode` says `empties the Recycle Bin`, and the confirmation repeats that this
-cannot be undone), and `Orphaned Claude Code plugin versions` and `Downloaded Claude Code
-marketplace clones` go to the Recycle Bin (their `mode` says `to the Recycle Bin`). This section
+cannot be undone). Nothing in this section is moved to the Recycle Bin. This section
 has no choice between the Recycle Bin and permanent removal: that choice belongs to
 [Developers](#developers) and [Programs](#programs).
 
@@ -416,7 +415,7 @@ those agents worked in; you can add more folders to look through.
 |---|---|
 | `Days of inactivity` | how long a project must have been untouched to be suggested for cleaning (1 to 365, default 14) |
 | `Copies without git: same files, at least (%)` | from which share of files in a project's history a folder without git is listed in `Copies` (30 to 100, default 80); it changes the list at once |
-| `Deletion` | `To the Recycle Bin (recoverable)` (default) or `Permanently` |
+| `Deletion` | `Permanently` (default) or `To the Recycle Bin (recoverable)` |
 | `Also analyze these folders` | also look through the folders in the list below |
 | `Extra folders` | the folders you add with `Add folder…` (a folder picker opens) and take away with `Remove` (select one first); a folder dragged onto the window (once you answer `Add`), or added with `Add to Developers` in Storage, joins this list too |
 
@@ -623,7 +622,7 @@ reads them again. The search (`Ctrl+F`) looks in names and publishers. **Options
 others and their details say *A system component: remove it only if you know what it is for.* The Store's framework
 packages, the runtimes other apps need, are never listed),
 `Use the quiet uninstaller when there is one` (the program is removed without its questions), `Back up the leftovers
-before removing them` (on) and `Move files to the Recycle Bin` (on).
+before removing them` (on) and `Move files to the Recycle Bin` (off: files are deleted for good).
 
 **Uninstall** (`Enter`) asks first (*Uninstall Zapper?*, with the program, publisher, version and folder). A desktop
 program's own uninstaller then runs: answer its questions in its window, Xiox waits for it and for the helpers it starts.
@@ -949,8 +948,9 @@ uninstaller`.
 refused by Windows. Analyze again to see what is left; items that are still blocked say why.
 
 **Space was not freed after a Developers cleaning or a Programs removal.** It went to the Recycle
-Bin. Empty it with the `Recycle Bin` entry of Cleanup, or next time choose `Permanently`
-(Developers) or turn off `Move files to the Recycle Bin` (Programs).
+Bin because `To the Recycle Bin (recoverable)` (Developers) or `Move files to the Recycle Bin`
+(Programs) was chosen. Empty it with the `Recycle Bin` entry of Cleanup, or go back to `Permanently`
+(Developers) and turn the Programs switch off.
 
 **A Developers warning made of an agent's name and an error (`Opencode: ...`).** The list of that
 agent's sessions was not readable, so the projects only that agent knows are not in this

@@ -34,7 +34,7 @@ pub(super) fn candidate_id(path: &Path, guard: &Guard) -> Option<FolderId> {
     folder_id(path)
 }
 
-/// Measure the exact tree sent to the Recycle Bin. If any entry is a reparse
+/// Measure the exact tree that is deleted. If any entry is a reparse
 /// point or unreadable, leave the entire tree alone.
 fn measure(path: &Path, kind: Kind, ctx: &NativeCtx) -> Option<(TreeSize, u64)> {
     let mut dirs = vec![path.to_path_buf()];
@@ -80,7 +80,7 @@ fn measure(path: &Path, kind: Kind, ctx: &NativeCtx) -> Option<(TreeSize, u64)> 
             if matches!(kind, Kind::Pnpm) && !super::pnpm::store_entry(path, &child, md.is_dir()) {
                 return None;
             }
-            // A remote clone is recycled intact, including its own .git, but
+            // A remote clone is deleted whole, including its own .git, but
             // all other protections also apply to the contents of that folder.
             let guarded = match (kind, child.strip_prefix(&git)) {
                 (Kind::Marketplace, Ok(rest)) => path.join(rest),

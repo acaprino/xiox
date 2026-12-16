@@ -678,7 +678,7 @@ fn a_failed_analysis_is_not_an_empty_one() {
 }
 
 fn state() -> DevState {
-    DevState::with_settings(xiox_app::default_settings(), Section::Projects)
+    DevState::with_settings(recycling_settings(), Section::Projects)
 }
 
 #[test]

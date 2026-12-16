@@ -66,7 +66,7 @@ const HOME_PROJECT_DIRS: &[&[&str]] = &[
 
 /// Projects from the agents' sessions; the conventional project folders under the home that
 /// exist are listed as extra folders, walked in full only when the user switches `scan_roots`
-/// on (none found: the list is empty). Removal goes to the Recycle Bin.
+/// on (none found: the list is empty). Removal is permanent.
 pub fn default_settings() -> Settings {
     default_settings_for(home_dir().as_deref())
 }
@@ -86,7 +86,7 @@ fn default_settings_for(home: Option<&Path>) -> Settings {
         roots,
         scan_roots: false,
         inactive_days: DEFAULT_INACTIVE_DAYS,
-        remove_mode: RemoveMode::Recycle,
+        remove_mode: RemoveMode::Permanent,
         all_drives: true,
         layout: ProjectLayout::Tree,
         copy_share: xiox_model::DEFAULT_COPY_SHARE,

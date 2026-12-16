@@ -539,7 +539,7 @@ mod tests {
     }
 
     fn dev_state() -> DevState {
-        let mut dev = DevState::with_settings(xiox_app::default_settings(), dev::Section::Projects)
+        let mut dev = DevState::with_settings(dev::recycling_settings(), dev::Section::Projects)
             .with_workers(DevWorkers {
                 scan: scan_never,
                 clean: dev_clean_never,
@@ -1061,7 +1061,7 @@ version = \"0.1.0\"
 
     #[test]
     fn developers_remember_skips_same_mode_asks_on_mode_change_new_item_and_resets() {
-        let mut dev = DevState::with_settings(xiox_app::default_settings(), dev::Section::Projects)
+        let mut dev = DevState::with_settings(dev::recycling_settings(), dev::Section::Projects)
             .with_workers(DevWorkers {
                 scan: scan_never,
                 clean: dev_clean_quiet,
