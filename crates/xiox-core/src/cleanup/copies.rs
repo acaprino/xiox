@@ -1,12 +1,11 @@
-//! Downloaded copies with an exact tree preview, revalidation and Recycle Bin removal.
+//! Downloaded copies with an exact tree preview, revalidation and permanent removal.
 
 use std::collections::HashSet;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 
 use xiox_model::path_key;
-use xiox_sessions::{SystemTrash, Trash};
 
 use crate::native::{NativeCleaned, NativeCtx, NativeFound, NativeItem};
 
@@ -116,8 +115,8 @@ fn clean(
     ctx: &NativeCtx,
     kind: Kind,
     found: &NativeFound,
-    trash: &dyn Trash,
-    running: &dyn Fn(&std::path::Path) -> bool,
+    remove: &Remove,
+    running: &dyn Fn(&Path) -> bool,
 ) -> NativeCleaned {
     let mut done = NativeCleaned::default();
     let mut shown: HashSet<_> = found.items.iter().map(String::as_str).collect();
@@ -170,30 +169,30 @@ fn clean(
             done.note("Skipped because the application is running.".into());
             break;
         }
-        let recycled = if matches!(kind, Kind::Pnpm) {
-            pnpm::recycle_pair(&path, &key, ctx, trash, &|| running(&path))
+        let removed = if matches!(kind, Kind::Pnpm) {
+            pnpm::remove_pair(&path, &key, ctx, remove, &|| running(&path))
         } else {
-            trash.to_bin(&path)
+            remove(&path)
         };
-        match recycled {
+        match removed {
             Ok(()) if matches!(kind, Kind::Pnpm) || fs::symlink_metadata(&path)
                     .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound) =>
             {
                 done.removed += 1;
                 done.files += size.files;
                 done.dirs += size.dirs;
-                done.recycled = done.recycled.saturating_add(size.bytes);
+                done.freed = done.freed.saturating_add(size.bytes);
                 done.done
                     .push(if matches!(kind, Kind::Pnpm) {
-                        format!("Moved files and index together to the Recycle Bin from {}", path.display())
+                        format!("Deleted files and index from {}", path.display())
                     } else {
-                        format!("Moved to the Recycle Bin: {}", path.display())
+                        format!("Deleted {}", path.display())
                     });
             }
             Ok(()) => {
                 done.failed += 1;
                 done.note(format!(
-                    "{}: folder still present after recycling.",
+                    "{}: folder still present after deletion.",
                     path.display()
                 ));
             }
@@ -211,6 +210,14 @@ fn clean(
     done
 }
 
+/// How a verified tree leaves the disk: `delete` in the app; a test can make it fail.
+type Remove = dyn Fn(&Path) -> Result<(), String>;
+
+/// Delete the tree for good. A link inside it is removed as a link, never followed.
+fn delete(path: &Path) -> Result<(), String> {
+    fs::remove_dir_all(path).map_err(|e| e.to_string())
+}
+
 fn busy(names: &[&'static str]) -> bool {
     let active = crate::rules::processes();
     active.is_empty() || !crate::rules::running_among(names, &active).is_empty()
@@ -218,10 +225,6 @@ fn busy(names: &[&'static str]) -> bool {
 
 pub(super) fn manual(id: &str) -> bool {
     matches!(id, CODEX_ID | PNPM_ID)
-}
-
-pub(super) fn recycles(id: &str) -> bool {
-    manual(id) || matches!(id, VERSIONS_ID | MARKETPLACES_ID)
 }
 
 fn item(
@@ -256,18 +259,18 @@ pub(crate) fn items() -> [NativeItem; 4] {
             CLAUDE,
             "Orphaned Claude Code plugin versions",
             "Finds plugin versions that have been orphaned for at least 14 days and are no longer installed.",
-            "Close Claude Code first. Selected versions go to the Recycle Bin.",
+            "Close Claude Code first. Selected versions are deleted permanently.",
             |ctx| analyze(ctx, Kind::Version),
-            |ctx, found| clean(ctx, Kind::Version, found, &SystemTrash, &|_| busy(CLAUDE)),
+            |ctx, found| clean(ctx, Kind::Version, found, &delete, &|_| busy(CLAUDE)),
         ),
         item(
             MARKETPLACES_ID,
             CLAUDE,
             "Downloaded Claude Code marketplace clones",
             "Finds local clones of remote marketplaces with no installed plugin loaded from inside the clone.",
-            "Close Claude Code first. Catalogs go to the Recycle Bin. Restore them or refresh marketplaces in Claude Code before browsing or installing plugins.",
+            "Close Claude Code first. Catalogs are deleted permanently. Refresh marketplaces in Claude Code before browsing or installing plugins.",
             |ctx| analyze(ctx, Kind::Marketplace),
-            |ctx, found| clean(ctx, Kind::Marketplace, found, &SystemTrash, &|_| busy(CLAUDE)),
+            |ctx, found| clean(ctx, Kind::Marketplace, found, &delete, &|_| busy(CLAUDE)),
         ),
         item(
             CODEX_ID,
@@ -276,10 +279,10 @@ pub(crate) fn items() -> [NativeItem; 4] {
             &[],
             "Old Codex versions",
             "Finds older standalone and app server releases. Keeps the active version of each package and every newer version.",
-            "A release that Codex is still running from is skipped. Older releases go to the Recycle Bin. Restoring a previous version may require another download.",
+            "A release that Codex is still running from is skipped. Older releases are deleted permanently. Going back to a previous version requires another download.",
             |ctx| analyze(ctx, Kind::Codex),
             |ctx, found| {
-                clean(ctx, Kind::Codex, found, &SystemTrash, &|release| {
+                clean(ctx, Kind::Codex, found, &delete, &|release| {
                     codex::in_use(release, &crate::rules::process_images(), CODEX)
                 })
             },
@@ -289,9 +292,9 @@ pub(crate) fn items() -> [NativeItem; 4] {
             PNPM,
             "pnpm stores on local drives",
             "Finds paired package files and indexes in LocalAppData, your profile and each local fixed drive. Leaves projects and unrecognized stores untouched.",
-            "Close Node and pnpm first. Packages and indexes go to the Recycle Bin together in a recovery folder. The next pnpm install may download packages again. Hard links can reduce the space recovered.",
+            "Close Node and pnpm first. Packages and indexes are deleted permanently, together. The next pnpm install may download packages again. Hard links can reduce the space recovered.",
             |ctx| analyze(ctx, Kind::Pnpm),
-            |ctx, found| clean(ctx, Kind::Pnpm, found, &SystemTrash, &|_| busy(PNPM)),
+            |ctx, found| clean(ctx, Kind::Pnpm, found, &delete, &|_| busy(PNPM)),
         ),
     ]
 }

@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 use std::fs;
 use std::sync::atomic::Ordering;
-use super::{tree, Kind, NativeCtx, Trash};
+use super::{tree, Kind, NativeCtx, Remove};
 use std::path::{Path, PathBuf};
 
 use super::super::cache_files::local_metadata;
@@ -63,9 +63,10 @@ pub(super) fn inspect_pair(root: &Path, ctx: &NativeCtx) -> Option<(String, tree
     Some((key, size))
 }
 
-/// Commit the pair in one Shell operation. Never overwrite an entry recreated by pnpm.
-pub(super) fn recycle_pair(
-    root: &Path, expected: &str, ctx: &NativeCtx, trash: &dyn Trash, running: &dyn Fn() -> bool,
+/// Set the pair aside together, check it is the one shown, then delete it. Never overwrite an
+/// entry recreated by pnpm. Until the deletion starts, a refusal puts both parts back.
+pub(super) fn remove_pair(
+    root: &Path, expected: &str, ctx: &NativeCtx, remove: &Remove, running: &dyn Fn() -> bool,
 ) -> Result<(), String> {
     let stage = root.join(format!("{RECOVERY_PREFIX}{}", std::process::id()));
     fs::create_dir(&stage).map_err(|e| format!("Cannot prepare {}: {e}", stage.display()))?;
@@ -73,7 +74,7 @@ pub(super) fn recycle_pair(
     let result = (|| {
         for part in PARTS {
             if ctx.cancel.load(Ordering::Relaxed) || running() {
-                return Err("Stopped before recycling the store".to_string());
+                return Err("Stopped before deleting the store".to_string());
             }
             fs::rename(root.join(part), stage.join(part)).map_err(|e| e.to_string())?;
             moved += 1;
@@ -85,10 +86,6 @@ pub(super) fn recycle_pair(
             || ctx.cancel.load(Ordering::Relaxed) || running()
         {
             return Err("Store changed or is in use".to_string());
-        }
-        trash.to_bin(&stage)?;
-        if !fs::symlink_metadata(&stage).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound) {
-            return Err("Recovery folder still present after recycling".to_string());
         }
         Ok(())
     })();
@@ -104,11 +101,17 @@ pub(super) fn recycle_pair(
         fs::remove_dir(&stage).map_err(|e| format!("{error}. Check {}: {e}", stage.display()))?;
         return Err(error);
     }
-    Ok(())
+    // A store deleted in part cannot be put back: what is left stays set aside, and Analyze names it.
+    let gone = || fs::symlink_metadata(&stage).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound);
+    match remove(&stage) {
+        Ok(()) if gone() => Ok(()),
+        Ok(()) => Err(format!("Deletion left {} behind. Delete it by hand", stage.display())),
+        Err(e) => Err(format!("Deletion stopped ({e}). Delete {} by hand", stage.display())),
+    }
 }
 
 /// Require a two-hex-digit bucket and a content-addressed file or package index.
-/// One unknown entry disqualifies the entire subtree from recycling.
+/// One unknown entry disqualifies the entire subtree from deletion.
 pub(super) fn store_entry(root: &Path, path: &Path, directory: bool) -> bool {
     let hex = |s: &str, n: usize| s.len() == n && s.bytes().all(|b| b.is_ascii_hexdigit());
     let Some(name) = path.file_name().and_then(|s| s.to_str()) else {

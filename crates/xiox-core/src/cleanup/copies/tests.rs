@@ -75,7 +75,6 @@ fn write(path: &Path, contents: impl AsRef<[u8]>) {
     fs::write(path, contents).unwrap();
 }
 
-struct TestBin(PathBuf);
 
 fn junction(link: &Path, target: &Path) {
     let status = std::process::Command::new("cmd")
@@ -132,7 +131,7 @@ fn codex_item_is_not_blocked_by_a_process_name() {
 }
 
 #[test]
-fn codex_respects_each_current_link_and_rechecks_it_before_recycling() {
+fn codex_respects_each_current_link_and_rechecks_it_before_deleting() {
     let f = Fixture::new();
     let root = Path::new(f.env.get("userprofile").unwrap()).join(r".codex\packages");
     let standalone = root.join("standalone");
@@ -155,8 +154,7 @@ fn codex_respects_each_current_link_and_rechecks_it_before_recycling() {
     let found = analyze(&ctx, Kind::Codex);
     assert_eq!(found.count, 1, "{found:?}");
     assert_eq!(found.candidates[0].path, old);
-    let bin = TestBin(f.root.join("fake-bin"));
-    let busy = clean(&ctx, Kind::Codex, &found, &bin, &|_| true);
+    let busy = clean(&ctx, Kind::Codex, &found, &delete, &|_| true);
     assert_eq!(busy.removed, 0);
     assert!(busy.notes.iter().any(|n| n.contains("Codex is running from it")), "{:?}", busy.notes);
     fs::remove_dir(standalone.join("current")).unwrap();
@@ -164,7 +162,7 @@ fn codex_respects_each_current_link_and_rechecks_it_before_recycling() {
     assert_eq!(unverified.count, 0);
     assert!(unverified.skipped > 0 && unverified.detail.iter().any(|d| d.contains("standalone")));
     junction(&standalone.join("current"), &old);
-    assert_eq!(clean(&ctx, Kind::Codex, &found, &bin, &|_| false).removed, 0);
+    assert_eq!(clean(&ctx, Kind::Codex, &found, &delete, &|_| false).removed, 0);
     assert!(old.exists() && next.exists() && active.exists() && invalid.exists());
 }
 
@@ -188,11 +186,10 @@ fn pnpm_in_local_app_data_requires_both_parts_and_rolls_back_on_cancellation() {
     write(&root.join("index/ab").join(format!("{}-pkg@1.json", "d".repeat(62))), "{}");
     let found = measure(&ctx, Kind::Pnpm, paths);
     assert_eq!(found.count, 1);
-    let bin = TestBin(f.root.join("bin"));
-    let result = pnpm::recycle_pair(&root, &found.items[0], &ctx, &bin, &|| !root.join("files").exists());
+    let result = pnpm::remove_pair(&root, &found.items[0], &ctx, &delete, &|| !root.join("files").exists());
     assert!(result.is_err());
     assert!(root.join("files").exists() && root.join("index").exists());
-    assert!(!bin.0.exists());
+    assert!(pnpm::recovery_folder(&root).is_none(), "a refusal leaves nothing set aside");
     fs::create_dir(root.join("xiox-pnpm-123")).unwrap();
     let interrupted = measure(&ctx, Kind::Pnpm, vec![root]);
     assert_eq!(interrupted.count, 0);
@@ -223,38 +220,33 @@ fn pnpm_finds_home_and_drive_stores_without_touching_projects_or_unrelated_files
     let scan = || measure(&ctx, Kind::Pnpm, paths.clone());
     let preview = scan();
     assert_eq!((preview.count, preview.bytes), (2, 10));
-    struct Fails;
-    impl Trash for Fails {
-        fn to_bin(&self, _: &Path) -> Result<(), String> { Err("bin unavailable".into()) }
-    }
+    // A deletion that never starts leaves what it set aside in place, and says where.
+    let fails = |_: &Path| Err::<(), _>("disk unavailable".to_string());
     let fresh = measure(&ctx, Kind::Pnpm, pnpm::stores(ctx.env, vec![]));
     assert_eq!(fresh.items, preview.items[..1], "{preview:?} changed to {fresh:?}");
-    let failed = clean(&ctx, Kind::Pnpm, &preview, &Fails, &|_| false);
-    assert_eq!(failed.failed, 1, "{failed:?}");
-    assert!(failed.notes.iter().any(|note| note.contains("bin unavailable")), "{failed:?}");
-    assert!(store.join("files").is_dir() && store.join("index").is_dir());
-    let bin = TestBin(f.root.join("fake-bin"));
+    let failed = clean(&ctx, Kind::Pnpm, &preview, &fails, &|_| false);
+    assert_eq!((failed.failed, failed.freed), (1, 0), "{failed:?}");
+    assert!(failed.notes.iter().any(|note| note.contains("disk unavailable") && note.contains("xiox-pnpm-")), "{failed:?}");
+    let aside = pnpm::recovery_folder(&store).expect("the pair stays set aside");
+    assert!(scan().detail.iter().any(|d| d.contains("Interrupted pnpm cleanup")));
+    for part in ["files", "index"] {
+        fs::rename(aside.join(part), store.join(part)).unwrap();
+    }
+    fs::remove_dir(&aside).unwrap();
     write(&store.join("files/ab").join("c".repeat(126)), "changed package");
-    assert_eq!(clean(&ctx, Kind::Pnpm, &preview, &bin, &|_| false).removed, 0);
-    assert!(!bin.0.exists());
+    assert_eq!(clean(&ctx, Kind::Pnpm, &preview, &delete, &|_| false).removed, 0);
+    assert!(store.join("files").is_dir());
     write(&home.join(".pnpm-store/v10/files/notes.txt"), "keep");
     junction(&drive.join(".pnpm-store/v10/index/ff"), &f.root);
     assert_eq!(scan().count, 0);
-    assert_eq!(clean(&ctx, Kind::Pnpm, &preview, &bin, &|_| false).removed, 0);
+    assert_eq!(clean(&ctx, Kind::Pnpm, &preview, &delete, &|_| false).removed, 0);
     assert!(store.join("index").is_dir());
     fs::remove_file(store.join("files/notes.txt")).unwrap();
-    let done = clean(&ctx, Kind::Pnpm, &scan(), &bin, &|_| false);
+    let done = clean(&ctx, Kind::Pnpm, &scan(), &delete, &|_| false);
     assert_eq!(done.removed, 1, "{done:?}");
+    assert!(done.freed > 0 && pnpm::recovery_folder(&store).is_none(), "{done:?}");
     assert!(store.join("projects/keep").exists() && store.join("keep.txt").exists());
     assert!(!store.join("files").exists() && !store.join("index").exists());
-}
-
-impl Trash for TestBin {
-    fn to_bin(&self, path: &Path) -> Result<(), String> {
-        fs::create_dir_all(&self.0)
-            .and_then(|_| fs::rename(path, self.0.join(path.file_name().unwrap())))
-            .map_err(|error| error.to_string())
-    }
 }
 
 #[test]
@@ -276,13 +268,8 @@ fn keeps_recent_installed_and_protected_versions() {
     write(&protected.join(r"private\.ssh\config"), "protected");
     let fresh = analyze(&fixture.ctx(), Kind::Version);
     assert_eq!(fresh.count, 1, "{fresh:?}");
-    let bin = TestBin(fixture.root.join("test-bin"));
-    let result = clean(&fixture.ctx(), Kind::Version, &fresh, &bin, &|_| false);
-    assert_eq!(
-        (result.removed, result.freed, result.recycled),
-        (1, 0, 6),
-        "{result:?}"
-    );
+    let result = clean(&fixture.ctx(), Kind::Version, &fresh, &delete, &|_| false);
+    assert_eq!((result.removed, result.freed), (1, 6), "{result:?}");
     assert!(!selected.exists() && active.exists() && recent.exists() && protected.exists());
 }
 
@@ -319,17 +306,20 @@ fn matches_remote_catalogs_and_their_staging_clones() {
         })
         .to_string(),
     );
+    // Git writes its objects read-only: they are deleted with the rest of the clone.
+    let head = stage.join(r".git\HEAD");
+    let mut read_only = fs::metadata(&head).unwrap().permissions();
+    read_only.set_readonly(true);
+    fs::set_permissions(&head, read_only).unwrap();
     let ctx = fixture.ctx();
     let found = analyze(&ctx, Kind::Marketplace);
     assert_eq!(found.count, 2, "{found:?}");
     fixture.installed(&[remote.join("plugins").join("loaded-in-place")]);
-    let bin = TestBin(fixture.root.join("test-bin"));
-    let result = clean(&ctx, Kind::Marketplace, &found, &bin, &|_| false);
+    let result = clean(&ctx, Kind::Marketplace, &found, &delete, &|_| false);
     assert_eq!(result.removed, 1, "{result:?}");
     assert!(
         !stage.exists() && remote.exists() && local.exists() && unknown.exists() && reused.exists()
     );
-    assert!(bin.0.join(r"owner-catalog..~zkcwjq\.git\HEAD").is_file());
 }
 
 #[test]
@@ -339,15 +329,14 @@ fn refuses_a_replaced_or_running_candidate() {
     let ctx = fixture.ctx();
     let found = analyze(&ctx, Kind::Version);
     assert_eq!(found.count, 1);
-    let bin = TestBin(fixture.root.join("test-bin"));
     assert_eq!(
-        clean(&ctx, Kind::Version, &found, &bin, &|_| true).removed,
+        clean(&ctx, Kind::Version, &found, &delete, &|_| true).removed,
         0
     );
     fs::rename(&version, fixture.root.join("original")).unwrap();
     assert_eq!(fixture.version("v1", "1000"), version);
     assert_eq!(
-        clean(&ctx, Kind::Version, &found, &bin, &|_| false).removed,
+        clean(&ctx, Kind::Version, &found, &delete, &|_| false).removed,
         0
     );
     assert!(version.is_dir());

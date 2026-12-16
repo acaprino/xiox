@@ -214,7 +214,7 @@ above the list does every category at once, and a search opens the categories it
 something in.
 
 **Detail.** In the inspector at the right of the list, when you ask for it with `Details` (above the list) or `i`: what the selected row says about itself, as `item`, `files`,
-`size`, `level`, `mode` (`permanently`, `empties the Recycle Bin`, `to the Recycle Bin`,
+`size`, `level`, `mode` (`permanently`, `empties the Recycle Bin`,
 `permanently (git)`), `why` and, when there is one, `warning`. A blocked row also gets a
 `blocked` line with the reason. Some rows add lines below, for example which browser profile
 holds how many cookies. In Storage a file or folder of the drive says its `path` or `folder`, its `size on disk` and its
@@ -296,8 +296,7 @@ when it carries a warning (signing out of websites, losing history, ...).
 
 **Everything here is deleted permanently**, except that the `Recycle Bin` entry empties the
 Recycle Bin (its `mode` says `empties the Recycle Bin`, and the confirmation repeats that this
-cannot be undone), and `Orphaned Claude Code plugin versions` and `Downloaded Claude Code
-marketplace clones` go to the Recycle Bin (their `mode` says `to the Recycle Bin`). This section
+cannot be undone). Nothing in this section is moved to the Recycle Bin. This section
 has no choice between the Recycle Bin and permanent removal: that choice belongs to
 [Developers](#developers) and [Programs](#programs).
 

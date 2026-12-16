@@ -1384,12 +1384,7 @@ impl CleanupState {
                     .unwrap_or_else(|| sys::fmt_size(f.bytes)),
                 None => "—".into(),
             };
-            let label = if copies::recycles(item.id) {
-                format!("{} (Recycle Bin)", item.label)
-            } else {
-                item.label.to_string()
-            };
-            entries.push((bytes, label, size));
+            entries.push((bytes, item.label.to_string(), size));
         }
         for (c, o) in self.confirm_rule_options() {
             let label = rules::row_label(c, o);
@@ -2003,7 +1998,6 @@ pub fn clean_report(
             ));
         }
     }
-    r.recycled_bytes += natives.iter().map(|(_, _, c)| c.recycled).sum::<u64>();
     r.dirs += natives.iter().map(|(_, _, c)| c.dirs).sum::<u64>();
     let others = natives
         .iter()
