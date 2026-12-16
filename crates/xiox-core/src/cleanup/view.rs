@@ -1538,14 +1538,11 @@ impl CleanupState {
         }
         for (_, label, c) in &self.native_cleaned {
             let lines: Vec<String> = c.done.iter().chain(&c.notes).cloned().collect();
-            items.push(item(
-                label,
-                c.freed,
-                c.removed,
-                c.failed,
-                c.notes.first().cloned(),
-                lines,
-            ));
+            // What went to the Recycle Bin frees nothing yet, so its Freed is 0: the note says where it went.
+            let note = (c.recycled > 0)
+                .then(|| format!("{} sent to the Recycle Bin", sys::fmt_size(c.recycled)))
+                .or_else(|| c.notes.first().cloned());
+            items.push(item(label, c.freed, c.removed, c.failed, note, lines));
         }
         for (_, label, c) in &self.rule_cleaned {
             let mut lines = c.notes.clone();

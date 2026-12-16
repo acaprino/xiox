@@ -75,7 +75,10 @@ export function Report({ c, section, report }: { c: Controller; section: Section
           aria-label="Result"
           items={[
             { name: 'Measured space freed', value: <Text variant="strong">{formatBytes(report.freedBytes)}</Text> },
-            report.recycledBytes > 0 && { name: 'Sent to the Recycle Bin', value: formatBytes(report.recycledBytes) },
+            report.recycledBytes > 0 && {
+              name: 'Sent to the Recycle Bin',
+              value: <Text>{formatBytes(report.recycledBytes)} <Text variant="muted">· freed when the Recycle Bin is emptied</Text></Text>,
+            },
             { name: 'Files deleted', value: count(report.files) },
             { name: 'Folders deleted', value: count(report.dirs) },
             { name: 'Duration', value: formatDuration(report.elapsedMs) },
@@ -84,6 +87,9 @@ export function Report({ c, section, report }: { c: Controller; section: Section
         {report.cancelled ? <Note tone="warning" title="Cancelled">The clean stopped before the end.</Note> : null}
         {report.notes.map((note, at) => <Notice key={at} notice={note} />)}
         {report.saved === null ? null : <Note tone={noteTone(report.saved.ok ? 'ok' : 'warn')} title={report.saved.text} />}
+        {/* What stayed comes right under the note that points to it, before the long list of categories. */}
+        <Lines title="Failed" lines={report.failed} compact={compact} />
+        <Lines title="Skipped" lines={report.skipped} compact={compact} />
         {report.byCategory.length === 0 ? null : (
           <Section title="By category" level={3}>
             <Grid>
@@ -103,8 +109,6 @@ export function Report({ c, section, report }: { c: Controller; section: Section
             </Grid>
           </Section>
         )}
-        <Lines title="Skipped" lines={report.skipped} compact={compact} />
-        <Lines title="Failed" lines={report.failed} compact={compact} />
         {report.items.length === 0 ? null : (
           <Section title={`Items (${report.items.length})`} level={3}>
             <Table aria-label="Items">

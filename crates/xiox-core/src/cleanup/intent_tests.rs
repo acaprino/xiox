@@ -755,11 +755,14 @@ fn cleanup_view_report_and_items_after_cleaning() {
     assert!(!v.bulk && v.search.is_none(), "the box of the list and its search wait for the job");
     assert!(v.rows.iter().filter(|r| r.kind == RowKind::Group).all(|r| !r.enabled), "so do the boxes of the categories");
     assert_eq!(st.report_text(), None, "nothing to save while it runs");
+    // An item that moves folders to the Recycle Bin frees nothing yet: its row says where the bytes went.
+    let binned = native::NativeCleaned { recycled: 2048, removed: 1, done: vec![r"Moved to the Recycle Bin: C:\old".into()], ..Default::default() };
+    tx.send(CleanMsg::Native("native:old".into(), "Old versions".into(), NativeFound::default(), Some(binned))).unwrap();
     tx.send(CleanMsg::Done).unwrap();
     st.poll();
     let v = view(&st, false);
     let r = v.report.as_ref().expect("the report");
-    assert_eq!((r.title.as_str(), r.cancelled, r.freed_bytes, r.files, r.dirs), ("Cleanup done", false, 600, 14, 2));
+    assert_eq!((r.title.as_str(), r.cancelled, r.freed_bytes, r.recycled_bytes, r.files, r.dirs), ("Cleanup done", false, 600, 2048, 14, 2));
     assert_eq!(v.status.badge, "Cleanup done");
     assert_eq!(r.by_category, [("Toolchain – History".to_string(), 500), (cleaner::CATEGORIES[1].name.to_string(), 100)]);
     // The files that stayed name their category; a counted failure names the option; the items that
@@ -775,6 +778,7 @@ fn cleanup_view_report_and_items_after_cleaning() {
     assert_eq!(items, [
         (cleaner::CATEGORIES[1].name, 100, 4, 1, None, vec![]),
         ("Clipboard", 0, 1, 0, Some("a note"), vec!["Clipboard emptied", "a note"]),
+        ("Old versions", 0, 1, 0, Some("2 KB sent to the Recycle Bin"), vec![r"Moved to the Recycle Bin: C:\old"]),
         ("Toolchain – History", 500, 12, 2, Some(r"Registry backup: C:\b\x.reg"), vec![r"Registry backup: C:\b\x.reg"]),
     ]);
     assert!(r.can_save && r.saved.is_none());
