@@ -1,5 +1,6 @@
 //! The walk of the drives for Cleanup's «All drives»: every folder that may hold a leftover is opened and held
-//! while it is read, every file offered for removal has its identity taken on the spot. What a name means is in
+//! while it is read, every file offered for removal has its identity taken during the walk, in batches checked side by
+//! side. What a name means is in
 //! [`super::names`]; which folders are worth opening comes, where the drive allows it, from [`super::hints`].
 
 use crate::view::DriveScanKind;
@@ -19,6 +20,7 @@ use windows_sys::Win32::Storage::FileSystem::{
 use xiox_rules::{preview_regular_file, Guard};
 
 use super::super::cache_files::ordinary;
+use crate::parallel::checked_in_order;
 use super::hints::Hints;
 use super::names::{
     database_marker, dump_name, file_kind, folder_scope, is_crash_dump, journal_name, name,
@@ -378,6 +380,8 @@ pub(crate) fn scan_filtered(
 
 /// How many folders are opened between two words to the progress bar.
 const PROGRESS_EVERY: u64 = 64;
+/// Files whose identity is asked for together: enough to keep the disk busy, few enough for «Cancel» to be heard.
+const CHECK_BATCH: usize = 512;
 
 /// One search of the drives: what is looked for, what is left alone, and what is known beforehand.
 pub(crate) struct Search<'a> {
@@ -447,6 +451,7 @@ impl Search<'_> {
         told: impl Fn(u64, &Path),
     ) {
         let mut previews_left = self.limits.files_per_root;
+        let mut batch = Vec::new();
         let mut on_the_way = 0u64;
         let Ok(start) = Directory::open(root.to_path_buf(), None) else {
             result.unreadable += 1;
@@ -540,6 +545,10 @@ impl Search<'_> {
             {
                 continue;
             }
+            if previews_left == 0 && !batch.is_empty() {
+                // The budget is spent only by the files waiting: those that fail give their place back.
+                self.check(&mut batch, groups, result, &mut previews_left);
+            }
             let generated = dir
                 .scope
                 .as_ref()
@@ -570,24 +579,43 @@ impl Search<'_> {
                     result.limited = true;
                     group.limited_bytes = Some(group.limited_bytes.unwrap_or(0).saturating_add(metadata.len()));
                 } else {
-                    let asked = Instant::now();
-                    let preview = preview_regular_file(&path, self.guard);
-                    result.effort.verify += asked.elapsed();
-                    result.effort.checked += 1;
-                    match preview {
-                        Ok((identity, bytes)) => {
-                            previews_left -= 1;
-                            group.files.push(File {
-                                path,
-                                identity,
-                                bytes,
-                            });
-                        }
-                        Err(_) => {
-                            result.unverified += 1;
-                            group.unverified += 1;
-                        }
+                    previews_left -= 1;
+                    batch.push(((group_folder.clone(), kind), path));
+                    if batch.len() == CHECK_BATCH {
+                        self.check(&mut batch, groups, result, &mut previews_left);
                     }
+                }
+            }
+        }
+        self.check(&mut batch, groups, result, &mut previews_left);
+    }
+
+    /// Takes the identity of the files in `batch`, side by side, and files each one in its group in the order the
+    /// walk met them. A file that cannot be checked counts as unverified and frees its place in the budget; a file
+    /// reached after «Cancel» is dropped, as the walk would have stopped before it.
+    fn check(
+        &self,
+        batch: &mut Vec<((PathBuf, Kind), PathBuf)>,
+        groups: &mut BTreeMap<(PathBuf, Kind), Group>,
+        result: &mut Scan,
+        previews_left: &mut usize,
+    ) {
+        if batch.is_empty() {
+            return;
+        }
+        let asked = Instant::now();
+        let previews = checked_in_order(batch, self.cancel, |(_, path)| preview_regular_file(path, self.guard));
+        result.effort.verify += asked.elapsed();
+        for ((key, path), preview) in batch.drain(..).zip(previews) {
+            let Some(preview) = preview else { continue };
+            result.effort.checked += 1;
+            let Some(group) = groups.get_mut(&key) else { continue };
+            match preview {
+                Ok((identity, bytes)) => group.files.push(File { path, identity, bytes }),
+                Err(_) => {
+                    *previews_left += 1;
+                    result.unverified += 1;
+                    group.unverified += 1;
                 }
             }
         }

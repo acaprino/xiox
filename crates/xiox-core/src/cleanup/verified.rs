@@ -1,6 +1,7 @@
 //! Capture only ordinary entries. Deletion checks the same identities on the deleting handles.
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use crate::parallel::checked_in_order;
+use std::sync::atomic::AtomicBool;
 use xiox_rules::{safedelete, Guard};
 
 #[derive(Default, Debug, Clone)]
@@ -25,30 +26,29 @@ impl Verified {
         cancel: &AtomicBool,
     ) -> Self {
         let mut keys = Self::default();
-        files.retain(|(path, length)| {
-            if cancel.load(Ordering::Relaxed) {
-                return false;
+        // One handle per entry: the opens go side by side, the answers are kept in the entries' order.
+        let mut previews = checked_in_order(files, cancel, |(path, length)| match safedelete::preview_regular_file(path, guard) {
+            Ok((key, bytes)) if bytes == *length => Ok(key),
+            Ok(_) => Err("size changed during analysis".to_string()),
+            Err(reason) => Err(reason),
+        })
+        .into_iter();
+        files.retain(|(path, _)| match previews.next().flatten() {
+            Some(Ok(key)) => {
+                keys.files.push(key);
+                true
             }
-            match safedelete::preview_regular_file(path, guard) {
-                Ok((key, bytes)) if bytes == *length => {
-                    keys.files.push(key);
-                    true
-                }
-                Ok(_) => keys.refused(path, "size changed during analysis"),
-                Err(reason) => keys.refused(path, reason),
-            }
+            Some(Err(reason)) => keys.refused(path, reason),
+            None => false,
         });
-        directories.retain(|path| {
-            if cancel.load(Ordering::Relaxed) {
-                return false;
+        let mut previews = checked_in_order(directories, cancel, |path| safedelete::preview_directory(path, guard)).into_iter();
+        directories.retain(|path| match previews.next().flatten() {
+            Some(Ok(key)) => {
+                keys.directories.push(key);
+                true
             }
-            match safedelete::preview_directory(path, guard) {
-                Ok(key) => {
-                    keys.directories.push(key);
-                    true
-                }
-                Err(reason) => keys.refused(path, reason),
-            }
+            Some(Err(reason)) => keys.refused(path, reason),
+            None => false,
         });
         keys
     }

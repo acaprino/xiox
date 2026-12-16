@@ -1709,50 +1709,49 @@ fn real_job(job: CleanJob, outbox: Outbox<CleanMsg>) {
         }
         _ => None,
     };
-    for (k, &i) in cats.iter().enumerate() {
-        let name = cleaner::CATEGORIES[i].name;
-        if files_cancel.is_cancelled() || cancel.load(Ordering::SeqCst) {
-            // Annullata prima di iniziare: nel resoconto tra i saltati.
-            if also_clean {
-                let c = cleaner::Cleaned {
-                    cancelled: true,
-                    ..Default::default()
-                };
+    if also_clean {
+        for (k, &i) in cats.iter().enumerate() {
+            let name = cleaner::CATEGORIES[i].name;
+            let found = categories.get_mut(i).and_then(Option::take).unwrap_or_default();
+            if files_cancel.is_cancelled() || cancel.load(Ordering::SeqCst) {
+                // Annullata prima di iniziare: nel resoconto tra i saltati.
+                let c = cleaner::Cleaned { cancelled: true, ..Default::default() };
                 outbox.send(CleanMsg::Cleaned(i, cleaner::Found::default(), c));
+                continue;
             }
-            continue;
-        }
-        outbox.send(CleanMsg::Progress(
-            format!("{verb} – {name}"),
-            scale(k as f32 / total),
-        ));
-        let f = if also_clean {
-            categories.get_mut(i).and_then(Option::take).unwrap_or_default()
-        } else {
-            cleaner::analyze_cancellable(i, only_old, &cancel, &env, &guard)
-        };
-        if also_clean {
+            outbox.send(CleanMsg::Progress(format!("{verb} – {name}"), scale(k as f32 / total)));
             // L'avanzamento dentro la categoria affina la barra.
             let tick = |t: xiox_cleaner::Tick| {
                 if t.total_items > 0 {
                     let part = t.done_items as f32 / t.total_items as f32;
-                    outbox.send(CleanMsg::Progress(
-                        format!("{verb} – {name}"),
-                        scale((k as f32 + part) / total),
-                    ));
+                    outbox.send(CleanMsg::Progress(format!("{verb} – {name}"), scale((k as f32 + part) / total)));
                 }
             };
-            let c = cleaner::clean(i, &f, &guard, &tick, &files_cancel);
-            outbox.send(CleanMsg::Cleaned(i, f, c));
-        } else {
+            let c = cleaner::clean(i, &found, &guard, &tick, &files_cancel);
+            outbox.send(CleanMsg::Cleaned(i, found, c));
+        }
+    } else {
+        // Only reads: the categories are analyzed side by side, each sent as soon as it is ready.
+        let done = std::sync::atomic::AtomicUsize::new(0);
+        let analyze = |&i: &usize| {
+            if files_cancel.is_cancelled() || cancel.load(Ordering::SeqCst) {
+                return None;
+            }
+            let found = cleaner::analyze_cancellable(i, only_old, &cancel, &env, &guard);
+            let k = done.fetch_add(1, Ordering::Relaxed) + 1;
+            outbox.send(CleanMsg::Progress(format!("{verb} – {}", cleaner::CATEGORIES[i].name), scale(k as f32 / total)));
+            Some(found)
+        };
+        crate::parallel::each_ready(&cats, analyze, |&i, found| {
+            let Some(found) = found else { return };
             if has_drive_analyze {
-                for (path, _) in &f.files {
+                for (path, _) in &found.files {
                     if cancel.load(Ordering::Relaxed) { break; }
                     covered.insert_canonical(path);
                 }
             }
-            outbox.send(CleanMsg::Analyzed(i, f));
-        }
+            outbox.send(CleanMsg::Analyzed(i, found));
+        });
     }
     // Voci native e opzioni dinamiche: in sequenza, un solo Guard per tutta
     // la pulizia; i processi si rileggono prima dell'analisi e della pulizia
