@@ -46,6 +46,10 @@ impl Cancel {
         self.0.store(true, SeqCst);
     }
 
+    pub fn flag(&self) -> &Arc<AtomicBool> {
+        &self.0
+    }
+
     pub fn is_cancelled(&self) -> bool {
         self.0.load(SeqCst)
     }
@@ -485,7 +489,8 @@ impl ParallelRemover {
         let mut jobs: Vec<Prepared> = Vec::new();
         let mut seen: HashSet<String> = HashSet::new();
 
-        // 1. Validation and measurement, in sequence: nothing refused reaches a worker.
+        // Resolve duplicates in plan order before measuring independent targets on the deletion pool.
+        let mut unique = Vec::new();
         for (idx, item) in plan.items.iter().enumerate() {
             if cancel.is_cancelled() {
                 outcomes[idx] = Some(skipped(CANCELLED));
@@ -496,12 +501,29 @@ impl ParallelRemover {
                 outcomes[idx] = Some(skipped("duplicate of an earlier plan item"));
                 continue;
             }
-            match catch_unwind(AssertUnwindSafe(|| prepare(plan.mode, idx, item, dry_run))) {
-                Ok(Ok(job)) => jobs.push(job),
-                Ok(Err(outcome)) => outcomes[idx] = Some(outcome),
-                Err(_) => outcomes[idx] = Some(internal_error()),
+            unique.push((idx, item));
+        }
+        let workers = pool(self.workers);
+        let measure = |&(idx, item): &(usize, &PlanItem)| {
+            let outcome = if cancel.is_cancelled() {
+                Err(skipped(CANCELLED))
+            } else {
+                catch_unwind(AssertUnwindSafe(|| prepare(plan.mode, idx, item, dry_run)))
+                    .unwrap_or_else(|_| Err(internal_error()))
+            };
+            (idx, outcome)
+        };
+        let prepared: Vec<_> = match &workers {
+            Ok(pool) if unique.len() > 1 => pool.install(|| unique.par_iter().map(measure).collect()),
+            _ => unique.iter().map(measure).collect(),
+        };
+        for (idx, outcome) in prepared {
+            match outcome {
+                Ok(job) => jobs.push(job),
+                Err(reason) => outcomes[idx] = Some(reason),
             }
         }
+        result.cancelled |= cancel.is_cancelled();
 
         let progress = Progress {
             total_bytes: jobs.iter().map(|j| j.bytes).sum(),
@@ -513,7 +535,7 @@ impl ParallelRemover {
         before_work();
 
         if !jobs.is_empty() {
-            match pool(self.workers) {
+            match workers {
                 Err(e) => {
                     for j in &jobs {
                         outcomes[j.idx] = Some(failed(e.clone(), vec![]));
@@ -586,7 +608,7 @@ fn remove_one_file(p: &Path, patient: bool) -> Result<bool, String> {
     };
     r.map(|()| true).map_err(|e| {
         let locked_by =
-            if matches!(e.raw_os_error(), Some(5 | 32 | 33)) { locks::locking_processes(p) } else { vec![] };
+            if patient && matches!(e.raw_os_error(), Some(5 | 32 | 33)) { locks::locking_processes(p) } else { vec![] };
         if locked_by.is_empty() { e.to_string() } else { format!("{e} (in use by: {})", locked_by.join(", ")) }
     })
 }
@@ -605,30 +627,68 @@ pub fn remove_files_parallel(
     tick: &(dyn Fn(Tick) + Sync),
     cancel: &Cancel,
 ) -> (u64, u64, Vec<(PathBuf, String)>, u64) {
-    remove_files_with(files, workers, tick, cancel, &|_, path, patient| remove_one_file(path, patient))
+    let result = remove_files_with(files, workers, Some(tick), cancel.flag(), usize::MAX,
+        &|_, path, patient| remove_one_file(path, patient));
+    (result.bytes, result.removed, result.failures, result.untried)
 }
 
-/// Execute the caller's checked deletion on the same pool, retaining cancellation and progress.
+#[derive(Default)]
+pub struct FileRemoval {
+    pub bytes: u64,
+    pub removed: u64,
+    pub failed: u64,
+    pub failures: Vec<(PathBuf, String)>,
+    pub untried: u64,
+}
+
+/// Record the first failures in preview order, even when later files finish first.
+fn record_failure(log: &mut Vec<(usize, PathBuf, String)>, limit: usize, i: usize, path: &Path, error: String) {
+    if log.len() < limit {
+        log.push((i, path.to_owned(), error));
+    } else if let Some(last) = log.iter_mut().max_by_key(|entry| entry.0)
+        && i < last.0
+    {
+        *last = (i, path.to_owned(), error);
+    }
+}
+
+/// Rules share a bounded pool across options and need no progress thread per option.
 pub fn remove_files_with(
     files: &[(PathBuf, u64)],
     workers: usize,
-    tick: &(dyn Fn(Tick) + Sync),
-    cancel: &Cancel,
+    tick: Option<&(dyn Fn(Tick) + Sync)>,
+    cancel: &AtomicBool,
+    failure_limit: usize,
     remove: &(dyn Fn(usize, &Path, bool) -> Result<bool, String> + Sync),
-) -> (u64, u64, Vec<(PathBuf, String)>, u64) {
-    let pool = match pool(workers) {
+) -> FileRemoval {
+    static DEFAULT_POOL: std::sync::OnceLock<rayon::ThreadPool> = std::sync::OnceLock::new();
+    let custom;
+    let threads = if workers == worker_count() {
+        match DEFAULT_POOL.get() {
+            Some(shared) => Ok(shared),
+            None => pool(workers).map(|ready| DEFAULT_POOL.get_or_init(|| ready)),
+        }
+    } else {
+        custom = pool(workers);
+        custom.as_ref().map_err(Clone::clone)
+    };
+    let pool = match threads {
         Ok(p) => p,
-        Err(e) => return (0, 0, files.iter().map(|(p, _)| (p.clone(), e.clone())).collect(), 0),
+        Err(e) => return FileRemoval {
+            failed: files.len() as u64,
+            failures: files.iter().take(failure_limit).map(|(p, _)| (p.clone(), e.clone())).collect(),
+            ..Default::default()
+        },
     };
     let progress =
         Progress { total_bytes: files.iter().map(|(_, n)| n).sum(), total_items: files.len(), ..Default::default() };
     let (bytes, count, failures) = (AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0));
     let untried = AtomicU64::new(0);
     let failed: Mutex<Vec<(usize, PathBuf, String)>> = Mutex::new(Vec::new());
-    with_ticker(&progress, tick, || {
+    let work = || {
         pool.install(|| {
             files.par_iter().enumerate().for_each(|(i, (p, len))| {
-                if cancel.is_cancelled() {
+                if cancel.load(SeqCst) {
                     untried.fetch_add(1, SeqCst);
                     return;
                 }
@@ -643,16 +703,26 @@ pub fn remove_files_with(
                     Ok(false) => {}
                     Err(e) => {
                         failures.fetch_add(1, SeqCst);
-                        lock(&failed).push((i, p.clone(), e));
+                        record_failure(&mut lock(&failed), failure_limit, i, p, e);
                     }
                 }
                 progress.done_bytes.fetch_add(*len, SeqCst);
                 progress.done_items.fetch_add(1, SeqCst);
             });
         })
-    });
+    };
+    match tick {
+        Some(tick) => with_ticker(&progress, tick, work),
+        None => work(),
+    }
     let mut failed = failed.into_inner().unwrap_or_else(|e| e.into_inner());
     failed.sort_by_key(|(i, _, _)| *i);
     let failed = failed.into_iter().map(|(_, p, e)| (p, e)).collect();
-    (bytes.into_inner(), count.into_inner(), failed, untried.into_inner())
+    FileRemoval {
+        bytes: bytes.into_inner(),
+        removed: count.into_inner(),
+        failed: failures.into_inner(),
+        failures: failed,
+        untried: untried.into_inner(),
+    }
 }

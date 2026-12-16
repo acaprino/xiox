@@ -2,8 +2,7 @@
 //!
 //! Safety model (see docs/reference/devclean-DESIGN.md): every item is validated first (`guard`), measured
 //! right before removal (`fsops::measure`), removed by the worker pool (`parallel`), then
-//! verified gone. Validation and measurement run in sequence before anything is queued: the
-//! workers only delete. `bytes_freed` is
+//! verified gone. Validation and measurement finish before anything is queued for deletion. `bytes_freed` is
 //! the measured size and is only reported when the path is verified gone afterwards.
 //! A failed or partial removal is `Failed` and contributes 0 bytes. Processes are never
 //! killed; `locked_by` is informational (Windows Restart Manager).
@@ -19,12 +18,12 @@ mod tests;
 
 pub use fsops::measure as measure_dir;
 pub use fsops::{FileAllocation, file_allocation};
-pub use parallel::{Cancel, ParallelRemover, Tick, remove_files_parallel, remove_files_with, worker_count};
+pub use parallel::{Cancel, FileRemoval, ParallelRemover, Tick, remove_files_parallel, remove_files_with, worker_count};
 pub use recycle::{recycle_room, shortfall};
 
 use xiox_model::{CleanPlan, CleanResult, ItemOutcome, Remover, normalize_path, path_key};
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::Output;
 
 /// The production [`Remover`], kept for compatibility: [`ParallelRemover`] with
 /// [`worker_count`] workers, no progress and no cancel.
@@ -115,15 +114,13 @@ fn validate_repo(repo: &Path, worktree: &Path) -> Result<(), String> {
     Ok(())
 }
 
+#[path = "../../shared/bounded.rs"]
+mod bounded;
+
 fn git(args: &[&std::ffi::OsStr]) -> std::io::Result<Output> {
-    let mut cmd = Command::new("git");
-    cmd.args(args).env("GIT_TERMINAL_PROMPT", "0").stdin(std::process::Stdio::null());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
-    cmd.output()
+    let mut cmd = xiox_git::base_command()?;
+    cmd.args(["-c", "core.fsmonitor=false"]).args(args).stdin(std::process::Stdio::null());
+    bounded::run_bounded(&mut cmd, bounded::Limits::default()).map_err(std::io::Error::other)
 }
 
 fn remove_git_worktree(repo: &Path, worktree: &Path) -> Result<(), ItemOutcome> {

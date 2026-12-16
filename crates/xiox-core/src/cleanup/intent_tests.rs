@@ -72,6 +72,7 @@ pub(super) fn opt(id: &str, label: &str, description: &str) -> Opt {
         default_on: false,
         actions: vec![],
         excludes: vec![],
+        running: vec![],
         unsupported: None,
     }
 }
@@ -479,7 +480,31 @@ fn analysis_distinguishes_blocked_unselected_and_selected_even_during_search() {
 }
 
 #[test]
-fn package_copies_require_a_fresh_manual_confirmation_and_go_to_the_bin() {
+fn windows_maintenance_is_never_selected_in_bulk_or_presented_as_zero_bytes() {
+    for item in crate::winupdate::items().into_iter().skip(1) {
+        let mut st = analyzed(QUIET);
+        st.natives = vec![item];
+        st.processes = rules::Processes::new(&["explorer.exe".into()]);
+        st.clean_sel.fill(false);
+        st.rule_sel.clear();
+        let key = rules::native_key(&item);
+        st.native_found.push((key.clone(), item.label.into(), NativeFound {
+            count: 1, items: vec!["operation".into()], size_text: Some("Varies".into()), ..Default::default()
+        }));
+        st.select_all(true).unwrap();
+        assert!(!st.rule_sel.contains(&key));
+        st.select_all(false).unwrap();
+        st.toggle(&key).unwrap();
+        st.request_clean().unwrap();
+        let dialog = view(&st, true).dialog.unwrap();
+        assert!(dialog.summary.iter().any(|s| s.contains("Windows determines")));
+        assert!(dialog.warnings.iter().any(|s| s.contains("unknown")));
+        assert!(dialog.remember.is_none() && dialog.ack == Some(false));
+    }
+}
+
+#[test]
+fn package_copies_require_a_fresh_manual_confirmation_and_are_deleted_for_good() {
     for item in copies::items()
         .into_iter()
         .filter(|item| copies::manual(item.id))
@@ -506,8 +531,9 @@ fn package_copies_require_a_fresh_manual_confirmation_and_go_to_the_bin() {
         st.toggle(&key).unwrap();
         st.request_clean().unwrap();
         let dialog = view(&st, false).dialog.unwrap();
-        assert!(dialog.text[0].contains("Recycle Bin"));
-        assert!(!dialog.permanent && dialog.remember.is_none());
+        assert!(dialog.text[0].contains("deleted permanently"));
+        assert!(dialog.rows.iter().all(|(name, _)| !name.contains("Recycle Bin")));
+        assert!(dialog.permanent && dialog.remember.is_none());
         assert!(st.set_remember(true).is_err());
     }
 }
@@ -610,7 +636,7 @@ fn cleanup_view_groups_levels_and_modes() {
     let bin = row(&v, "cat:0");
     assert_eq!((bin.cells.as_slice(), bin.bytes), (&["5".to_string()][..], Some(1000)));
     assert!(detail(bin, "skipped").is_some(), "folders were skipped without administrator rights");
-    assert_eq!(detail(row(&view(&st, true), "cat:0"), "skipped"), None);
+    assert_eq!(detail(row(&view(&st, true), "cat:0"), "skipped"), Some("2 folders could not be read or verified."));
 }
 
 #[test]
@@ -734,7 +760,7 @@ fn cleanup_view_report_and_items_after_cleaning() {
     st.poll();
     let v = view(&st, false);
     let r = v.report.as_ref().expect("the report");
-    assert_eq!((r.title.as_str(), r.cancelled, r.freed_bytes, r.files, r.dirs), ("Cleanup done", false, 600, 14, 2));
+    assert_eq!((r.title.as_str(), r.cancelled, r.freed_bytes, r.recycled_bytes, r.files, r.dirs), ("Cleanup done", false, 600, 0, 14, 2));
     assert_eq!(v.status.badge, "Cleanup done");
     assert_eq!(r.by_category, [("Toolchain – History".to_string(), 500), (cleaner::CATEGORIES[1].name.to_string(), 100)]);
     // The files that stayed name their category; a counted failure names the option; the items that

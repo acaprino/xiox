@@ -171,6 +171,15 @@ pub fn clean(d: &CleanDeps, found: &NativeFound, cancel: &AtomicBool) -> NativeC
     if !found.items.iter().any(|i| i == ITEM_CLEANMGR) || cancel.load(Ordering::Relaxed) {
         return out;
     }
+    clean_handler(d, HANDLER, cancel, out)
+}
+
+fn clean_handler(d: &CleanDeps, handler: &str, cancel: &AtomicBool, mut out: NativeCleaned) -> NativeCleaned {
+    if !d.reg.handler_exists() {
+        out.failed += 1;
+        out.note(format!("Disk Cleanup handler unavailable: {handler}"));
+        return out;
+    }
     if let Err(e) = d.cleanmgr.available() {
         out.failed += 1;
         out.note(format!("Disk Cleanup not available: {e}"));
@@ -182,7 +191,7 @@ pub fn clean(d: &CleanDeps, found: &NativeFound, cancel: &AtomicBool) -> NativeC
             out.note(format!("Disk Cleanup settings not readable ({e}): not proceeding"));
             return out;
         }
-        Ok(keys) if keys.len() == 1 && keys[0].eq_ignore_ascii_case(HANDLER) && d.reg.has_marker() == Ok(true) => {
+        Ok(keys) if keys.len() == 1 && keys[0].eq_ignore_ascii_case(handler) && d.reg.has_marker() == Ok(true) => {
             if let Err(e) = remove_flag_and_marker(d.reg) {
                 out.failed += 1;
                 out.note(format!("{FLAG_NAME} left over from an interrupted Xiox cleanup could not be removed ({e})."));
@@ -200,27 +209,36 @@ pub fn clean(d: &CleanDeps, found: &NativeFound, cancel: &AtomicBool) -> NativeC
         Ok(_) => {}
     }
     let guard = FlagGuard { reg: d.reg, armed: true };
+    let mut started = false;
     let ran = d
         .reg
         .set_marker()
         .map_err(|e| format!("{MARKER_NAME} not written: {e}"))
         .and_then(|()| d.reg.set_flag().map_err(|e| format!("{FLAG_NAME} not written: {e}")))
-        .and_then(|()| d.cleanmgr.start().map_err(|e| format!("cleanmgr.exe not started: {e}")))
-        .and_then(|mut child| wait_child(child.as_mut(), cancel, MAX_WAIT, d.sleep));
+        .and_then(|()| {
+            if cancel.load(Ordering::Relaxed) {
+                return Ok(WaitEnd::Cancelled);
+            }
+            let mut child = d.cleanmgr.start().map_err(|e| format!("cleanmgr.exe not started: {e}"))?;
+            started = true;
+            wait_child(child.as_mut(), cancel, MAX_WAIT, d.sleep)
+        });
     let removed = guard.finish();
     match ran {
         Ok(WaitEnd::Exited(0)) => {
             out.removed += 1;
-            out.done.push("Windows Update Cleanup (WinSxS) finished via Disk Cleanup".into());
+            out.done.push(format!("{handler} finished via Disk Cleanup."));
         }
         Ok(WaitEnd::Exited(code)) => {
-            out.removed += 1;
-            out.done.push(format!("Windows Update Cleanup finished via Disk Cleanup (code {code})"));
+            out.failed += 1;
+            out.note(format!("{handler} failed with code {code}."));
         }
+        Ok(WaitEnd::Cancelled) if !started => out.note("Cancelled before Disk Cleanup started.".into()),
         Ok(WaitEnd::Cancelled) => {
             out.note("Cancelled: stopped waiting for Disk Cleanup (cleanmgr), which may continue on its own.".into());
         }
         Ok(WaitEnd::TimedOut) => {
+            out.failed += 1;
             out.note("Disk Cleanup did not finish within 1 hour: stopped waiting (it may continue on its own).".into());
         }
         Err(e) => {
@@ -230,7 +248,7 @@ pub fn clean(d: &CleanDeps, found: &NativeFound, cancel: &AtomicBool) -> NativeC
     }
     if let Err(e) = removed {
         out.failed += 1;
-        out.note(format!("{FLAG_NAME} not removed from HKLM\\{VOLUME_CACHES}\\{HANDLER}: {e}"));
+        out.note(format!("{FLAG_NAME} not removed from HKLM\\{VOLUME_CACHES}\\{handler}: {e}"));
     }
     out
 }
@@ -264,14 +282,14 @@ fn wait_child(
 }
 
 fn run_analyze(ctx: &NativeCtx) -> NativeFound {
-    analyze(&win::RealUpdateFiles, &win::RealVolumeCaches, ctx.cancel)
+    analyze(&win::RealUpdateFiles, &win::RealVolumeCaches(HANDLER), ctx.cancel)
 }
 
 fn run_clean(ctx: &NativeCtx, found: &NativeFound) -> NativeCleaned {
     let cleanmgr = win::RealCleanmgr { system32: win::system_dir() };
     let deps = CleanDeps {
         fs: &win::RealUpdateFiles,
-        reg: &win::RealVolumeCaches,
+        reg: &win::RealVolumeCaches(HANDLER),
         cleanmgr: &cleanmgr,
         guard: ctx.guard,
         sleep: &std::thread::sleep,
@@ -280,7 +298,7 @@ fn run_clean(ctx: &NativeCtx, found: &NativeFound) -> NativeCleaned {
 }
 
 pub fn items() -> Vec<NativeItem> {
-    vec![NativeItem {
+    let mut items = vec![NativeItem {
         id: ID,
         group: crate::sysclean::GROUP,
         label: LABEL,
@@ -293,8 +311,13 @@ pub fn items() -> Vec<NativeItem> {
         needs_preview: true,
         analyze: run_analyze,
         clean: run_clean,
-    }]
+    }];
+    items.extend(maintenance::items());
+    items
 }
+
+mod maintenance;
+pub(crate) use maintenance::always_confirm;
 
 mod win {
     use std::ffi::OsString;
@@ -316,7 +339,7 @@ mod win {
     use xiox_rules::Guard;
 
     use super::{
-        UpdateChild, UpdateCleanmgr, UpdateFiles, UpdateVolumeCaches, FLAG_NAME, FLAG_VALUE, HANDLER, MARKER_NAME,
+        UpdateChild, UpdateCleanmgr, UpdateFiles, UpdateVolumeCaches, FLAG_NAME, FLAG_VALUE, MARKER_NAME,
         SAGERUN_ARG, VOLUME_CACHES,
     };
 
@@ -416,8 +439,8 @@ mod win {
         rc == ERROR_SUCCESS && ty == REG_LINK
     }
 
-    fn open_handler(access: u32) -> Result<Key, String> {
-        let path = format!(r"{VOLUME_CACHES}\{HANDLER}");
+    fn open_handler(handler: &str, access: u32) -> Result<Key, String> {
+        let path = format!(r"{VOLUME_CACHES}\{handler}");
         let k = open(HKEY_LOCAL_MACHINE, &path, REG_OPTION_OPEN_LINK, access | KEY_QUERY_VALUE)
             .map_err(|rc| format!("HKLM\\{path}: {}", os_error(rc)))?;
         if is_reg_link(&k) {
@@ -437,11 +460,11 @@ mod win {
         }
     }
 
-    pub struct RealVolumeCaches;
+    pub struct RealVolumeCaches(pub &'static str);
 
     impl UpdateVolumeCaches for RealVolumeCaches {
         fn handler_exists(&self) -> bool {
-            open_handler(KEY_QUERY_VALUE).is_ok()
+            open_handler(self.0, KEY_QUERY_VALUE).is_ok()
         }
 
         fn flagged(&self) -> Result<Vec<String>, String> {
@@ -491,7 +514,7 @@ mod win {
         }
 
         fn set_flag(&self) -> Result<(), String> {
-            let k = open_handler(KEY_SET_VALUE)?;
+            let k = open_handler(self.0, KEY_SET_VALUE)?;
             let w = wide(FLAG_NAME);
             let bytes = FLAG_VALUE.to_le_bytes();
             // SAFETY: valid key with KEY_SET_VALUE, NUL-terminated name, 4-byte DWORD buffer.
@@ -500,7 +523,7 @@ mod win {
         }
 
         fn remove_flag(&self) -> Result<(), String> {
-            let k = open_handler(KEY_SET_VALUE)?;
+            let k = open_handler(self.0, KEY_SET_VALUE)?;
             let w = wide(FLAG_NAME);
             // SAFETY: valid key with KEY_SET_VALUE, NUL-terminated value name.
             let rc = unsafe { RegDeleteValueW(k.0, w.as_ptr()) };
@@ -508,12 +531,12 @@ mod win {
         }
 
         fn has_marker(&self) -> Result<bool, String> {
-            let k = open_handler(KEY_QUERY_VALUE)?;
+            let k = open_handler(self.0, KEY_QUERY_VALUE)?;
             has_value(&k, MARKER_NAME).map_err(os_error)
         }
 
         fn set_marker(&self) -> Result<(), String> {
-            let k = open_handler(KEY_SET_VALUE)?;
+            let k = open_handler(self.0, KEY_SET_VALUE)?;
             let w = wide(MARKER_NAME);
             let val = wide(&crate::sys::stamp());
             let bytes: Vec<u8> = val.iter().flat_map(|u| u.to_le_bytes()).collect();
@@ -523,7 +546,7 @@ mod win {
         }
 
         fn remove_marker(&self) -> Result<(), String> {
-            let k = open_handler(KEY_SET_VALUE)?;
+            let k = open_handler(self.0, KEY_SET_VALUE)?;
             let w = wide(MARKER_NAME);
             // SAFETY: valid key with KEY_SET_VALUE, NUL-terminated value name.
             let rc = unsafe { RegDeleteValueW(k.0, w.as_ptr()) };
@@ -549,7 +572,7 @@ mod win {
         }
     }
 
-    struct RealChild(std::process::Child);
+    pub(super) struct RealChild(pub(super) std::process::Child);
 
     impl UpdateChild for RealChild {
         fn poll(&mut self) -> Result<Option<i32>, String> {
@@ -610,6 +633,7 @@ mod tests {
         flagged: RefCell<Vec<String>>,
         marker: Cell<bool>,
         flag_set: Cell<bool>,
+        cancel_on_flag: Option<AtomicBool>,
     }
 
     impl UpdateVolumeCaches for FakeReg {
@@ -621,6 +645,9 @@ mod tests {
         }
         fn set_flag(&self) -> Result<(), String> {
             self.flag_set.set(true);
+            if let Some(cancel) = &self.cancel_on_flag {
+                cancel.store(true, Ordering::Relaxed);
+            }
             Ok(())
         }
         fn remove_flag(&self) -> Result<(), String> {
@@ -670,6 +697,7 @@ mod tests {
             flagged: RefCell::new(vec![]),
             marker: Cell::new(false),
             flag_set: Cell::new(false),
+            cancel_on_flag: None,
         };
         let found = analyze(&empty_fs, &reg, &AtomicBool::new(false));
         assert_eq!(found.bytes, 0);
@@ -689,6 +717,22 @@ mod tests {
     }
 
     #[test]
+    fn maintenance_requires_a_matching_preview_and_explicit_choice() {
+        let cancel = AtomicBool::new(false);
+        let env = xiox_rules::Env::default();
+        let guard = Guard::new(&env);
+        let ctx = NativeCtx { projects: None, env: &env, guard: &guard, cancel: &cancel };
+        let wrong = NativeFound { items: vec![ITEM_DOWNLOAD.into()], ..Default::default() };
+        for item in items().into_iter().skip(1) {
+            assert!(!item.default_on && item.needs_admin && item.needs_preview && item.warning.is_some());
+            assert!(always_confirm(item.id));
+            let out = (item.clean)(&ctx, &wrong);
+            assert_eq!(out.removed, 0);
+            assert!(!out.notes.is_empty());
+        }
+    }
+
+    #[test]
     fn clean_refuses_foreign_stateflags_and_recovers_xiox_marker() {
         let env = xiox_rules::Env::default();
         let guard = Guard::new(&env);
@@ -702,6 +746,7 @@ mod tests {
             flagged: RefCell::new(vec!["Temporary Files".into()]),
             marker: Cell::new(false),
             flag_set: Cell::new(true),
+            cancel_on_flag: None,
         };
         let deps = CleanDeps { fs: &fs, reg: &foreign, cleanmgr: &cm, guard: &guard, sleep: &|_| {} };
         let res = clean(&deps, &found, &AtomicBool::new(false));
@@ -714,10 +759,18 @@ mod tests {
             flagged: RefCell::new(vec![HANDLER.into()]),
             marker: Cell::new(true),
             flag_set: Cell::new(true),
+            cancel_on_flag: None,
         };
         let deps = CleanDeps { fs: &fs, reg: &leftover, cleanmgr: &cm, guard: &guard, sleep: &|_| {} };
         let res = clean(&deps, &found, &AtomicBool::new(false));
         assert_eq!((res.removed, res.failed, cm.started.get()), (1, 0, 1));
         assert!(!leftover.flag_set.get() && !leftover.marker.get());
+
+        let stopped = FakeReg { cancel_on_flag: Some(AtomicBool::new(false)), ..leftover };
+        let deps = CleanDeps { fs: &fs, reg: &stopped, cleanmgr: &cm, guard: &guard, sleep: &|_| {} };
+        let res = clean(&deps, &found, stopped.cancel_on_flag.as_ref().unwrap());
+        assert_eq!((res.removed, cm.started.get()), (0, 1));
+        assert!(res.notes.iter().any(|note| note.contains("before Disk Cleanup")));
+        assert!(!stopped.flag_set.get() && !stopped.marker.get());
     }
 }

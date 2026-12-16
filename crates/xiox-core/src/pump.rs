@@ -111,16 +111,16 @@ mod tests {
         }
     }
 
-    fn scan_never(_: xiox_model::Settings, _: bool, _: Outbox<DevMsg>) {}
-    fn scan_dies(_: xiox_model::Settings, _: bool, _out: Outbox<DevMsg>) {
+    fn scan_never(_: xiox_model::Settings, _: bool, _: xiox_app::Cancel, _: Outbox<DevMsg>) {}
+    fn scan_dies(_: xiox_model::Settings, _: bool, _: xiox_app::Cancel, _out: Outbox<DevMsg>) {
         panic!("the scan worker died");
     }
     fn clean_never(_: DevCleanJob, _: Outbox<DevMsg>) {}
 
     /// A core whose workers never reach the engine, whose notifier is the pump's, and the pump over it.
-    fn running(scan: fn(xiox_model::Settings, bool, Outbox<DevMsg>)) -> (Arc<Mutex<Core>>, Arc<Recorder>, PumpNotifier) {
+    fn running(scan: fn(xiox_model::Settings, bool, xiox_app::Cancel, Outbox<DevMsg>)) -> (Arc<Mutex<Core>>, Arc<Recorder>, PumpNotifier) {
         let (notifier, rx) = pump_channel();
-        let mut dev = DevState::with_settings(xiox_app::default_settings(), Section::Projects)
+        let mut dev = DevState::with_settings(crate::dev::recycling_settings(), Section::Projects)
             .with_workers(DevWorkers { scan, clean: clean_never });
         dev.persist = false;
         let core = Core::with_states(
@@ -207,7 +207,7 @@ mod tests {
             CleanupState::with(Vec::new(), Vec::new(), CleanupWorkers::REAL),
             RegistryState::new(),
             {
-                let mut d = DevState::with_settings(xiox_app::default_settings(), Section::Projects)
+                let mut d = DevState::with_settings(crate::dev::recycling_settings(), Section::Projects)
                     .with_workers(DevWorkers { scan: scan_never, clean: clean_never });
                 d.persist = false;
                 d

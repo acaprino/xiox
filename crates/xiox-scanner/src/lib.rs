@@ -129,7 +129,7 @@ impl<'a> Ctx<'a> {
         }
     }
     fn warn(&self, msg: String) {
-        self.warnings.lock().unwrap().push(msg);
+        self.warnings.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(msg);
     }
     fn is_ignored(&self, p: &Path) -> bool {
         !self.ignore.is_empty() && self.ignore.contains(&path_key(p))
@@ -164,7 +164,7 @@ impl<'a> Ctx<'a> {
         let keys: Vec<String> = arts.iter().map(|a| path_key(&a.path)).collect();
         let ignored: Vec<bool> = arts.iter().map(|a| self.is_ignored(&a.path)).collect();
         let o = Owner::new(root, det, keys.clone());
-        let mut found = self.found.lock().unwrap();
+        let mut found = self.found.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         for (i, a) in arts.into_iter().enumerate() {
             let nested =
                 keys.iter().enumerate().any(|(j, k)| j != i && !ignored[j] && *k != keys[i] && inside(k, &keys[i]));
@@ -194,6 +194,7 @@ fn project_name(root: &Path) -> String {
 // ───────────────────────────── filesystem walk ─────────────────────────────
 
 fn walk(ctx: &Ctx, dir: &Path, depth: usize, inherited: Option<Arc<Owner>>) {
+    if ctx.opts.cancelled() { return; }
     let listing = match list_dir(dir) {
         Ok(l) => l,
         Err(e) => {
@@ -227,7 +228,7 @@ fn walk(ctx: &Ctx, dir: &Path, depth: usize, inherited: Option<Arc<Owner>>) {
             arts.push(Art::new(p, r, None));
         }
         let o = ctx.add_project(dir.to_path_buf(), &det, arts);
-        ctx.owners.lock().unwrap().push(o.clone());
+        ctx.owners.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(o.clone());
         owner = Some(o);
     }
 
@@ -261,6 +262,7 @@ fn walk(ctx: &Ctx, dir: &Path, depth: usize, inherited: Option<Arc<Owner>>) {
 fn mtime_only(ctx: &Ctx, owner: &Owner, starts: Vec<PathBuf>, starts_are_root: bool) {
     let mut stack: Vec<(PathBuf, bool)> = starts.into_iter().map(|p| (p, starts_are_root)).collect();
     while let Some((dir, is_root)) = stack.pop() {
+        if ctx.opts.cancelled() { return; }
         let Ok(listing) = list_dir(&dir) else { continue };
         let (files, dirs) = names(&listing);
         if !is_root && ctx.table.detect(&dir, &files, &dirs).is_some() {
@@ -304,6 +306,7 @@ fn discover_indexed(ctx: &Ctx, ix: &dyn DirIndex, roots: &[PathBuf]) {
     let mut groups: HashMap<String, (PathBuf, Vec<IdxEntry>)> = HashMap::new();
 
     for d in ix.find_dirs_named(&search, roots) {
+        if ctx.opts.cancelled() { return; }
         let hit = normalize_path(&d.path);
         let hit_key = path_key(&hit);
         let Some(ri) = root_keys.iter().position(|rk| hit_key != *rk && inside(rk, &hit_key)) else { continue };
@@ -346,6 +349,7 @@ fn discover_indexed(ctx: &Ctx, ix: &dyn DirIndex, roots: &[PathBuf]) {
 
     let groups: Vec<(PathBuf, Vec<IdxEntry>)> = groups.into_values().collect();
     groups.par_iter().for_each(|(project, entries)| {
+        if ctx.opts.cancelled() { return; }
         let Ok(listing) = list_dir(project) else {
             ctx.warn(format!("index entry parent not readable: {}", project.display()));
             return;
@@ -379,7 +383,7 @@ fn discover_indexed(ctx: &Ctx, ix: &dyn DirIndex, roots: &[PathBuf]) {
         }
         let owner = ctx.add_project(project.clone(), &det, arts);
         mtime_only(ctx, &owner, vec![project.clone()], true);
-        ctx.owners.lock().unwrap().push(owner);
+        ctx.owners.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(owner);
     });
 }
 
@@ -433,17 +437,20 @@ impl DefaultScanner {
         }
 
         // Sizes: one walk per artifact dir, in parallel (skipped when the index gave one).
-        let mut found = std::mem::take(&mut *ctx.found.lock().unwrap());
+        let mut found = std::mem::take(&mut *ctx.found.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
         found.par_iter_mut().for_each(|f| {
-            if f.size.is_none() {
-                let (s, w) = dir_size(&f.path);
+            if f.size.is_none() && !opts.cancelled() {
+                let (s, w) = dir_size(&f.path, opts);
                 f.size = Some(s);
                 if !w.is_empty() {
-                    ctx.warnings.lock().unwrap().extend(w);
+                    ctx.warnings.lock().unwrap_or_else(std::sync::PoisonError::into_inner).extend(w);
                 }
             }
         });
 
+        if opts.cancelled() {
+            return Loaded::default();
+        }
         let mut by_owner: HashMap<*const Owner, Vec<Artifact>> = HashMap::new();
         for f in found {
             let size = f.size.unwrap_or_default();
@@ -467,7 +474,7 @@ impl DefaultScanner {
             });
         }
 
-        let owners = std::mem::take(&mut *ctx.owners.lock().unwrap());
+        let owners = std::mem::take(&mut *ctx.owners.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
         let mut seen_roots: HashSet<String> = HashSet::new();
         let mut items = Vec::new();
         for o in owners {

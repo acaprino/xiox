@@ -6,7 +6,6 @@
   <label>Cargo cache</label>
   <description>Archives, sources and indexes downloaded by Cargo, all rebuildable. Does not touch installed binaries, configuration or credentials.</description>
   <running type="exe" os="windows" same_user="true">cargo.exe</running>
-  <running type="exe" os="windows" same_user="true">rustc.exe</running>
   <var id="crate_archives">
     <value>%CARGO_HOME%\registry\cache</value>
     <value>%USERPROFILE%\.cargo\registry\cache</value>
@@ -34,6 +33,7 @@
     <action command="delete" search="walk.files" path="$$crate_archives$$"/>
   </option>
   <option id="registry_src">
+    <running type="exe" os="windows" same_user="true">rustc.exe</running>
     <label>Extracted dependency sources</label>
     <description>Removes the sources extracted from the .crate archives (registry\src). Cargo extracts them again on next use.</description>
     <action command="delete" search="walk.all" path="$$crate_sources$$"/>
@@ -45,6 +45,7 @@
     <action command="delete" search="walk.all" path="$$registry_indexes$$"/>
   </option>
   <option id="git_checkouts">
+    <running type="exe" os="windows" same_user="true">rustc.exe</running>
     <label>Git dependency checkouts</label>
     <description>Removes the extracted copies of git dependencies (git\checkouts). Cargo recreates them from the git database on next use.</description>
     <action command="delete" search="walk.all" path="$$git_checkout_dirs$$"/>

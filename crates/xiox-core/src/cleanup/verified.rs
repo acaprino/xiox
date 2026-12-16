@@ -5,11 +5,19 @@ use xiox_rules::{safedelete, Guard};
 
 #[derive(Default, Debug, Clone)]
 pub(crate) struct Verified {
+    pub(crate) reasons: Vec<String>,
     files: Vec<String>,
     directories: Vec<(u64, [u8; 16])>,
 }
 
 impl Verified {
+    pub(crate) fn refused(&mut self, path: &Path, reason: impl std::fmt::Display) -> bool {
+        if self.reasons.len() < 3 {
+            self.reasons.push(format!("{}: {reason}", path.display()));
+        }
+        false
+    }
+
     pub(crate) fn capture(
         files: &mut Vec<(PathBuf, u64)>,
         directories: &mut Vec<PathBuf>,
@@ -26,18 +34,20 @@ impl Verified {
                     keys.files.push(key);
                     true
                 }
-                _ => false,
+                Ok(_) => keys.refused(path, "size changed during analysis"),
+                Err(reason) => keys.refused(path, reason),
             }
         });
         directories.retain(|path| {
             if cancel.load(Ordering::Relaxed) {
                 return false;
             }
-            if let Ok(key) = safedelete::preview_directory(path, guard) {
-                keys.directories.push(key);
-                true
-            } else {
-                false
+            match safedelete::preview_directory(path, guard) {
+                Ok(key) => {
+                    keys.directories.push(key);
+                    true
+                }
+                Err(reason) => keys.refused(path, reason),
             }
         });
         keys
@@ -53,4 +63,18 @@ impl Verified {
             safedelete::delete_previewed_directory(path, guard, key).is_ok()
         })
     }
+}
+
+#[test]
+fn refused_previews_keep_bounded_reasons_without_shifting_keys() {
+    let dir = tempfile::tempdir().unwrap();
+    let real = xiox_model::normalize_path(&dir.path().canonicalize().unwrap()).join("candidate.tmp");
+    std::fs::write(&real, b"data").unwrap();
+    let mut files = vec![(real.clone(), 42); 8];
+    files.push((real, 4));
+    let guard = Guard::new(&xiox_rules::Env::default());
+    let keys = Verified::capture(&mut files, &mut vec![], &guard, &AtomicBool::new(false));
+    assert_eq!((files.len(), keys.files.len()), (1, 1));
+    assert_eq!(keys.reasons.len(), 3);
+    assert!(keys.reasons[0].contains("size changed"));
 }

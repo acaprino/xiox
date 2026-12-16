@@ -49,8 +49,7 @@ test('the fixture holds every state the table names', () => {
     assert.equal(view?.dialog, null);
     assert.equal(view?.job, null);
   }
-  // A scan cannot be cancelled: no cancel action in Developers' analyzing. A clean can.
-  assert.ok(!fixture.views.developers.analyzing?.actions.some((a) => a.id === 'cancel'), 'developers:analyzing offers cancel');
+  assert.ok(fixture.views.developers.analyzing?.actions.some((a) => a.id === 'cancel' && a.enabled && a.key === 'Esc'));
   assert.ok(fixture.views.developers.cleaning?.actions.some((a) => a.id === 'cancel' && a.enabled), 'developers:cleaning has no cancel');
   assert.equal(fixture.views.developers.confirm?.dialog?.ack, false);
   assert.equal(fixture.views.cleanup.confirm?.dialog?.ack, false);
@@ -187,7 +186,7 @@ test('closeDialog returns to the state the dialog was opened from', () => {
   assert.equal(model.stateOf('cleanup'), 'idle');
 });
 
-test('cancel of an analysis keeps the partial list; a Developers scan cannot be cancelled', () => {
+test('Cleanup keeps a partial list and Developers discards a cancelled scan', () => {
   const model = fresh();
   // A Cleanup analysis that is cancelled keeps what was analysed so far (Rust), wherever it started: the
   // `interrupted` state, with its error notice and Clean disabled.
@@ -209,16 +208,16 @@ test('cancel of an analysis keeps the partial list; a Developers scan cannot be 
   for (let i = 0; i < 4; i += 1) model.tick();
   model.intent('cleanup', { kind: 'openConfirm' });
   assert.equal(model.stateOf('cleanup'), 'confirm');
-  // Developers: the scan is not offered a cancel and the mock refuses it: it runs on to the projects.
   model.go('developers', 'sessions');
   model.intent('developers', { kind: 'analyze' });
   model.tick();
   assert.equal(model.stateOf('developers'), 'analyzing');
-  const refused = model.intent('developers', { kind: 'cancel' });
-  assert.equal(model.stateOf('developers'), 'analyzing');
-  assert.ok(!refused.actions.some((a) => a.id === 'cancel'), 'the scan view has no cancel action');
-  for (let i = 0; i < 3; i += 1) model.tick();
-  assert.equal(model.stateOf('developers'), 'projects', 'the refused cancel did not stop the scan');
+  const stopped = model.intent('developers', { kind: 'cancel' });
+  assert.equal(model.stateOf('developers'), 'idle');
+  assert.equal(stopped.job, null);
+  assert.deepEqual(stopped.rows, []);
+  assert.ok(!stopped.actions.some((a) => a.id === 'clean' && a.enabled));
+  assert.deepEqual(model.tick().filter((v) => v.section === 'developers'), []);
 });
 
 test('cancel of a clean ends in the cancelled report with the analysis dropped, in Cleanup and in Developers', () => {

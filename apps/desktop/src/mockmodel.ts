@@ -83,8 +83,7 @@
 //         disabled, Analyze enabled) and the analysis is dropped; `back` is forgotten.
 //       analyzing (cleanup): goes to `interrupted`, NOT back: Rust keeps what was analysed so far, shows an
 //         error notice and disables Clean; `back` is forgotten.
-//       analyzing (developers): REFUSED. A scan cannot be stopped: its view has no `cancel` action and
-//         Rust answers "Nothing can be cancelled right now.". The scan runs on to `projects`.
+//       analyzing (developers): discards the scan and returns to idle.
 //       any other busy state (cleanup analyzing, registry scanning / fixing): goes to
 //         `back` (the state before the job), else Home.
 //       A cancelled job stops ticking.
@@ -102,7 +101,7 @@
 //       the backup dialog's button, which is `closeDialog`. This mock does not look at the section when
 //       it gets a `cancel` (a busy Registry would go back), because the page can never send one; the
 //       Rust FakeBackend rejects it at the type level (no such variant).
-//   cancel of a developers scan, closeDialog with no dialog and no report, cancel when nothing is busy, select of a category that is
+//   closeDialog with no dialog and no report, cancel when nothing is busy, select of a category that is
 //       not in the nav, toggle of a row whose check is `none` (a header without a box: the OTHER WORKTREES row of
 //       developers:worktrees) or that does not exist, openConfirm from a state that is not analyzed-like: all refused, as above
 //       (steps at the end of fixtures/intent-script.json).
@@ -157,10 +156,10 @@ const ANALYZE_BUSY: Record<SectionId, string> = { cleanup: 'analyzing', registry
 const ANALYZE_KIND: Record<SectionId, string> = { cleanup: 'analyze', registry: 'scan', developers: 'analyze', storage: 'analyze', programs: 'analyze' };
 /** The state a report is closed to (Rust `release()`: the section is empty again). */
 const EMPTY: Partial<Record<SectionId, string>> = { cleanup: 'idle', developers: 'idle' };
-/** Where `cancel` goes from a busy state: a state name, or null when that job cannot be cancelled. Missing = `back`, else Home. */
-const CANCEL_TO: Partial<Record<SectionId, Record<string, string | null>>> = {
+/** Where `cancel` goes from a busy state: the destination state. Missing = `back`, else Home. */
+const CANCEL_TO: Partial<Record<SectionId, Record<string, string>>> = {
   cleanup: { analyzing: 'interrupted', cleaning: 'cancelled' },
-  developers: { analyzing: null, cleaning: 'cancelled' },
+  developers: { analyzing: 'idle', cleaning: 'cancelled' },
 };
 const OPEN_KIND: Record<SectionId, string> = { cleanup: 'openConfirm', registry: 'openFix', developers: 'openConfirm', storage: '', programs: 'openConfirm' };
 const DIALOG: Record<SectionId, string> = { cleanup: 'confirm', registry: 'backup', developers: 'confirm', storage: '', programs: 'confirm' };
@@ -448,7 +447,6 @@ export class MockModel {
     } else if (kind === 'cancel') {
       if (!this.isBusy(s)) return;
       const to = CANCEL_TO[s]?.[here];
-      if (to === null) return; // a scan cannot be cancelled
       if (to !== undefined) delete this.back[s]; // the analysis is dropped: nothing to go back to
       this.goTo(s, to ?? this.back[s] ?? HOME[s]);
     }

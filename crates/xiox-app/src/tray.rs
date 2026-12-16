@@ -41,7 +41,11 @@ pub fn save_autoclean(store: &Store, chosen: &AutoClean) -> Result<(), String> {
     store.write(AUTOCLEAN, &AutoCleanSchedule { settings: chosen.clone(), enabled_at_ms })
 }
 
-/// The tray program's state beside the programs: the tray program alone writes it.
+/// Only portable copies keep the tray state beside the executable.
+pub fn state_path(dir: &Path) -> std::path::PathBuf {
+    crate::prefs::installed_profile().map_or(dir, |p| p.tray_state.as_path()).join(STATE_FILE)
+}
+
 pub const STATE_FILE: &str = "sentinel.json";
 /// The largest state file the window reads.
 const STATE_MAX_BYTES: u64 = 16 * 1024 * 1024;
@@ -56,7 +60,7 @@ pub fn recent_alerts(dir: &Path) -> Vec<Alert> {
         #[serde(default)]
         alerts: Vec<Alert>,
     }
-    let path = dir.join(STATE_FILE);
+    let path = state_path(dir);
     // Fifty notices and the baselines are far below this: a larger file is not read.
     if !std::fs::metadata(&path).is_ok_and(|m| m.len() <= STATE_MAX_BYTES) {
         return Vec::new();

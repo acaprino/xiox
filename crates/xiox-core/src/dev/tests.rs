@@ -482,7 +482,7 @@ fn confirmation_texts_follow_section_and_mode() {
     );
     assert_eq!(
         confirm_text(Section::Projects, RemoveMode::Recycle),
-        "The selected items go to the Recycle Bin."
+        "The selected items go to the Recycle Bin. Space is freed when you empty it. To delete permanently, change Deletion in Developers options."
     );
     assert_eq!(
         confirm_text(Section::Projects, RemoveMode::Permanent),
@@ -678,7 +678,7 @@ fn a_failed_analysis_is_not_an_empty_one() {
 }
 
 fn state() -> DevState {
-    DevState::with_settings(xiox_app::default_settings(), Section::Projects)
+    DevState::with_settings(recycling_settings(), Section::Projects)
 }
 
 #[test]

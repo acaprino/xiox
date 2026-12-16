@@ -17,6 +17,10 @@ fn main() {
     use xiox_app::prefs::Store;
     use xiox_app::tray::{load, names};
 
+    if let Err(message) = xiox_core::sys::configure_profile() {
+        eprintln!("xiox-sentinel: {message}");
+        std::process::exit(1);
+    }
     let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
     match args.first().and_then(|a| a.to_str()) {
         Some("--discover") => {

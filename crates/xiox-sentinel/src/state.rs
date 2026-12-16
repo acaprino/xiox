@@ -1,4 +1,4 @@
-//! `sentinel.json` beside the programs: what the watcher remembers. The tray program alone writes it; the window reads
+//! `sentinel.json`: what the watcher remembers. The tray program alone writes it; the window reads
 //! its notices (`xiox_app::tray::recent_alerts`).
 
 use crate::disks::DiskState;
@@ -48,6 +48,9 @@ impl State {
 
     /// Written beside and renamed over: a crash halfway leaves the old file whole.
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
         let temp = path.with_extension("json.tmp");
         std::fs::write(&temp, serde_json::to_string(self)?)?;
         std::fs::rename(&temp, path)
@@ -91,14 +94,15 @@ mod tests {
     #[test]
     fn the_state_comes_back_and_the_window_reads_its_notices() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join(xiox_app::tray::STATE_FILE);
+        let user = dir.path().join("local").join("Xiox");
+        let path = user.join(xiox_app::tray::STATE_FILE);
         let mut state = State { disks_at: 7, ..Default::default() };
         state.set_candidates(vec![PathBuf::from(r"D:\p")], 0);
         state.projects.insert(r"d:\p".into(), Watched { at: 3, baseline: Some(Baseline::from([("k".into(), Some(1))])), trees: Some(1) });
         state.push([alert(1), alert(2)]);
         state.save(&path).unwrap();
         assert_eq!(State::load(&path), state);
-        assert_eq!(xiox_app::tray::recent_alerts(dir.path()), [alert(2), alert(1)]);
+        assert_eq!(xiox_app::tray::recent_alerts(&user), [alert(2), alert(1)]);
     }
 
     #[test]

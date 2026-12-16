@@ -1,10 +1,11 @@
 [package]
 name = "xiox-cleaner"
-version = "0.7.0"
+version = "0.8.0"
 edition = "2024"
 license = "Apache-2.0"
 
 [dependencies]
+xiox-git = { path = "../xiox-git" }
 xiox-model = { path = "../xiox-model" }
 xiox-scanner = { path = "../xiox-scanner" }
 rayon = "1.12.0"

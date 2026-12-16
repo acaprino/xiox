@@ -245,6 +245,14 @@ pub struct ScanOptions {
     pub ignore: Vec<PathBuf>,
     /// Artifacts smaller than this are dropped.
     pub min_artifact_bytes: u64,
+    #[serde(skip)]
+    pub cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl ScanOptions {
+    pub fn cancelled(&self) -> bool {
+        self.cancel.load(std::sync::atomic::Ordering::Relaxed)
+    }
 }
 
 impl Default for ScanOptions {
@@ -254,6 +262,7 @@ impl Default for ScanOptions {
             max_depth: None,
             ignore: Vec::new(),
             min_artifact_bytes: 1 << 20,
+            cancel: Default::default(),
         }
     }
 }

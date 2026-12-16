@@ -309,7 +309,7 @@ fn running_processes_block_the_cleaners_that_the_table_names() {
     assert_eq!(running(&load("bbag_go", &full), &active(&["go.exe"])), vec!["go.exe"]);
     assert_eq!(
         running(&load("bbag_cargo", &full), &active(&["cargo.exe", "rustc.exe"])),
-        vec!["cargo.exe", "rustc.exe"]
+        vec!["cargo.exe"]
     );
     assert_eq!(running(&load("rustup", &full), &active(&["rustup.exe"])), vec!["rustup.exe"]);
     assert!(running(&load("bazel", &full), &active(&["notepad.exe"])).is_empty());

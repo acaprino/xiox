@@ -72,6 +72,7 @@ pub enum DevMsg {
     /// Avanzamento della cancellazione di cartelle e worktree.
     Tick(Tick),
     Scanned(DevScan),
+    ScanCancelled,
     Cleaned(DevCleaned),
 }
 
@@ -180,7 +181,7 @@ pub struct DevState {
     root_sel: Option<usize>,
     /// Falso con `--only-root`: le impostazioni restano in memoria.
     pub(crate) persist: bool,
-    /// Avanzamento e «Annulla» della pulizia in corso.
+    /// Avanzamento della pulizia e annullamento del lavoro in corso.
     tick: Option<Tick>,
     cancel: Option<Cancel>,
     /// Esito di «Salva come testo…»: (testo, riuscito).
@@ -239,7 +240,7 @@ pub struct DevCleanJob {
 /// nei test (così `confirm` arriva fino all'avvio senza toccare il motore).
 #[derive(Clone, Copy)]
 pub struct DevWorkers {
-    pub scan: fn(Settings, bool, Outbox<DevMsg>),
+    pub scan: fn(Settings, bool, Cancel, Outbox<DevMsg>),
     pub clean: fn(DevCleanJob, Outbox<DevMsg>),
 }
 
@@ -381,8 +382,14 @@ impl DevState {
                 }
                 DevMsg::Tick(t) => self.tick = Some(t),
                 DevMsg::Related(r) => self.relations = Some(Arc::new(r)),
-                DevMsg::Scanned(scan) => {
+                DevMsg::Scanned(scan) if !self.cancelling() => {
                     self.set_scan(scan);
+                    done = true;
+                }
+                DevMsg::ScanCancelled | DevMsg::Scanned(_) => {
+                    self.drop_data();
+                    self.view = View::Empty;
+                    self.notice = Some("Analysis cancelled".into());
                     done = true;
                 }
                 DevMsg::Cleaned(c) => {
@@ -449,11 +456,14 @@ impl DevState {
         let (tx, rx) = channel();
         self.job = Some(rx);
         let settings = self.settings.clone();
+        let cancel = Cancel::default();
+        self.cancel = Some(cancel.clone());
         let work = self.workers.scan;
         std::thread::spawn(move || {
             work(
                 settings,
                 admin,
+                cancel,
                 Outbox::new(tx, notifier, SectionId::Developers),
             )
         });
@@ -678,7 +688,7 @@ impl DevState {
     }
 
     pub fn save(&mut self) {
-        if self.persist {
+        if self.persist && sys::profile_mismatch().is_none() {
             self.settings_err = xiox_app::save_settings(&self.settings).err();
         }
     }
@@ -1070,7 +1080,7 @@ impl DevState {
 
     /// «Cancel» during a cleanup of folders or worktrees: the workers stop before the next item.
     /// The cleanup then ends with a report of what was done (`cancelled`), never with the old
-    /// analysis back. An analysis, or a cleanup of sessions only, has nothing to stop.
+    /// analysis back. A stopped scan is discarded. Session-only cleanup cannot be interrupted.
     pub fn cancel(&mut self) -> Result<(), String> {
         if !self.busy() || self.cancel.is_none() {
             return Err(NOTHING_TO_CANCEL.into());
@@ -1150,10 +1160,13 @@ pub fn session_agent_id(a: Agent) -> &'static str {
 
 /// Il thread dell'analisi (il lavoro vero di `DevWorkers::REAL`). `outbox` avvisa la UI a ogni
 /// messaggio e, alla fine o in caso di panico, chiudendosi.
-pub fn real_scan(settings: Settings, admin: bool, outbox: Outbox<DevMsg>) {
+pub fn real_scan(settings: Settings, admin: bool, cancel: Cancel, outbox: Outbox<DevMsg>) {
     let step = |t: &str, p: f32| outbox.send(DevMsg::Step(t.to_string(), p));
-    let scan = xiox_app::run_scan(&settings, admin, &step);
-    let related = find_relations(&scan, &settings, &step);
+    let Some(scan) = xiox_app::run_scan_cancellable(&settings, admin, &step, &cancel) else {
+        outbox.send(DevMsg::ScanCancelled);
+        return;
+    };
+    let related = relations::find_cancellable(&scan, &settings, &step, &cancel);
     outbox.send(DevMsg::Related(related));
     outbox.send(DevMsg::Scanned(scan));
 }
@@ -1308,7 +1321,7 @@ pub fn confirm_text(section: Section, mode: RemoveMode) -> &'static str {
         (Section::Worktrees, RemoveMode::Recycle) => {
             "Worktrees are removed permanently with git, even with “To the Recycle Bin”; the build folders inside a worktree go to the Recycle Bin."
         }
-        (_, RemoveMode::Recycle) => "The selected items go to the Recycle Bin.",
+        (_, RemoveMode::Recycle) => "The selected items go to the Recycle Bin. Space is freed when you empty it. To delete permanently, change Deletion in Developers options.",
         (_, RemoveMode::Permanent) => "The selected items will be deleted permanently.",
     }
 }
@@ -1848,6 +1861,13 @@ pub fn tick_text(t: &Tick) -> String {
 }
 
 /// `--only-root`: solo la cartella data, niente sessioni né altri dischi.
+/// The default options with the Recycle Bin chosen. The tests' states start from it: they were written when it was the
+/// default, and those that delete for good choose so themselves.
+#[cfg(test)]
+pub(crate) fn recycling_settings() -> Settings {
+    Settings { remove_mode: RemoveMode::Recycle, ..xiox_app::default_settings() }
+}
+
 pub fn only_root_settings(mut s: Settings, dir: PathBuf) -> Settings {
     s.session_projects = false;
     s.only_root = Some(dir.clone());

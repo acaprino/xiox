@@ -28,7 +28,7 @@ pub struct GitCli;
 
 /// True if a `git` executable can be started (`git --version` succeeds).
 pub fn git_available() -> bool {
-    let mut c = base_command();
+    let Ok(mut c) = base_command() else { return false };
     c.arg("--version");
     run_cmd(c, TIMEOUT).is_some_and(|o| o.ok)
 }
@@ -199,7 +199,43 @@ impl Out {
     }
 }
 
-fn base_command() -> Command {
+/// An elevated process must never pick a git.exe from a user-controlled PATH.
+#[cfg(windows)]
+fn system_git() -> Option<PathBuf> {
+    use std::os::windows::ffi::OsStringExt;
+    use windows_sys::Win32::System::Com::CoTaskMemFree;
+    use windows_sys::Win32::UI::Shell::{FOLDERID_ProgramFiles, SHGetKnownFolderPath};
+    let mut raw = std::ptr::null_mut();
+    // SAFETY: the shell returns a NUL-terminated allocation or null. Copy before freeing it.
+    unsafe {
+        let hr = SHGetKnownFolderPath(&FOLDERID_ProgramFiles, 0, std::ptr::null_mut(), &mut raw);
+        if raw.is_null() { return None; }
+        let root = (hr >= 0).then(|| {
+            let len = (0..).take_while(|&i| *raw.add(i) != 0).count();
+            PathBuf::from(std::ffi::OsString::from_wide(std::slice::from_raw_parts(raw, len)))
+        });
+        CoTaskMemFree(raw.cast());
+        root.filter(|path| path.is_absolute()).map(|path| path.join(r"Git\cmd\git.exe"))
+    }
+}
+
+pub fn base_command() -> std::io::Result<Command> {
+    #[cfg(windows)]
+    let mut c = {
+        use std::sync::LazyLock;
+        use windows_sys::Win32::UI::Shell::IsUserAnAdmin;
+        static GIT: LazyLock<Option<PathBuf>> = LazyLock::new(|| {
+            // SAFETY: no arguments or retained handles.
+            if unsafe { IsUserAnAdmin() } != 0 { system_git() } else { Some("git".into()) }
+        });
+        let path = GIT.as_ref().ok_or_else(|| std::io::Error::other("Cannot locate Program Files for Git"))?;
+        let mut cmd = Command::new(path);
+        if path.is_absolute() {
+            cmd.env_remove("GIT_EXEC_PATH").env_remove("GIT_CONFIG_PARAMETERS").env_remove("GIT_CONFIG_COUNT");
+        }
+        cmd
+    };
+    #[cfg(not(windows))]
     let mut c = Command::new("git");
     c.env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_LITERAL_PATHSPECS", "1")
@@ -214,17 +250,17 @@ fn base_command() -> Command {
     c.env("GIT_CEILING_DIRECTORIES", tests::temp_root());
     #[cfg(windows)]
     c.creation_flags(CREATE_NO_WINDOW);
-    c
+    Ok(c)
 }
 
-fn in_repo(root: &Path, args: &[&str]) -> Command {
-    let mut c = base_command();
+fn in_repo(root: &Path, args: &[&str]) -> Option<Command> {
+    let mut c = base_command().ok()?;
     c.arg("-C")
         .arg(root)
         .arg("--no-optional-locks")
         .args(["-c", "core.fsmonitor=false"])
         .args(args);
-    c
+    Some(c)
 }
 
 /// The author date of the last commit on `HEAD`, in milliseconds; `None` without one.
@@ -233,13 +269,13 @@ pub fn last_commit_ms(root: &Path) -> Option<i64> {
 }
 
 pub(crate) fn git(root: &Path, args: &[&str]) -> Option<Out> {
-    run_cmd(in_repo(root, args), TIMEOUT)
+    run_cmd(in_repo(root, args)?, TIMEOUT)
 }
 
 /// [`git`] with pathspec magic allowed. Every pathspec in `args` must carry its own magic,
 /// `literal` included, so that nothing in a path is read as a wildcard.
 pub(crate) fn git_magic(root: &Path, args: &[&str]) -> Option<Out> {
-    let mut c = in_repo(root, args);
+    let mut c = in_repo(root, args)?;
     c.env_remove("GIT_LITERAL_PATHSPECS");
     run_cmd(c, TIMEOUT)
 }
@@ -445,6 +481,17 @@ mod tests {
             g(&repo, &["push", "-q", "origin", "main"]);
         }
         (repo, bare)
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn elevated_git_uses_an_absolute_machine_path() {
+        let git = super::system_git().unwrap();
+        assert!(git.is_absolute() && git.ends_with(r"Git\cmd\git.exe"));
+        // SAFETY: this API reads the current token and takes no arguments.
+        if unsafe { windows_sys::Win32::UI::Shell::IsUserAnAdmin() } != 0 {
+            assert_eq!(super::base_command().unwrap().get_program(), git.as_os_str());
+        }
     }
 
     #[test]

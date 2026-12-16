@@ -30386,6 +30386,13 @@
             "primary": false
           },
           {
+            "id": "cancel",
+            "label": "Cancel",
+            "key": "Esc",
+            "enabled": true,
+            "primary": false
+          },
+          {
             "id": "clean",
             "label": "Clean",
             "key": "Enter",
@@ -30404,7 +30411,7 @@
         "job": null,
         "status": {
           "badge": "Analysis done",
-          "text": "6.80 GB to free · 2 of 4 selected · Analysis in 3 s · sizes from the disk MFT"
+          "text": "6.80 GB on disk · 2 of 4 selected · Analysis in 3 s · sizes from the disk MFT"
         },
         "nav": [
           {
@@ -30966,7 +30973,7 @@
         "job": null,
         "status": {
           "badge": "Analysis done",
-          "text": "756.0 MB to free · 2 of 2 selected · Analysis in 3 s · sizes from the disk MFT"
+          "text": "756.0 MB on disk · 2 of 2 selected · Analysis in 3 s · sizes from the disk MFT"
         },
         "nav": [
           {
@@ -31689,7 +31696,7 @@
         "job": null,
         "status": {
           "badge": "Analysis done",
-          "text": "100.1 MB to free · 2 of 7 selected · Analysis in 3 s · sizes from the disk MFT"
+          "text": "100.1 MB on disk · 2 of 7 selected · Analysis in 3 s · sizes from the disk MFT"
         },
         "nav": [
           {
@@ -32214,7 +32221,7 @@
         "job": null,
         "status": {
           "badge": "Analysis done",
-          "text": "6.80 GB to free · 2 of 4 selected · Analysis in 3 s · sizes from the disk MFT"
+          "text": "6.80 GB on disk · 2 of 4 selected · Analysis in 3 s · sizes from the disk MFT"
         },
         "nav": [
           {
@@ -32760,7 +32767,7 @@
           "id": "confirm",
           "title": "Clean the selected folders?",
           "text": [
-            "The selected items go to the Recycle Bin.",
+            "The selected items go to the Recycle Bin. Space is freed when you empty it. To delete permanently, change Deletion in Developers options.",
             "Does not touch the other sections: 2 worktrees selected and 2 sessions selected."
           ],
           "summary": [
@@ -32823,7 +32830,7 @@
         "job": null,
         "status": {
           "badge": "Analysis done",
-          "text": "6.80 GB to free · 2 of 4 selected · Analysis in 3 s · sizes from the disk MFT"
+          "text": "6.80 GB on disk · 2 of 4 selected · Analysis in 3 s · sizes from the disk MFT"
         },
         "nav": [
           {
@@ -35001,7 +35008,7 @@
             "kind": "toggle",
             "id": "recycle",
             "label": "Move files to the Recycle Bin",
-            "on": true,
+            "on": false,
             "enabled": true,
             "hint": null
           }
@@ -35133,7 +35140,7 @@
             "kind": "toggle",
             "id": "recycle",
             "label": "Move files to the Recycle Bin",
-            "on": true,
+            "on": false,
             "enabled": false,
             "hint": null
           }
@@ -35258,7 +35265,7 @@
             "kind": "toggle",
             "id": "recycle",
             "label": "Move files to the Recycle Bin",
-            "on": true,
+            "on": false,
             "enabled": true,
             "hint": null
           }
@@ -35615,7 +35622,7 @@
             "kind": "toggle",
             "id": "recycle",
             "label": "Move files to the Recycle Bin",
-            "on": true,
+            "on": false,
             "enabled": true,
             "hint": null
           }
@@ -35860,7 +35867,7 @@
             "kind": "toggle",
             "id": "recycle",
             "label": "Move files to the Recycle Bin",
-            "on": true,
+            "on": false,
             "enabled": true,
             "hint": null
           }
@@ -36070,7 +36077,7 @@
             "kind": "toggle",
             "id": "recycle",
             "label": "Move files to the Recycle Bin",
-            "on": true,
+            "on": false,
             "enabled": false,
             "hint": null
           }
@@ -36276,7 +36283,7 @@
             "kind": "toggle",
             "id": "recycle",
             "label": "Move files to the Recycle Bin",
-            "on": true,
+            "on": false,
             "enabled": false,
             "hint": null
           }
@@ -36685,7 +36692,7 @@
             "kind": "toggle",
             "id": "recycle",
             "label": "Move files to the Recycle Bin",
-            "on": true,
+            "on": false,
             "enabled": false,
             "hint": null
           }
@@ -37020,7 +37027,7 @@
             "kind": "toggle",
             "id": "recycle",
             "label": "Move files to the Recycle Bin",
-            "on": true,
+            "on": false,
             "enabled": true,
             "hint": null
           }
@@ -37342,7 +37349,7 @@
             "kind": "toggle",
             "id": "recycle",
             "label": "Move files to the Recycle Bin",
-            "on": true,
+            "on": false,
             "enabled": false,
             "hint": null
           }
@@ -37626,7 +37633,7 @@
           "id": "remove",
           "title": "Remove 5 items?",
           "text": [
-            "Files and folders go to the Recycle Bin; registry entries, services and tasks are deleted.",
+            "Files and folders are deleted for good, as are registry entries, services and tasks.",
             "A backup is saved first and can be restored; an item that cannot be copied stays where it is."
           ],
           "summary": [
@@ -37701,7 +37708,7 @@
             "kind": "toggle",
             "id": "recycle",
             "label": "Move files to the Recycle Bin",
-            "on": true,
+            "on": false,
             "enabled": false,
             "hint": null
           }
@@ -38023,7 +38030,7 @@
             "kind": "toggle",
             "id": "recycle",
             "label": "Move files to the Recycle Bin",
-            "on": true,
+            "on": false,
             "enabled": true,
             "hint": null
           }

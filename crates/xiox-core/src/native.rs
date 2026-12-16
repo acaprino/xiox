@@ -61,7 +61,6 @@ pub struct NativeCandidate {
 #[derive(Debug, Default, Clone)]
 pub struct NativeCleaned {
     pub freed: u64,
-    pub recycled: u64,
     pub removed: u64,
     pub files: u64,
     pub dirs: u64,

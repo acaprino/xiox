@@ -159,7 +159,7 @@ fn clean(ctx: &NativeCtx, found: &NativeFound) -> NativeCleaned {
             changed += 1;
             continue;
         }
-        match xiox_rules::delete_previewed_file(&path, ctx.guard, &key) {
+        match xiox_rules::safedelete::delete_idle_previewed_file(&path, ctx.guard, &key) {
             Ok(bytes) => {
                 done.freed = done.freed.saturating_add(bytes);
                 done.removed += 1;
@@ -188,7 +188,7 @@ pub(crate) fn item() -> NativeItem {
         warning_extra: None,
         default_on: false,
         needs_admin: false,
-        running: &["python.exe", "pythonw.exe", "python3.exe", "python3w.exe"],
+        running: &[],
         needs_preview: true,
         analyze,
         clean,

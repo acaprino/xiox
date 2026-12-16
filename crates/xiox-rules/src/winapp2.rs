@@ -473,6 +473,7 @@ pub fn to_cleaners_with(
                 default_on: false,
                 actions,
                 excludes,
+                running: Vec::new(),
                 unsupported: None,
             }],
         });
@@ -1018,7 +1019,7 @@ mod tests {
         let env = env_for(tmp.path());
         let (w, _) = parse("[Browser *]\nDetect=HKCU\\Software\\Google\nFileKey1=%AppData%\\Google\\Chrome*\\User Data\\*\\Cache|*|REMOVESELF\n");
         let (cleaners, _) = to_cleaners_with(&w, &env, &|_, _| true);
-        assert_eq!(cleaners[0].running, ["chrome.exe"]);
+        assert_eq!(cleaners[0].running, [crate::model::ProcessGate::from("chrome.exe")]);
     }
 
     #[test]

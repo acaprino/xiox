@@ -96,7 +96,6 @@ pub(crate) fn targets_in(index: usize, win: &Path, local: &Path, progdata: &Path
             t(win.join("Logs").join("DISM"), &["*.log"], false),
             t(win.join("Logs").join("MoSetup"), &["*.log"], false),
             t(win.join("Panther"), &["*.log"], false),
-            t(win.join("inf"), &["setupapi*.log"], false),
             t(win.to_path_buf(), &["*.log", "*.bak", "*log.txt"], false),
         ],
         5 => vec![
@@ -151,53 +150,42 @@ pub struct Cleaned {
     pub cancelled: bool,
 }
 
-/// Case-insensitive match with `*` and `?`.
-pub fn wildcard(pattern: &str, name: &str) -> bool {
-    let p: Vec<char> = pattern.to_lowercase().chars().collect();
-    let n: Vec<char> = name.to_lowercase().chars().collect();
-    let (mut pi, mut ni, mut star, mut mark) = (0usize, 0usize, usize::MAX, 0usize);
-    while ni < n.len() {
-        if pi < p.len() && (p[pi] == '?' || p[pi] == n[ni]) {
-            pi += 1;
-            ni += 1;
-        } else if pi < p.len() && p[pi] == '*' {
-            star = pi;
-            mark = ni;
-            pi += 1;
-        } else if star != usize::MAX {
-            pi = star + 1;
-            mark += 1;
-            ni = mark;
-        } else {
-            return false;
-        }
-    }
-    while pi < p.len() && p[pi] == '*' {
-        pi += 1;
-    }
-    pi == p.len()
-}
+pub use xiox_rules::wildcard_match as wildcard;
 
 fn walk(dir: &Path, target: &Target, min_age: u64, now: SystemTime, out: &mut Found, cancel: &AtomicBool) {
     if cancel.load(Ordering::Relaxed) {
         return;
     }
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        out.skipped_dirs += 1;
-        return;
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(e) => {
+            out.skipped_dirs += 1;
+            out.verified.refused(dir, e);
+            return;
+        }
     };
     for e in entries {
         if cancel.load(Ordering::Relaxed) {
             break;
         }
-        let Ok((e, md)) = e.and_then(|e| e.metadata().map(|md| (e, md))) else {
-            out.unverified += 1;
-            continue;
+        let (e, md) = match e.and_then(|e| e.metadata().map(|md| (e, md))) {
+            Ok(entry) => entry,
+            Err(error) => {
+                out.unverified += 1;
+                out.verified.refused(dir, error);
+                continue;
+            }
         };
-        if md.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 || md.file_type().is_symlink() {
-            continue; // never follow links or junctions
-        }
         let path = e.path();
+        if md.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 || md.file_type().is_symlink() {
+            if md.is_dir() {
+                out.skipped_dirs += 1;
+            } else {
+                out.unverified += 1;
+            }
+            out.verified.refused(&path, "links and reparse points are excluded");
+            continue;
+        }
         if md.is_dir() {
             if target.recursive {
                 walk(&path, target, min_age, now, out, cancel);
@@ -205,8 +193,9 @@ fn walk(dir: &Path, target: &Target, min_age: u64, now: SystemTime, out: &mut Fo
             }
             continue;
         }
-        let name = e.file_name().to_string_lossy().to_string();
-        if !target.patterns.iter().any(|p| wildcard(p, &name)) {
+        let name = e.file_name();
+        let name = name.to_string_lossy();
+        if !target.patterns.iter().any(|p| *p == "*" || wildcard(p, &name)) {
             continue;
         }
         if min_age > 0 {
@@ -236,7 +225,13 @@ pub(crate) fn analyze_cancellable(index: usize, only_old_temp: bool, cancel: &At
         let (bytes, count) = sys::recycle_bin_info();
         return Found { bytes, count, ..Default::default() };
     }
-    let mut found = scan_targets(targets_for(index, env), only_old_temp, cancel);
+    let targets = targets_for(index, env);
+    if targets.is_empty() {
+        let mut found = Found { skipped_dirs: 1, ..Default::default() };
+        found.verified.reasons.push(format!("{}: no trusted folder available", cat.name));
+        return found;
+    }
+    let mut found = scan_targets(targets, only_old_temp, cancel);
     found.verify(guard, cancel);
     found
 }
@@ -250,8 +245,19 @@ fn scan_targets(targets: impl IntoIterator<Item = Target>, only_old_temp: bool, 
     let mut found = Found::default();
     for target in targets {
         if cancel.load(Ordering::Relaxed) { break; }
-        if !crate::cleanup::cache_files::local_metadata(&xiox_model::normalize_path(&target.dir)).is_some_and(|md| md.is_dir()) {
-            continue;
+        match crate::cleanup::cache_files::checked_metadata(&xiox_model::normalize_path(&target.dir)) {
+            Ok(md) if md.is_dir() => {}
+            Ok(_) => continue,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => {
+                found.skipped_dirs += 1;
+                if e.kind() == std::io::ErrorKind::InvalidInput {
+                    found.verified.refused(&target.dir, "not an ordinary folder on a fixed local drive");
+                } else {
+                    found.verified.refused(&target.dir, e);
+                }
+                continue;
+            }
         }
         let age = if target.temp_age && only_old_temp { TEMP_MIN_AGE_HOURS * 3600 } else { target.min_age_secs };
         walk(&target.dir, &target, age, now, &mut found, cancel);
@@ -262,7 +268,13 @@ fn scan_targets(targets: impl IntoIterator<Item = Target>, only_old_temp: bool, 
 impl Found {
     fn verify(&mut self, guard: &Guard, cancel: &AtomicBool) {
         let before = self.files.len();
-        self.verified = Verified::capture(&mut self.files, &mut self.directories, guard, cancel);
+        let directories = self.directories.len();
+        let mut verified = Verified::capture(&mut self.files, &mut self.directories, guard, cancel);
+        self.skipped_dirs += (directories - self.directories.len()) as u64;
+        self.verified.reasons.append(&mut verified.reasons);
+        self.verified.reasons.truncate(3);
+        verified.reasons = std::mem::take(&mut self.verified.reasons);
+        self.verified = verified;
         self.unverified += (before - self.files.len()) as u64;
         self.count = self.files.len() as u64;
         self.bytes = self.files.iter().map(|(_, size)| size).sum();
@@ -297,12 +309,14 @@ pub fn clean(index: usize, found: &Found, guard: &Guard, tick: &(dyn Fn(Tick) + 
 }
 
 fn clean_files(found: &Found, guard: &Guard, tick: &(dyn Fn(Tick) + Sync), cancel: &Cancel) -> Cleaned {
-    let (freed, removed, failures, untried) = remove_files_with(
-        &found.files, worker_count(), tick, cancel,
+    let files = remove_files_with(
+        &found.files, worker_count(), Some(tick), cancel.flag(), usize::MAX,
         &|i, path, _| found.verified.delete_file(i, path, guard).map(|()| true),
     );
-    let mut r = Cleaned { freed, removed, failed: failures.len() as u64, failures, ..Default::default() };
-    r.cancelled = untried > 0;
+    let mut r = Cleaned {
+        freed: files.bytes, removed: files.removed, failed: files.failed, failures: files.failures,
+        cancelled: files.untried > 0, ..Default::default()
+    };
     if r.cancelled {
         return r;
     }
@@ -338,6 +352,9 @@ mod tests {
         let mut env = xiox_rules::Env::default();
         env.0.insert("temp".into(), r"D:\work".into());
         assert!(super::targets_for(1, &env).is_empty());
+        let missing = super::analyze_cancellable(1, true, &std::sync::atomic::AtomicBool::new(false), &env, &xiox_rules::Guard::new(&env));
+        assert_eq!(missing.skipped_dirs, 1);
+        assert!(missing.verified.reasons[0].contains("no trusted folder"));
         env.0.insert("userprofile".into(), r"C:\Users\user".into());
         env.0.insert("localappdata".into(), r"C:\Users\user\AppData\Local".into());
         assert_eq!(super::targets_for(1, &env)[0].dir, std::path::Path::new(r"C:\Users\user\AppData\Local\Temp"));
@@ -391,6 +408,8 @@ mod tests {
             ("programdata".to_string(), r"C:\ProgramData".to_string()),
         ]));
         let g = Guard::new(&env);
+        assert!(g.protected(Path::new(r"C:\Windows\inf\setupapi.dev.log")).is_some());
+        assert!(!super::targets_for(4, &env).iter().any(|t| t.dir.ends_with("inf")));
         for p in [
             r"C:\Users\t\AppData\Local\Microsoft\Windows\Explorer\ThumbCacheToDelete\thm*.tmp",
             r"C:\Users\t\AppData\Local\Microsoft\Windows\Explorer\ThumbCacheToDelete\thm1A2B.tmp",

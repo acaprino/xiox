@@ -1,6 +1,5 @@
-//! `pref.json`: the settings of the app in one file beside the executable, so the portable copy keeps its settings in
-//! its own folder (the installer puts the program in a folder of the user's, which the user can write). The window's
-//! place, theme and glass are imago-shell's own files, in the same folder.
+//! The installed window and tray share one protected settings folder per Windows account.
+//! Portable copies keep preferences beside the executable.
 //!
 //! The file is one JSON object with a section per part of the app ([`SECTIONS`]). A part reads and writes only its own
 //! section, and a write keeps every other one as it is, also those this version does not know. A new setting is a new
@@ -13,7 +12,23 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
+
+/// Both installed entry points register the same account before loading any settings.
+pub struct InstalledProfile {
+    pub preferences: PathBuf,
+    pub tray_state: PathBuf,
+}
+
+static INSTALLED: OnceLock<InstalledProfile> = OnceLock::new();
+
+pub fn set_installed_profile(profile: InstalledProfile) -> Result<(), String> {
+    INSTALLED.set(profile).map_err(|_| "Profile already initialized".into())
+}
+
+pub fn installed_profile() -> Option<&'static InstalledProfile> {
+    INSTALLED.get()
+}
 
 pub const FILE: &str = "pref.json";
 
@@ -40,9 +55,11 @@ pub struct Store {
 }
 
 impl Store {
-    /// `pref.json` beside the executable; beside the old `settings.json` (`%APPDATA%\Xiox`) when the executable's path
-    /// cannot be read.
+    /// Installed account preferences or, for a portable copy, the file beside the executable.
     pub fn beside_exe() -> Store {
+        if let Some(profile) = installed_profile() {
+            return Self::at(profile.preferences.join(FILE));
+        }
         let path = std::env::current_exe()
             .ok()
             .and_then(|exe| exe.parent().map(|dir| dir.join(FILE)));

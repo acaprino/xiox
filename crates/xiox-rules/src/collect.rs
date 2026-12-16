@@ -153,22 +153,30 @@ fn run(
     ctx.out
 }
 
-/// Nomi (come li scrive la regola) dei processi di `running` presenti in
+/// Nomi (come li scrive la regola) dei processi di `running` del cleaner presenti in
 /// `processes`. Il confronto ignora maiuscole e il suffisso `.exe`.
 pub fn running(cleaner: &Cleaner, processes: &[String]) -> Vec<String> {
+    active_among(cleaner.running.iter().map(|g| g.name.as_str()), processes)
+}
+
+/// Come [`running`], per i processi che bloccano `opt`: quelli del cleaner e quelli della sola
+/// opzione ([`Cleaner::gate`]).
+pub fn blocking(cleaner: &Cleaner, opt: &Opt, processes: &[String]) -> Vec<String> {
+    active_among(cleaner.gate(opt), processes)
+}
+
+fn active_among<'a>(wanted: impl Iterator<Item = &'a str>, processes: &[String]) -> Vec<String> {
     let norm = |s: &str| {
         let s = s.trim().to_lowercase();
         s.strip_suffix(".exe").map(str::to_string).unwrap_or(s)
     };
     let active: Vec<String> = processes.iter().map(|p| norm(p)).collect();
-    cleaner
-        .running
-        .iter()
+    wanted
         .filter(|r| {
             let n = norm(r);
             !n.is_empty() && active.contains(&n)
         })
-        .cloned()
+        .map(str::to_string)
         .collect()
 }
 
@@ -185,7 +193,10 @@ pub fn running(cleaner: &Cleaner, processes: &[String]) -> Vec<String> {
 /// vera, cercata senza seguire collegamenti, fuori dai percorsi protetti e
 /// leggendo al più [`PRESENT_BUDGET`] voci di cartella per percorso.
 pub fn present(cleaner: &Cleaner, env: &Env, reg_exists: &dyn Fn(&RegItem) -> bool) -> bool {
-    let guard = Guard::new(env);
+    present_with_guard(cleaner, env, &Guard::new(env), reg_exists)
+}
+
+pub fn present_with_guard(cleaner: &Cleaner, env: &Env, guard: &Guard, reg_exists: &dyn Fn(&RegItem) -> bool) -> bool {
     cleaner.options.iter().flat_map(|o| &o.actions).any(|a| match a {
         Action::Files { path, .. } => expand(path, env).iter().any(|p| {
             let wild = p
@@ -200,7 +211,7 @@ pub fn present(cleaner: &Cleaner, env: &Env, reg_exists: &dyn Fn(&RegItem) -> bo
             if guard.protected(p).is_some() {
                 return false;
             }
-            has_real_match(p, &guard, env)
+            has_real_match(p, guard, env)
         }),
         Action::RegKey { root, path } => existing_view(
             RegItem::Key {
@@ -398,6 +409,9 @@ impl PathExclusions {
     }
 
     pub fn file(&self, path: &Path) -> bool {
+        if self.0.is_empty() {
+            return false;
+        }
         let comps = key_comps(path);
         self.0.iter().any(|ex| {
             under(&comps, &ex.comps)
@@ -409,6 +423,9 @@ impl PathExclusions {
     }
 
     fn directory(&self, path: &Path) -> bool {
+        if self.0.is_empty() {
+            return false;
+        }
         let comps = key_comps(path);
         self.0.iter().any(|ex| ex.patterns.is_none() && under(&comps, &ex.comps))
     }
@@ -957,6 +974,7 @@ mod tests {
             default_on: false,
             actions,
             excludes: vec![],
+            running: vec![],
             unsupported: None,
         }
     }
@@ -1314,6 +1332,8 @@ mod tests {
 
     #[test]
     fn running_matches_exe_names_case_insensitively() {
+        let mut own = opt(vec![]);
+        own.running = vec!["helper.exe".into()];
         let cl = Cleaner {
             id: "x".into(),
             label: "x".into(),
@@ -1321,14 +1341,17 @@ mod tests {
             origin: Origin::Winapp2,
             description: String::new(),
             running: vec!["Code.exe".into(), "firefox".into(), "absent.exe".into()],
-            options: vec![],
+            options: vec![opt(vec![]), own],
         };
-        let procs: Vec<String> = ["explorer.exe", "CODE.EXE", "Firefox.exe"]
+        let procs: Vec<String> = ["explorer.exe", "CODE.EXE", "Firefox.exe", "Helper.exe"]
             .iter()
             .map(|s| s.to_string())
             .collect();
+        // I processi del cleaner bloccano ogni opzione, quelli di un'opzione solo lei.
         assert_eq!(running(&cl, &procs), vec!["Code.exe", "firefox"]);
-        assert!(running(&cl, &[]).is_empty());
+        assert_eq!(blocking(&cl, &cl.options[0], &procs), vec!["Code.exe", "firefox"]);
+        assert_eq!(blocking(&cl, &cl.options[1], &procs), vec!["Code.exe", "firefox", "helper.exe"]);
+        assert!(running(&cl, &[]).is_empty() && blocking(&cl, &cl.options[1], &[]).is_empty());
     }
 
     #[test]

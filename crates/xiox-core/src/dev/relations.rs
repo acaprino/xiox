@@ -48,12 +48,16 @@ pub struct Relations {
 
 /// The copies of the projects of `scan`. Never panics: a failure is a warning.
 pub fn find_relations(scan: &DevScan, settings: &Settings, step: &dyn Fn(&str, f32)) -> Relations {
-    find_relations_within(scan, settings, step, IDENTITIES_LIMIT, PROJECTS_LIMIT)
+    find_cancellable(scan, settings, step, &xiox_app::Cancel::default())
 }
 
-fn find_relations_within(scan: &DevScan, settings: &Settings, step: &dyn Fn(&str, f32), identities: Duration, projects: Duration) -> Relations {
+pub(super) fn find_cancellable(scan: &DevScan, settings: &Settings, step: &dyn Fn(&str, f32), cancel: &xiox_app::Cancel) -> Relations {
+    find_relations_within(scan, settings, step, IDENTITIES_LIMIT, PROJECTS_LIMIT, cancel)
+}
+
+fn find_relations_within(scan: &DevScan, settings: &Settings, step: &dyn Fn(&str, f32), identities: Duration, projects: Duration, cancel: &xiox_app::Cancel) -> Relations {
     let started = Instant::now();
-    let mut found = catch_unwind(AssertUnwindSafe(|| find(scan, settings, step, identities, projects)))
+    let mut found = catch_unwind(AssertUnwindSafe(|| find(scan, settings, step, identities, projects, cancel)))
         .unwrap_or_else(|_| Relations { warnings: vec![FAILED.to_string()], ..Relations::default() });
     found.elapsed_ms = started.elapsed().as_millis() as u64;
     found
@@ -88,7 +92,7 @@ fn session_repositories(sessions: &[xiox_app::Preloaded], inside_only: &dyn Fn(&
         .collect()
 }
 
-fn find(scan: &DevScan, settings: &Settings, step: &dyn Fn(&str, f32), identities: Duration, projects: Duration) -> Relations {
+fn find(scan: &DevScan, settings: &Settings, step: &dyn Fn(&str, f32), identities: Duration, projects: Duration, cancel: &xiox_app::Cancel) -> Relations {
     let only = settings.only_root.as_deref().map(path_key);
     let inside_only = |p: &Path| only.as_deref().is_none_or(|o| key_within(&path_key(p), o));
 
@@ -120,6 +124,7 @@ fn find(scan: &DevScan, settings: &Settings, step: &dyn Fn(&str, f32), identitie
     // 2. The repositories to look at, those that matter first: the projects', those beside them (where each search
     // looks), then every other one the disk index knows or, without it, the bounded walk finds. The disk index of the
     // whole PC holds far more repositories than the time can read.
+    if cancel.is_cancelled() { return Relations::default(); }
     let mut roots: Vec<PathBuf> = tops.clone();
     let beside: Vec<(PathBuf, usize)> = tops.iter().filter_map(|t| t.parent()).map(|p| (p.to_path_buf(), 1)).collect();
     roots.extend(repositories_under(&beside));
@@ -133,6 +138,7 @@ fn find(scan: &DevScan, settings: &Settings, step: &dyn Fn(&str, f32), identitie
 
     // 3. Their identities, within the limit.
     step("Looking for worktrees and copies…", 0.92);
+    if cancel.is_cancelled() { return Relations::default(); }
     let (index, index_complete) = RepoIndex::build_within(&roots, Instant::now() + identities);
 
     // 4. In each group that holds a project of Analyze, the most recent of those projects is the reference.
@@ -148,6 +154,7 @@ fn find(scan: &DevScan, settings: &Settings, step: &dyn Fn(&str, f32), identitie
     }
 
     // 5. The folders without git beside the projects, by what they hold.
+    if cancel.is_cancelled() { return Relations::default(); }
     step("Comparing the folders without git…", 0.92);
     let (content, content_complete) = catch_unwind(AssertUnwindSafe(|| {
         let folders: Vec<PathBuf> = plain_folders_beside(&tops).into_iter().filter(|f| inside_only(f)).collect();
@@ -184,7 +191,7 @@ fn find(scan: &DevScan, settings: &Settings, step: &dyn Fn(&str, f32), identitie
             let (next, tops, input, known_of) = (&next, &tops, &input, &known_of);
             s.spawn(move || {
                 // No project is started after the deadline: what was found so far is shown, and a warning says so.
-                while Instant::now() < deadline {
+                while !cancel.is_cancelled() && Instant::now() < deadline {
                     let at = next.fetch_add(1, Ordering::Relaxed);
                     let Some(top) = tops.get(at) else { break };
                     // One project that fails does not take the others with it.
@@ -491,7 +498,7 @@ mod tests {
         let proj = repo(&base.join("Projects").join("proj"));
         let scan = DevScan { projects: vec![project(&proj, 1)], ..DevScan::default() };
 
-        let rel = find_relations_within(&scan, &settings_walking_nothing(), &|_, _| {}, Duration::ZERO, Duration::ZERO);
+        let rel = find_relations_within(&scan, &settings_walking_nothing(), &|_, _| {}, Duration::ZERO, Duration::ZERO, &xiox_app::Cancel::default());
         assert!(!rel.complete && rel.scans.is_empty());
         assert_eq!((rel.projects, rel.looked), (1, 0));
         assert_eq!(rel.warnings, [STOPPED, "Worktrees and copies: 1 of 1 projects were not looked at in time."]);
@@ -506,7 +513,7 @@ mod tests {
         let scan = DevScan { projects: vec![project(&proj, 1)], ..DevScan::default() };
 
         // No time at all for the identities, as when the disk index holds more repositories than can be read.
-        let rel = find_relations_within(&scan, &settings_walking_nothing(), &|_, _| {}, Duration::ZERO, PROJECTS_LIMIT);
+        let rel = find_relations_within(&scan, &settings_walking_nothing(), &|_, _| {}, Duration::ZERO, PROJECTS_LIMIT, &xiox_app::Cancel::default());
         assert_eq!(items(&rel, Category::Named), vec![old], "{:?}", rel.warnings);
         assert_eq!((rel.projects, rel.looked), (1, 1));
         assert!(!rel.complete);

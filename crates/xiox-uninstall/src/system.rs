@@ -24,8 +24,35 @@ impl Proc {
     }
 }
 
+#[path = "../../shared/bounded.rs"]
+mod bounded;
+
+#[cfg(windows)]
+fn system_tool(program: &str) -> Option<std::path::PathBuf> {
+    use std::os::windows::ffi::OsStringExt;
+    use windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW;
+    let mut buf = [0; 512];
+    // SAFETY: the buffer holds the advertised number of writable UTF-16 units.
+    let len = unsafe { GetSystemDirectoryW(buf.as_mut_ptr(), buf.len() as u32) } as usize;
+    if len == 0 || len >= buf.len() {
+        return None;
+    }
+    let dir = std::path::PathBuf::from(std::ffi::OsString::from_wide(&buf[..len]));
+    Some(dir.join(match program {
+        "powershell.exe" => r"WindowsPowerShell\v1.0\powershell.exe",
+        "schtasks" => "schtasks.exe",
+        "sc" => "sc.exe",
+        "reg" => "reg.exe",
+        _ => return None,
+    }))
+}
+
 /// Runs a console tool without a window: whether it succeeded, and its output (stdout then stderr).
 pub fn run_quiet(program: &str, args: &[&str]) -> (bool, String) {
+    #[cfg(windows)]
+    let Some(program) = system_tool(program) else {
+        return (false, "Windows system tool unavailable".into());
+    };
     let mut cmd = std::process::Command::new(program);
     cmd.args(args);
     #[cfg(windows)]
@@ -33,7 +60,8 @@ pub fn run_quiet(program: &str, args: &[&str]) -> (bool, String) {
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
-    match cmd.output() {
+    cmd.stdin(std::process::Stdio::null());
+    match bounded::run_bounded(&mut cmd, bounded::Limits::default()) {
         Ok(o) => {
             let mut s = String::from_utf8_lossy(&o.stdout).into_owned();
             s.push_str(&String::from_utf8_lossy(&o.stderr));

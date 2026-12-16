@@ -190,7 +190,6 @@ pub fn items() -> Vec<NativeItem> {
 mod win {
     use std::ffi::{c_void, OsString};
     use std::os::windows::ffi::{OsStrExt, OsStringExt};
-    use std::os::windows::process::CommandExt;
     use std::path::{Component, Path, PathBuf, Prefix};
     use std::ptr::null;
 
@@ -290,27 +289,7 @@ mod win {
             if !exe.is_file() {
                 return Err("powercfg.exe not found in System32".into());
             }
-            let out = std::process::Command::new(&exe)
-                .args(["/h", "off"])
-                .current_dir(dir)
-                .stdin(std::process::Stdio::null())
-                .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
-                .output()
-                .map_err(|e| e.to_string())?;
-            if out.status.success() {
-                return Ok(());
-            }
-            let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
-            let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
-            let detail = if !stderr.is_empty() { stderr } else { stdout };
-            if !detail.is_empty() {
-                Err(detail)
-            } else {
-                Err(format!(
-                    "exit code {}",
-                    out.status.code().map_or_else(|| "unknown".into(), |c| c.to_string())
-                ))
-            }
+            crate::sys::run_tool(std::process::Command::new(exe).args(["/h", "off"]).current_dir(dir), 120)
         }
     }
 }

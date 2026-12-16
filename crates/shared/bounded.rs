@@ -6,7 +6,7 @@
 
 use std::fmt;
 use std::io::Read;
-use std::process::{Command, ExitStatus, Stdio};
+use std::process::{Command, Output, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::{self, JoinHandle};
@@ -28,14 +28,6 @@ impl Default for Limits {
     fn default() -> Self {
         Self { timeout: Duration::from_secs(120), max_stdout: 256 * 1024 * 1024 }
     }
-}
-
-/// What a child that ended in time wrote.
-#[derive(Debug)]
-pub struct Captured {
-    pub status: ExitStatus,
-    pub stdout: Vec<u8>,
-    pub stderr: Vec<u8>,
 }
 
 #[derive(Debug)]
@@ -104,7 +96,7 @@ impl Pipe {
 /// Runs `cmd` with piped output until it exits, `limits.timeout` passes or its stdout passes
 /// `limits.max_stdout`; in the last two cases the child is killed. The reader threads of a killed
 /// child are left to end on their own, since a grandchild may still hold the pipes open.
-pub fn run_bounded(cmd: &mut Command, limits: Limits) -> Result<Captured, BoundedError> {
+pub fn run_bounded(cmd: &mut Command, limits: Limits) -> Result<Output, BoundedError> {
     let mut child = cmd.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
     let stdout = Pipe::spawn(child.stdout.take().expect("stdout is piped"), limits.max_stdout);
     let stderr = Pipe::spawn(child.stderr.take().expect("stderr is piped"), STDERR_KEPT);
@@ -125,11 +117,18 @@ pub fn run_bounded(cmd: &mut Command, limits: Limits) -> Result<Captured, Bounde
         let _ = child.wait();
         return Err(failure);
     };
+    // A descendant can inherit the pipes even after the immediate child exits.
+    while !stdout.reader.is_finished() || !stderr.reader.is_finished() {
+        if started.elapsed() >= limits.timeout {
+            return Err(BoundedError::TimedOut(limits.timeout));
+        }
+        thread::sleep(POLL);
+    }
     let (stdout, over) = stdout.finish();
     if over {
         return Err(BoundedError::StdoutCap(limits.max_stdout));
     }
-    Ok(Captured { status, stdout, stderr: stderr.finish().0 })
+    Ok(Output { status, stdout, stderr: stderr.finish().0 })
 }
 
 #[cfg(all(test, windows))]

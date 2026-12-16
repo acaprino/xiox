@@ -1,7 +1,5 @@
-; The installer of a release, shared by Shinatama, Mukade, Xiox and Muro: the same file in each. Every file of release\
-; (release\installer\ aside) goes into the install folder, for the current user (no administrator rights: the programs
-; write their data beside them, which a folder of Program Files would refuse). The uninstaller removes the files it
-; installed and nothing else, so what a program made beside them (its data, logs, the webview's cache) stays.
+; Xiox's release requests elevation. Keep the executable and its adjacent preferences
+; under Program Files, even when upgrading an older per-user installation.
 ; .github\scripts\build.mjs builds it with Inno Setup 6 into release\installer\<App>-<Version>-setup.exe:
 ;   ISCC /DApp=<name> /DVersion=<x.y.z> /DExe=<main program> /DSource=<release folder> /O<output folder> installer.iss
 
@@ -25,8 +23,10 @@ AppName={#App}
 AppVersion={#Version}
 AppVerName={#App} {#Version}
 AppPublisher=Alfio Caprino
-PrivilegesRequired=lowest
-DefaultDirName={autopf}\{#App}
+PrivilegesRequired=admin
+UsePreviousAppDir=no
+DisableDirPage=yes
+DefaultDirName={commonpf}\{#App}
 DisableProgramGroupPage=yes
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -39,8 +39,38 @@ UninstallDisplayIcon={app}\{#Exe}
 CloseApplications=yes
 RestartApplications=no
 
+[Code]
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := '';
+  if CompareText(ExpandConstant('{app}'), ExpandConstant('{commonpf}\{#App}')) <> 0 then
+    Result := 'Install {#App} in its Program Files folder.';
+end;
+
+procedure SetAdminOwner(Dir: String);
+var
+  Code: Integer;
+begin
+  if not Exec(ExpandConstant('{sys}\icacls.exe'), '"' + Dir + '" /setowner *S-1-5-32-544 /L /Q',
+              '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
+    RaiseException('Cannot protect the Xiox installation folder.');
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssPostInstall then
+  begin
+    SetAdminOwner(ExpandConstant('{app}'));
+    SetAdminOwner(ExpandConstant('{app}\profiles'));
+  end;
+end;
+
 [Tasks]
 Name: desktopicon; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+
+[Dirs]
+; Its presence distinguishes this installation from a portable copy.
+Name: "{app}\profiles"
 
 [Files]
 Source: "{#Source}\*"; Excludes: "\installer\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs

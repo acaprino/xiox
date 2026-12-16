@@ -55,12 +55,13 @@ pub struct Core {
 impl Core {
     /// The application as it starts. With `load_rules` the rules thread starts here.
     pub fn new(o: CoreOptions, notifier: SharedNotifier) -> Core {
+        let mismatch = sys::profile_mismatch();
         let dev = match &o.only_root {
             Some(dir) => DevState::only_root(dir.clone(), dev::Section::Projects),
+            None if mismatch.is_some() => DevState::with_settings(xiox_app::default_settings(), dev::Section::Projects),
             None => DevState::new(dev::Section::Projects),
         };
         let (load, update) = (o.load_rules, o.update_rules);
-        let mismatch = sys::profile_mismatch();
         // A restricted window or one on another account cannot change the
         // signed-in user's automatic Cleanup selection.
         let (cleanup, confirmations) = if o.only_root.is_some() || mismatch.is_some() {
@@ -142,6 +143,9 @@ impl Core {
             admin: self.admin,
             ram_total_bytes: sys::memory().total,
             profile_mismatch: self.mismatch.as_ref().map(|(p, s)| {
+                if s.is_empty() {
+                    return format!("Xiox cannot verify that “{p}” opened this Windows session. Saved choices and automatic cleaning are unavailable.");
+                }
                 format!("Xiox is cleaning the profile of “{p}”, not that of “{s}”, who opened this Windows session.")
             }),
             fake,
@@ -528,14 +532,14 @@ mod tests {
     fn job_quiet(_: CleanJob, out: Outbox<CleanMsg>) {
         out.send(CleanMsg::Done);
     }
-    fn scan_never(_: xiox_model::Settings, _: bool, _: Outbox<DevMsg>) {}
+    fn scan_never(_: xiox_model::Settings, _: bool, _: xiox_app::Cancel, _: Outbox<DevMsg>) {}
     fn dev_clean_never(_: DevCleanJob, _: Outbox<DevMsg>) {}
     fn dev_clean_quiet(_: DevCleanJob, out: Outbox<DevMsg>) {
         out.send(DevMsg::Cleaned(DevCleaned::default()));
     }
 
     fn dev_state() -> DevState {
-        let mut dev = DevState::with_settings(xiox_app::default_settings(), dev::Section::Projects)
+        let mut dev = DevState::with_settings(dev::recycling_settings(), dev::Section::Projects)
             .with_workers(DevWorkers {
                 scan: scan_never,
                 clean: dev_clean_never,
@@ -1057,7 +1061,7 @@ version = \"0.1.0\"
 
     #[test]
     fn developers_remember_skips_same_mode_asks_on_mode_change_new_item_and_resets() {
-        let mut dev = DevState::with_settings(xiox_app::default_settings(), dev::Section::Projects)
+        let mut dev = DevState::with_settings(dev::recycling_settings(), dev::Section::Projects)
             .with_workers(DevWorkers {
                 scan: scan_never,
                 clean: dev_clean_quiet,

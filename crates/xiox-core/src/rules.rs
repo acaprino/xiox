@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use xiox_rules::model::PROTECT_TREE_PREFIX;
 use xiox_rules::updater::UpdateOutcome;
 use xiox_rules::{
-    collect_ctl, present, within, reg_allowed, updater, winapp2, Action, Cleaner,
+    collect_ctl, within, reg_allowed, updater, winapp2, Action, Cleaner,
     CollectCtl, Env, Guard, Opt, Origin, RegItem, RegRoot,
 };
 
@@ -134,7 +134,10 @@ pub fn load_with(
     reg_exists: &dyn Fn(&RegItem) -> bool,
 ) -> RuleSet {
     let (all, mut warnings) = xiox_rules::embedded(env);
-    let mut cleaners: Vec<Cleaner> = all.into_iter().filter(|c| present(c, env, reg_exists)).collect();
+    let guard = Guard::new(env);
+    let mut cleaners: Vec<Cleaner> = all.into_iter()
+        .filter(|c| xiox_rules::collect::present_with_guard(c, env, &guard, reg_exists))
+        .collect();
     let mut winapp: Vec<Cleaner> = Vec::new();
     let (status, version) = match read_winapp2(dir) {
         Ok((text, version)) => {
@@ -386,7 +389,15 @@ pub fn is_embedded(c: &Cleaner) -> bool {
 pub const PROCESS_ERROR: &str = "Could not verify running apps. Try analyzing again.";
 
 /// A successful Windows snapshot always contains at least Xiox itself.
-pub struct Processes(HashSet<String>);
+pub struct Processes {
+    names: std::collections::HashMap<String, Vec<Process>>,
+    owner: fn(u32) -> Option<bool>,
+}
+
+struct Process {
+    pid: u32,
+    same_user: std::sync::OnceLock<bool>,
+}
 
 fn process_name(name: &str) -> String {
     let mut name = name.trim().to_lowercase();
@@ -396,9 +407,35 @@ fn process_name(name: &str) -> String {
     name
 }
 
+/// Custom cache roots can be shared, even when the XML asks for a per-user check.
+fn profile_only(opt: &Opt) -> bool {
+    opt.actions.iter().all(|a| match a {
+        Action::RegKey { root, .. } | Action::RegValue { root, .. } => *root == RegRoot::Hkcu,
+        Action::Files { path, .. } => {
+            let mut parts = path.split(['\\', '/']);
+            let root = parts.next().unwrap_or_default();
+            ["%UserProfile%", "%AppData%", "%LocalAppData%", "%Temp%", "%Tmp%"]
+                .iter().any(|key| root.eq_ignore_ascii_case(key))
+                && parts.all(|part| part != ".." && !part.contains('%'))
+        }
+    })
+}
+
 impl Processes {
     pub fn new(names: &[String]) -> Self {
-        Self(names.iter().map(|name| process_name(name)).collect())
+        Self::from_snapshot(names.iter().cloned().map(|name| (0, name)), |_| None)
+    }
+
+    pub fn current() -> Self {
+        Self::from_snapshot(win::snapshot(), win::same_user)
+    }
+
+    fn from_snapshot(entries: impl IntoIterator<Item = (u32, String)>, owner: fn(u32) -> Option<bool>) -> Self {
+        let mut names = std::collections::HashMap::<_, Vec<Process>>::new();
+        for (pid, name) in entries {
+            names.entry(process_name(&name)).or_default().push(Process { pid, same_user: Default::default() });
+        }
+        Self { names, owner }
     }
 
     pub fn blocked(&self, cleaner: &Cleaner, opt: &Opt) -> Option<String> {
@@ -409,25 +446,33 @@ impl Processes {
             }
             return Some(format!("{s}: this option cannot be used"));
         }
-        let reason = self.reason(cleaner.running.iter().map(String::as_str));
-        if reason.is_some() && !self.0.is_empty() && matches!(cleaner.origin, Origin::CleanerMl("ai_claude_code")) {
+        let gates = cleaner.running.iter().chain(&opt.running);
+        let scoped = profile_only(opt);
+        let reason = self.reason(gates.map(|g| (g.name.as_str(), scoped && g.same_user)));
+        if reason.is_some() && !self.names.is_empty() && matches!(cleaner.origin, Origin::CleanerMl("ai_claude_code")) {
             return Some("Close claude.exe or disable Claude in Chrome".into());
         }
         reason
     }
 
     pub fn native_blocked(&self, item: &NativeItem) -> Option<String> {
-        self.reason(item.running.iter().copied())
+        self.reason(item.running.iter().map(|&name| (name, false)))
     }
 
-    fn reason<'a>(&self, wanted: impl ExactSizeIterator<Item = &'a str>) -> Option<String> {
-        if wanted.len() == 0 {
-            return None;
-        }
-        if self.0.is_empty() {
+    fn reason<'a>(&self, wanted: impl Iterator<Item = (&'a str, bool)>) -> Option<String> {
+        let mut wanted = wanted.peekable();
+        wanted.peek()?;
+        if self.names.is_empty() {
             return Some(PROCESS_ERROR.into());
         }
-        let hits: Vec<_> = wanted.filter(|name| self.0.contains(&process_name(name))).collect();
+        let hits: Vec<_> = wanted.filter_map(|(name, scoped)| {
+            let matching = self.names.get(&process_name(name))?;
+            // Only a positively identified different owner may bypass a scoped condition.
+            let blocks = !scoped || matching.iter().any(|p| {
+                *p.same_user.get_or_init(|| (self.owner)(p.pid).unwrap_or(true))
+            });
+            blocks.then_some(name)
+        }).collect();
         (!hits.is_empty()).then(|| format!("Close {} to clean", hits.join(", ")))
     }
 }
@@ -464,7 +509,7 @@ pub fn native_blocked(item: &NativeItem, processes: &[String]) -> Option<String>
 /// maiuscole e con `.exe` facoltativo (come `xiox_rules::running`).
 pub fn running_among<'a>(wanted: &[&'a str], processes: &[String]) -> Vec<&'a str> {
     let active = Processes::new(processes);
-    wanted.iter().copied().filter(|name| active.0.contains(&process_name(name))).collect()
+    wanted.iter().copied().filter(|name| active.names.contains_key(&process_name(name))).collect()
 }
 
 /// Voci native spuntate e non bloccate (abilitano «Avvia pulizia»).
@@ -500,6 +545,9 @@ pub fn preview_notes(items: &[&NativeItem], shown: &dyn Fn(&NativeItem) -> Optio
         .filter(|i| i.needs_preview)
         .map(|i| match shown(i) {
             Some(0) => format!("{}: the last Analysis showed nothing to remove, nothing is touched", i.label),
+            Some(_) if crate::winupdate::always_confirm(i.id) => {
+                format!("{}: Windows determines which files to process when the operation starts. Space savings are unknown.", i.label)
+            }
             Some(n) => {
                 let what = sys::plural(n, "item", "items");
                 format!("{}: only what the last Analysis showed is touched ({what})", i.label)
@@ -540,14 +588,15 @@ pub fn analyze_option(
         return RuleFound::default();
     }
     let mut c = collect_ctl(opt, env, &[], reg_exists, ctl);
-    let before = c.files.len();
-    let verified = crate::cleanup::verified::Verified::capture(
+    let before = c.files.len() + c.dirs_to_remove.len();
+    let mut verified = crate::cleanup::verified::Verified::capture(
         &mut c.files, &mut c.dirs_to_remove, &Guard::new(env), ctl.cancel,
     );
-    let missed = before - c.files.len();
+    let missed = before - c.files.len() - c.dirs_to_remove.len();
     if missed > 0 {
         c.skipped += missed as u64;
-        c.skipped_reasons.push(format!("{missed} files could not be verified and were left out."));
+        c.skipped_reasons.push(format!("{missed} items could not be verified and were left out."));
+        c.skipped_reasons.append(&mut verified.reasons);
         c.bytes = c.files.iter().map(|(_, size)| size).sum();
     }
     RuleFound {
@@ -618,26 +667,26 @@ pub fn clean_option(
         return out;
     }
     let bases = rule_bases(opt, env);
-    for (i, (path, size)) in found.files.iter().enumerate() {
-        if cancel.load(Ordering::Relaxed) {
-            out.note("Cleanup interrupted".to_string());
+    if !found.files.is_empty() {
+        let files = xiox_cleaner::remove_files_with(
+            &found.files, xiox_cleaner::worker_count(), None, cancel, MAX_NOTES,
+            &|i, path, _| {
+                if !under_any(path, &bases) {
+                    return Err("Not touched, outside the rule's folders".into());
+                }
+                found.verified.delete_file(i, path, guard).map(|()| true)
+            },
+        );
+        out.freed = files.bytes;
+        out.files = files.removed;
+        out.removed = files.removed;
+        out.failed = files.failed;
+        for (path, reason) in files.failures {
+            out.note(format!("{}: {reason}", path.display()));
+        }
+        if files.untried > 0 || cancel.load(Ordering::Relaxed) {
+            out.note("Cleanup interrupted".into());
             return out;
-        }
-        if !under_any(path, &bases) {
-            out.failed += 1;
-            out.note(format!("Not touched, outside the rule's folders: {}", path.display()));
-            continue;
-        }
-        match found.verified.delete_file(i, path, guard) {
-            Ok(()) => {
-                out.removed += 1;
-                out.files += 1;
-                out.freed += size;
-            }
-            Err(e) => {
-                out.failed += 1;
-                out.note(e);
-            }
         }
     }
     for (i, dir) in found.dirs_to_remove.iter().enumerate() {
@@ -678,6 +727,10 @@ pub fn clean_option(
     };
     out.backup = backup.path;
     for (i, item) in items.iter().enumerate() {
+        if cancel.load(Ordering::Relaxed) {
+            out.note("Cleanup interrupted".into());
+            break;
+        }
         // Una voce che non c'era al backup non si cancella (potrebbe nascere
         // dopo, senza copia).
         if !backup.present.get(i).copied().unwrap_or(false) {
@@ -740,13 +793,13 @@ pub fn clean_checked(
     cleaner: &Cleaner,
     opt: &Opt,
     found: &RuleFound,
-    processes: &[String],
+    processes: &Processes,
     env: &Env,
     guard: &Guard,
     reg: &dyn RuleRegistry,
     cancel: &AtomicBool,
 ) -> RuleCleaned {
-    if let Some(why) = blocked(cleaner, opt, processes) {
+    if let Some(why) = processes.blocked(cleaner, opt) {
         let mut out = RuleCleaned::default();
         out.note(format!("Skipped: {why}"));
         return out;
@@ -762,7 +815,7 @@ pub struct RunCtx<'a> {
     pub reg: &'a dyn RuleRegistry,
     pub reg_exists: &'a (dyn Fn(&RegItem) -> bool + Sync),
     /// Elenco dei processi attivi, riletto prima di ogni analisi e di ogni pulizia.
-    pub processes: &'a (dyn Fn() -> Vec<String> + Sync),
+    pub processes: &'a (dyn Fn() -> Processes + Sync),
     pub cancel: &'a AtomicBool,
 }
 
@@ -787,7 +840,7 @@ pub fn run_options(
         progress(k, format!("{verb} – {label}"));
         let key = key(c, o);
         if also_clean {
-            if let Some(why) = blocked(c, o, &(run.processes)()) {
+            if let Some(why) = (run.processes)().blocked(c, o) {
                 let mut skipped = RuleCleaned::default();
                 skipped.note(format!("Skipped: {why}"));
                 emit(key, label, RuleFound::default(), Some(skipped));
@@ -923,7 +976,17 @@ pub fn reg_exists(item: &RegItem) -> bool {
 
 /// Nomi degli eseguibili in esecuzione (`claude.exe`, …), via ToolHelp.
 pub fn processes() -> Vec<String> {
-    win::processes()
+    win::snapshot().into_iter().map(|(_, name)| name).collect()
+}
+
+/// A running executable: its name and the full path of its image, `None` where Windows will not
+/// tell (a protected process, or one that ended meanwhile).
+pub type ProcessImage = (String, Option<PathBuf>);
+
+/// Like [`processes`], with where each executable runs from: for what is in use by its folder,
+/// not by its name. Empty when the snapshot failed.
+pub fn process_images() -> Vec<ProcessImage> {
+    win::snapshot().into_iter().map(|(pid, name)| (name, win::image_path(pid))).collect()
 }
 
 /// `true` se, aprendo `comps` (i componenti fin qui, l'ultimo è un
@@ -961,6 +1024,8 @@ pub fn enum_verdict(rc: u32) -> Option<bool> {
     }
 }
 
+pub(crate) use win::{same_user, user_sid};
+
 mod win {
     use std::path::Path;
     use std::sync::OnceLock;
@@ -979,7 +1044,10 @@ mod win {
         HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, HKEY_USERS, KEY_ENUMERATE_SUB_KEYS, KEY_QUERY_VALUE, KEY_READ,
         KEY_SET_VALUE, KEY_WOW64_64KEY, REG_LINK, REG_OPTION_OPEN_LINK,
     };
-    use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+    use windows_sys::Win32::System::Threading::{
+        GetCurrentProcess, OpenProcess, OpenProcessToken, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
+        PROCESS_QUERY_LIMITED_INFORMATION,
+    };
 
     use super::{classes_link_ok, enum_verdict, reg_parts, reg_text, split_parent, RegBackend};
 
@@ -1054,15 +1122,34 @@ mod win {
     }
 
     /// SID (stringa) dell'utente del token del processo; vuoto se non si legge.
-    fn user_sid() -> &'static str {
+    pub(crate) fn user_sid() -> &'static str {
         static SID: OnceLock<String> = OnceLock::new();
-        SID.get_or_init(|| read_user_sid().unwrap_or_default())
+        SID.get_or_init(|| {
+            // SAFETY: this pseudo-handle is valid for this process and must not be closed.
+            read_user_sid(unsafe { GetCurrentProcess() }).unwrap_or_default()
+        })
     }
 
-    fn read_user_sid() -> Option<String> {
+    pub fn same_user(pid: u32) -> Option<bool> {
+        let me = user_sid();
+        if me.is_empty() {
+            return None;
+        }
+        // SAFETY: minimal query access, no handle inheritance, closed below on success.
+        let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+        if process.is_null() {
+            return None;
+        }
+        let sid = read_user_sid(process);
+        // SAFETY: the unique handle from OpenProcess is no longer needed.
+        unsafe { CloseHandle(process) };
+        sid.map(|sid| sid == me)
+    }
+
+    fn read_user_sid(process: HANDLE) -> Option<String> {
         let mut token: HANDLE = std::ptr::null_mut();
-        // SAFETY: pseudo-handle del processo; `token` valido.
-        if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) } == 0 {
+        // SAFETY: the caller keeps the process handle alive and token is writable.
+        if unsafe { OpenProcessToken(process, TOKEN_QUERY, &mut token) } == 0 {
             return None;
         }
         let mut len = 0u32;
@@ -1264,7 +1351,8 @@ mod win {
         }
     }
 
-    pub fn processes() -> Vec<String> {
+    /// Process id and executable name of every running process, via ToolHelp. Empty on failure.
+    pub fn snapshot() -> Vec<(u32, String)> {
         let mut out = Vec::new();
         // SAFETY: istantanea dei processi, chiusa sotto.
         let snap = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
@@ -1278,7 +1366,7 @@ mod win {
         let mut ok = unsafe { Process32FirstW(snap, &mut pe) } != 0;
         while ok {
             let len = pe.szExeFile.iter().position(|&c| c == 0).unwrap_or(pe.szExeFile.len());
-            out.push(String::from_utf16_lossy(&pe.szExeFile[..len]));
+            out.push((pe.th32ProcessID, String::from_utf16_lossy(&pe.szExeFile[..len])));
             // SAFETY: come sopra.
             ok = unsafe { Process32NextW(snap, &mut pe) } != 0;
         }
@@ -1290,6 +1378,24 @@ mod win {
         // SAFETY: handle dell'istantanea, chiuso una volta sola.
         unsafe { CloseHandle(snap) };
         out
+    }
+
+    /// Full Win32 path of the image of process `pid`, `None` if Windows refuses.
+    pub fn image_path(pid: u32) -> Option<std::path::PathBuf> {
+        use std::os::windows::ffi::OsStringExt;
+        // SAFETY: plain call; the handle is checked and closed below.
+        let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+        if process.is_null() {
+            return None;
+        }
+        // The longest path Windows gives, in UTF-16 units.
+        let mut buf = vec![0u16; 32_768];
+        let mut len = buf.len() as u32;
+        // SAFETY: `process` is open; `buf` has `len` writable units and `len` receives the count written.
+        let ok = unsafe { QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, buf.as_mut_ptr(), &mut len) };
+        // SAFETY: handle opened above, closed once.
+        unsafe { CloseHandle(process) };
+        (ok != 0).then(|| std::ffi::OsString::from_wide(&buf[..len as usize]).into())
     }
 }
 
@@ -1337,6 +1443,7 @@ mod tests {
             default_on: false,
             actions,
             excludes: vec![],
+            running: vec![],
             unsupported: None,
         }
     }
@@ -1348,7 +1455,7 @@ mod tests {
             group: EMBEDDED_GROUP.into(),
             origin: Origin::CleanerMl("c"),
             description: String::new(),
-            running: running.iter().map(|s| s.to_string()).collect(),
+            running: running.iter().map(|&s| s.into()).collect(),
             options,
         }
     }
@@ -1376,6 +1483,7 @@ mod tests {
     struct FakeReg {
         log: Mutex<Vec<String>>,
         fail_backup: bool,
+        cancel_on_backup: Option<AtomicBool>,
         absent: Vec<String>,
         gone: Vec<String>,
     }
@@ -1390,6 +1498,9 @@ mod tests {
     impl RuleRegistry for FakeReg {
         fn backup(&self, items: &[RegItem]) -> Result<Backup, String> {
             self.log.lock().unwrap().push(format!("backup:{}", items.len()));
+            if let Some(flag) = &self.cancel_on_backup {
+                flag.store(true, Ordering::Relaxed);
+            }
             if self.fail_backup {
                 return Err("reg export non riuscito".into());
             }
@@ -1506,7 +1617,7 @@ mod tests {
         write(&dir.join("new.tmp"), "created after Analyze");
         let cancel = AtomicBool::new(false);
         let run = RunCtx { env: &env, guard: &Guard::new(&env), reg: &FakeReg::default(),
-            reg_exists: &never, processes: &Vec::new, cancel: &cancel };
+            reg_exists: &never, processes: &|| Processes::new(&[]), cancel: &cancel };
         run_options(&[(c, o)], Some(&mut previews), &run, &|_, _| {}, &mut |_, _, _, c| {
             assert_eq!(c.unwrap().removed, 0);
         });
@@ -1564,6 +1675,10 @@ mod tests {
         );
         assert_eq!((done.removed, done.failed), (2, 0));
         assert_eq!(done.backup, Some(PathBuf::from(r"C:\finto\backup.reg")));
+        let reg = FakeReg { cancel_on_backup: Some(AtomicBool::new(false)), ..Default::default() };
+        let stopped = clean_option(&found, &o, &env, &guard, &reg, reg.cancel_on_backup.as_ref().unwrap());
+        assert_eq!(*reg.log.lock().unwrap(), vec!["backup:2"]);
+        assert_eq!(stopped.removed, 0);
         // Backup non riuscito: nessuna cancellazione, e lo si dice.
         let reg = FakeReg { fail_backup: true, ..Default::default() };
         let done = clean_option(&found, &o, &env, &guard, &reg, &AtomicBool::new(false));
@@ -1593,7 +1708,7 @@ mod tests {
             &c,
             &o,
             &found,
-            &["claude.exe".into()],
+            &Processes::new(&["claude.exe".into()]),
             &env,
             &Guard::new(&env),
             &reg,
@@ -1604,14 +1719,73 @@ mod tests {
         assert!(done.notes.iter().any(|n| n.contains("Close claude.exe")), "{:?}", done.notes);
     }
 
+    /// Codex keeps a daemon running in the background: only the options that need Codex closed wait for it.
     #[test]
-    fn claude_code_cache_block_mentions_the_browser_extension() {
+    fn codex_running_blocks_only_the_options_that_need_it_closed() {
+        let (cleaners, _) = xiox_rules::embedded(&Env::default());
+        let codex = cleaners.iter().find(|c| c.id == "ai_codex").unwrap();
+        let running = ["explorer.exe".to_string(), "codex.exe".to_string()];
+        let waiting: Vec<&str> = codex
+            .options
+            .iter()
+            .filter(|o| blocked(codex, o, &running).is_some())
+            .map(|o| o.id.as_str())
+            .collect();
+        assert_eq!(waiting, ["temp", "history", "sessions", "session_index", "log_db"]);
+        assert!(codex.options.iter().all(|o| blocked(codex, o, &["explorer.exe".into()]).is_none()));
+    }
+
+    #[test]
+    fn option_with_its_own_process_is_blocked_alone() {
+        let free = opt(vec![]);
+        let mut gated = opt(vec![]);
+        gated.running = vec!["tool.exe".into()];
+        let c = cleaner(&[], vec![free.clone(), gated.clone()]);
+        let running = ["Tool.EXE".to_string()];
+        assert_eq!(blocked(&c, &free, &running), None);
+        assert_eq!(blocked(&c, &gated, &running).as_deref(), Some("Close tool.exe to clean"));
+        // A failed snapshot blocks only what has a process to check.
+        assert_eq!(blocked(&c, &free, &[]), None);
+        assert_eq!(blocked(&c, &gated, &[]).as_deref(), Some(PROCESS_ERROR));
+    }
+
+    #[test]
+    fn only_confirmed_foreign_processes_are_ignored_for_scoped_rules() {
+        let mut c = cleaner(&["tool.exe"], vec![]);
+        let free = opt(vec![]);
+        c.running[0].same_user = true;
+        for (pid, blocks) in [(1, false), (2, true), (3, true)] {
+            let active = Processes::from_snapshot([(pid, "TOOL".into())], |id| match id {
+                1 => Some(false),
+                2 => Some(true),
+                _ => None,
+            });
+            assert_eq!(active.blocked(&c, &free).is_some(), blocks);
+            assert!(active.reason([("tool.exe", false)].into_iter()).is_some());
+        }
+        assert!(Processes::new(&[]).blocked(&c, &free).is_some());
+        let other = Processes::from_snapshot([(1, "tool.exe".into())], |_| Some(false));
+        for (root, blocks) in [
+            (r"%LocalAppData%\tool", false),
+            (r"%ProgramData%\tool", true),
+            (r"%CARGO_HOME%\cache", true),
+            (r"%UserProfile%\..\shared", true),
+        ] {
+            let o = opt(vec![files_rule(Path::new(root), &["*"])]);
+            assert_eq!(other.blocked(&c, &o).is_some(), blocks, "{root}");
+        }
+    }
+
+    #[test]
+    fn claude_code_state_block_mentions_the_browser_extension() {
         let (cleaners, _) = xiox_rules::embedded(&Env::default());
         let claude = cleaners.iter().find(|c| c.id == "ai_claude_code").unwrap();
         let cache = claude.options.iter().find(|o| o.id == "cache").unwrap();
 
         assert_eq!(blocked(claude, cache, &["chrome.exe".into()]), None);
-        let reason = blocked(claude, cache, &["chrome.exe".into(), "Claude.EXE".into()]).unwrap();
+        assert_eq!(blocked(claude, cache, &["Claude.EXE".into()]), None);
+        let history = claude.options.iter().find(|o| o.id == "prompt_history").unwrap();
+        let reason = blocked(claude, history, &["chrome.exe".into(), "Claude.EXE".into()]).unwrap();
         assert!(reason.contains("disable Claude in Chrome"), "{reason}");
     }
 
@@ -1639,7 +1813,7 @@ mod tests {
         let done = clean_option(&found, &o, &env, &guard, &reg, &AtomicBool::new(false));
         assert_eq!(done.removed, 0);
         assert!(dir.join("a.tmp").exists());
-        let done = clean_checked(&c, &o, &found, &[], &env, &guard, &reg, &AtomicBool::new(false));
+        let done = clean_checked(&c, &o, &found, &Processes::new(&[]), &env, &guard, &reg, &AtomicBool::new(false));
         assert_eq!(done.removed, 0);
         assert!(dir.join("a.tmp").exists());
     }
@@ -1869,7 +2043,7 @@ mod tests {
         let calls = std::sync::atomic::AtomicUsize::new(0);
         let procs = || {
             let n = calls.fetch_add(1, Ordering::SeqCst) + 1;
-            if n >= 4 { vec!["b.exe".to_string()] } else { vec!["explorer.exe".to_string()] }
+            Processes::new(&[if n >= 4 { "b.exe" } else { "explorer.exe" }.into()])
         };
         let reg = FakeReg::default();
         let guard = Guard::new(&env);
@@ -1889,7 +2063,7 @@ mod tests {
         calls.store(0, Ordering::SeqCst);
         let busy_procs = || {
             calls.fetch_add(1, Ordering::SeqCst);
-            vec!["a.exe".to_string(), "b.exe".to_string()]
+            Processes::new(&["a.exe".into(), "b.exe".into()])
         };
         let run_ro = RunCtx { env: &env, guard: &guard, reg: &reg, reg_exists: &never, processes: &busy_procs, cancel: &cancel };
         let mut rows = Vec::new();

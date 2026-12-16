@@ -255,7 +255,9 @@ pub(crate) struct FolderMatch<'a> {
 
 impl CleanupState {
     pub fn new() -> Self {
-        Self::with(native::all(), rules::processes(), CleanupWorkers::REAL)
+        let mut state = Self::with(native::all(), vec![], CleanupWorkers::REAL);
+        state.processes = rules::Processes::current();
+        state
     }
 
     /// Lo stato con altre voci native, altri processi attivi e un altro lavoro (i test).
@@ -446,13 +448,13 @@ impl CleanupState {
     /// so items blocked by a closed app unlock automatically.
     pub fn refresh_processes(&mut self) {
         if !self.busy() && !self.confirm_clean {
-            self.processes = rules::Processes::new(&rules::processes());
+            self.processes = rules::Processes::current();
         }
     }
 
     pub fn start(&mut self, also_clean: bool, notifier: SharedNotifier) {
         if !also_clean {
-            self.processes = rules::Processes::new(&rules::processes());
+            self.processes = rules::Processes::current();
         }
         let (cats, dynamic, natives): (Vec<usize>, _, _) = if also_clean {
             (
@@ -1382,12 +1384,7 @@ impl CleanupState {
                     .unwrap_or_else(|| sys::fmt_size(f.bytes)),
                 None => "—".into(),
             };
-            let label = if copies::recycles(item.id) {
-                format!("{} (Recycle Bin)", item.label)
-            } else {
-                item.label.to_string()
-            };
-            entries.push((bytes, label, size));
+            entries.push((bytes, item.label.to_string(), size));
         }
         for (c, o) in self.confirm_rule_options() {
             let label = rules::row_label(c, o);
@@ -1455,7 +1452,7 @@ impl CleanupState {
     fn always_confirm(&self) -> bool {
         !self.drive_selected.is_empty()
             || !self.toolchains.is_empty()
-            || self.selected_natives().any(|item| copies::manual(item.id))
+            || self.selected_natives().any(|item| copies::manual(item.id) || crate::winupdate::always_confirm(item.id))
     }
 
     /// Opens the confirmation dialog, or starts cleaning directly when every selected item was
@@ -1801,7 +1798,7 @@ fn real_job(job: CleanJob, outbox: Outbox<CleanMsg>) {
         guard: &guard,
         reg: &rules::RealRegistry,
         reg_exists: &rules::reg_exists,
-        processes: &processes,
+        processes: &rules::Processes::current,
         cancel: &cancel,
     };
     let progress = |k: usize, text: String| {
@@ -1962,9 +1959,9 @@ pub fn clean_report(
     } else {
         "Cancelled"
     };
-    let counted = |n: u64, notes: &[String]| match notes.first() {
-        Some(first) => format!("{} left: {first}", sys::plural(n, "item", "items")),
-        None => format!(
+    let counted = |n: u64, notes: &[String]| match notes {
+        [_, ..] => format!("{} left: {}", sys::plural(n, "item", "items"), notes[..notes.len().min(3)].join(" · ")),
+        [] => format!(
             "{} left (in use or refused)",
             sys::plural(n, "item", "items")
         ),
@@ -2001,7 +1998,6 @@ pub fn clean_report(
             ));
         }
     }
-    r.recycled_bytes += natives.iter().map(|(_, _, c)| c.recycled).sum::<u64>();
     r.dirs += natives.iter().map(|(_, _, c)| c.dirs).sum::<u64>();
     let others = natives
         .iter()

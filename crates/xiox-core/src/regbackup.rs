@@ -140,25 +140,10 @@ fn system_dir() -> Option<PathBuf> {
 pub fn reg_exe_export(root: RegRoot, path: &str, out: &Path) -> Result<(), String> {
     let reg = system_dir().map(|d| d.join("reg.exe")).filter(|p| p.is_file()).ok_or("reg.exe not found")?;
     let full = format!("{}\\{path}", root_name(root));
-    let mut cmd = std::process::Command::new(&reg);
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
-    let st = cmd
-        .args(["export", &full])
-        .arg(out)
-        .args(["/y", "/reg:64"])
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .map_err(|e| e.to_string())?;
-    if st.success() {
-        Ok(())
-    } else {
-        Err(format!("reg.exe ended with code {}", st.code().unwrap_or(-1)))
-    }
+    crate::sys::run_tool(
+        std::process::Command::new(reg).args(["export", &full]).arg(out).args(["/y", "/reg:64"]),
+        120,
+    ).map_err(|e| format!("reg.exe: {e}"))
 }
 
 /// Cartella di lavoro nuova per l'esportazione: `%ProgramData%\Xiox\tmp\<casuale>`,
@@ -168,12 +153,24 @@ pub fn reg_exe_export(root: RegRoot, path: &str, out: &Path) -> Result<(), Strin
 pub fn admin_work_dir() -> Result<PathBuf, String> {
     let app = xiox_rules::updater::data_dir();
     let base = app.parent().ok_or("data folder without a parent")?.join("tmp");
-    xiox_rules::updater::secure_dir(&base).map_err(|e| format!("work folder not protected: {e}"))?;
-    let dir = base.join(random_name());
-    if dir.exists() {
-        return Err("work folder already exists".into());
+    protected_work_dir(&base, xiox_rules::updater::check_admin_only, xiox_rules::updater::secure_dir)
+}
+
+fn protected_work_dir(
+    base: &Path,
+    check: impl Fn(&Path) -> Result<(), String>,
+    secure: impl Fn(&Path) -> Result<(), String>,
+) -> Result<PathBuf, String> {
+    for parent in xiox_rules::updater::trust_chain(base) {
+        match std::fs::create_dir(&parent) {
+            Ok(()) => secure(&parent)?,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => check(&parent)?,
+            Err(e) => return Err(format!("cannot create work folder: {e}")),
+        }
     }
-    xiox_rules::updater::secure_dir(&dir).map_err(|e| format!("work folder not protected: {e}"))?;
+    let dir = base.join(random_name());
+    std::fs::create_dir(&dir).map_err(|e| format!("cannot create private folder: {e}"))?;
+    secure(&dir)?;
     Ok(dir)
 }
 
@@ -250,21 +247,8 @@ pub fn private_dir(dir: &Path, user_sid: &str) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|e| format!("backup folder {}: {e}", dir.display()))?;
     check_real_dir(dir)?;
     let icacls = system_dir().map(|d| d.join("icacls.exe")).filter(|p| p.is_file()).ok_or("icacls.exe not found")?;
-    let mut cmd = std::process::Command::new(&icacls);
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
-    let st = cmd
-        .args(private_icacls_args(dir, user_sid))
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .map_err(|e| format!("icacls.exe: {e}"))?;
-    if !st.success() {
-        return Err(format!("backup folder permissions not set (icacls, code {})", st.code().unwrap_or(-1)));
-    }
+    crate::sys::run_tool(std::process::Command::new(icacls).args(private_icacls_args(dir, user_sid)), 120)
+        .map_err(|e| format!("backup folder permissions not set (icacls): {e}"))?;
     check_real_dir(dir)
 }
 
@@ -293,6 +277,20 @@ fn random_name() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn untrusted_app_folder_prevents_any_work_below_it() {
+        let t = tempfile::tempdir().unwrap();
+        let app = t.path().join("Xiox");
+        std::fs::create_dir(&app).unwrap();
+        let base = app.join("tmp");
+        let err = protected_work_dir(&base, |dir| {
+            assert_eq!(dir, app.as_path());
+            Err("untrusted parent".into())
+        }, |_| panic!("no permissions changed")).unwrap_err();
+        assert_eq!(err, "untrusted parent");
+        assert!(!base.exists());
+    }
 
     #[test]
     fn user_work_dir_lives_under_xiox() {

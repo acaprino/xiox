@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cleaner id="firefox_cache" os="windows">
+  <label>Firefox</label>
+  <description>Cached web resources in local Firefox profiles.</description>
+  <running type="exe" os="windows" same_user="true">firefox.exe</running>
+  <option id="cache">
+    <label>Firefox cache</label>
+    <description>Keeps history, bookmarks, cookies, passwords and site storage.</description>
+    <warning>Close Firefox. Pages may load more slowly on the next visit.</warning>
+    <action command="delete" search="walk.files" path="%LocalAppData%\Mozilla\Firefox\Profiles\*\cache2"/>
+  </option>
+</cleaner>
