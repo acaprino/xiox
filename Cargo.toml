@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/*", "apps/desktop/src-tauri"]
+exclude = ["crates/shared"]
 
 [profile.release]
 opt-level = "s"
