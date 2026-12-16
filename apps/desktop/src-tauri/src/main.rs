@@ -133,7 +133,9 @@ fn data_dir(fake: bool, only_root: bool) -> Option<PathBuf> {
         .path()
         .parent()?
         .to_path_buf();
-    if let Some(old) = xiox_app::settings_path().parent() {
+    if xiox_app::prefs::installed_profile().is_none()
+        && let Some(old) = xiox_app::settings_path().parent()
+    {
         adopt_old_files(old, &dir);
     }
     Some(dir)
@@ -180,6 +182,10 @@ fn main() {
     };
     let fake = fake_requested();
     if !fake && only_root.is_none() {
+        if let Err(message) = xiox_core::sys::configure_profile() {
+            eprintln!("xiox: {message}");
+            std::process::exit(1);
+        }
         xiox_core::sys::install_panic_log();
     }
     // Where the shell remembers the window theme, the glass and the window's place: not on fixtures, and not under `--only-root` (the

@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
 use xiox_app::prefs::Store;
-use xiox_app::tray::{STATE_FILE, WINDOW_EXE, load, load_autoclean_schedule};
+use xiox_app::tray::{WINDOW_EXE, load, load_autoclean_schedule, state_path};
 use xiox_core::autoclean::Report;
 use xiox_model::{Alert, path_key};
 use xiox_sentinel::check::{Outcome, alerts};
@@ -27,7 +27,7 @@ const CHILD_LIMIT: Duration = Duration::from_secs(10 * 60);
 
 /// Starts the thread; `tell` gets the new notices.
 pub fn start(dir: &Path, paused: Arc<AtomicBool>, tell: impl Fn(Vec<Alert>) + Send + 'static) {
-    let path = dir.join(STATE_FILE);
+    let path = state_path(dir);
     let window = dir.join(WINDOW_EXE);
     std::thread::spawn(move || {
         let mut started = xiox_app::now_ms();

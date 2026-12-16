@@ -68,7 +68,7 @@ impl Verified {
 #[test]
 fn refused_previews_keep_bounded_reasons_without_shifting_keys() {
     let dir = tempfile::tempdir().unwrap();
-    let real = dir.path().join("candidate.tmp");
+    let real = xiox_model::normalize_path(&dir.path().canonicalize().unwrap()).join("candidate.tmp");
     std::fs::write(&real, b"data").unwrap();
     let mut files = vec![(real.clone(), 42); 8];
     files.push((real, 4));

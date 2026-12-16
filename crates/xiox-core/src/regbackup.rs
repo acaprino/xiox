@@ -153,12 +153,24 @@ pub fn reg_exe_export(root: RegRoot, path: &str, out: &Path) -> Result<(), Strin
 pub fn admin_work_dir() -> Result<PathBuf, String> {
     let app = xiox_rules::updater::data_dir();
     let base = app.parent().ok_or("data folder without a parent")?.join("tmp");
-    xiox_rules::updater::secure_dir(&base).map_err(|e| format!("work folder not protected: {e}"))?;
-    let dir = base.join(random_name());
-    if dir.exists() {
-        return Err("work folder already exists".into());
+    protected_work_dir(&base, xiox_rules::updater::check_admin_only, xiox_rules::updater::secure_dir)
+}
+
+fn protected_work_dir(
+    base: &Path,
+    check: impl Fn(&Path) -> Result<(), String>,
+    secure: impl Fn(&Path) -> Result<(), String>,
+) -> Result<PathBuf, String> {
+    for parent in xiox_rules::updater::trust_chain(base) {
+        match std::fs::create_dir(&parent) {
+            Ok(()) => secure(&parent)?,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => check(&parent)?,
+            Err(e) => return Err(format!("cannot create work folder: {e}")),
+        }
     }
-    xiox_rules::updater::secure_dir(&dir).map_err(|e| format!("work folder not protected: {e}"))?;
+    let dir = base.join(random_name());
+    std::fs::create_dir(&dir).map_err(|e| format!("cannot create private folder: {e}"))?;
+    secure(&dir)?;
     Ok(dir)
 }
 
@@ -265,6 +277,20 @@ fn random_name() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn untrusted_app_folder_prevents_any_work_below_it() {
+        let t = tempfile::tempdir().unwrap();
+        let app = t.path().join("Xiox");
+        std::fs::create_dir(&app).unwrap();
+        let base = app.join("tmp");
+        let err = protected_work_dir(&base, |dir| {
+            assert_eq!(dir, app.as_path());
+            Err("untrusted parent".into())
+        }, |_| panic!("no permissions changed")).unwrap_err();
+        assert_eq!(err, "untrusted parent");
+        assert!(!base.exists());
+    }
 
     #[test]
     fn user_work_dir_lives_under_xiox() {

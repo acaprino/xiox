@@ -118,7 +118,11 @@ pub fn cache_dir_in(local_appdata: &Path) -> PathBuf {
 
 /// The Developers section of `pref.json`; without one, the old `settings.json`; without that, the defaults.
 pub fn load_settings() -> Settings {
-    load_settings_from(&prefs::Store::beside_exe(), &settings_path())
+    let store = prefs::Store::beside_exe();
+    if prefs::installed_profile().is_some() {
+        return store.read_over(prefs::DEVELOPERS, default_settings()).unwrap_or_else(default_settings);
+    }
+    load_settings_from(&store, &settings_path())
 }
 
 pub fn save_settings(s: &Settings) -> Result<(), String> {

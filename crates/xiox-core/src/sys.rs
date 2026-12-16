@@ -184,6 +184,48 @@ fn civil(z: i64) -> (i64, u32, u32) {
     (if m <= 2 { y + 1 } else { y }, m, d)
 }
 
+/// The installer alone provides a protected profiles directory. The window writes settings
+/// as administrator. The unelevated sentinel reads its account's settings and writes only state.
+pub fn configure_profile() -> Result<(), String> {
+    use xiox_rules::updater::check_admin_only;
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let dir = exe.parent().ok_or("Missing application directory")?;
+    let profiles = dir.join("profiles");
+    if !profiles.try_exists().map_err(|e| e.to_string())? {
+        return Ok(());
+    }
+    check_admin_only(dir)?;
+    check_admin_only(&profiles)?;
+    let sid = crate::rules::user_sid();
+    let local = crate::sysclean::local_app_data_dir().ok_or("Missing local profile")?;
+    let profile = account_paths(&profiles, sid, &local)?;
+    let prefs = &profile.preferences;
+    if is_admin() {
+        match std::fs::create_dir(prefs) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => check_admin_only(prefs)?,
+            Err(e) => return Err(e.to_string()),
+        }
+        let icacls = crate::sysclean::system32_dir().ok_or("System32 not found")?.join("icacls.exe");
+        run_tool(std::process::Command::new(icacls).arg(prefs).args([
+            "/inheritance:r", "/grant:r", &format!("*{sid}:(OI)(CI)RX"),
+            "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F", "/Q",
+        ]), 15)?;
+    }
+    check_admin_only(prefs)?;
+    xiox_app::prefs::set_installed_profile(profile)
+}
+
+fn account_paths(profiles: &Path, sid: &str, local: &Path) -> Result<xiox_app::prefs::InstalledProfile, String> {
+    if !sid.starts_with("S-1-") || !sid[4..].bytes().all(|b| b.is_ascii_digit() || b == b'-') || sid.len() == 4 {
+        return Err("Cannot identify the Windows account".into());
+    }
+    Ok(xiox_app::prefs::InstalledProfile {
+        preferences: profiles.join(sid),
+        tray_state: local.join(xiox_model::APP_DIR),
+    })
+}
+
 /// A protected installation may keep a small local diagnostic. Panic messages can contain
 /// file names, commands or session data, so only the source position and version are logged.
 pub fn install_panic_log() {
@@ -202,8 +244,7 @@ pub fn install_panic_log() {
 
 fn record_panic(line: &str) -> Option<()> {
     use xiox_rules::updater::check_admin_only;
-    let exe = std::env::current_exe().ok()?;
-    let dir = exe.parent()?;
+    let dir = &xiox_app::prefs::installed_profile()?.preferences;
     check_admin_only(dir).ok()?;
     let log = dir.join("xiox.log");
     if log.try_exists().ok()? {
@@ -252,8 +293,9 @@ pub(crate) fn run_tool(cmd: &mut std::process::Command, seconds: u64) -> Result<
 
 fn command_text(bytes: &[u8]) -> String {
     // wsl.exe can emit UTF-16LE even without a byte order mark.
-    let text = if bytes.starts_with(&[0xff, 0xfe]) || bytes.chunks_exact(2).any(|pair| pair[1] == 0) {
-        let wide: Vec<_> = bytes.chunks_exact(2).map(|p| u16::from_le_bytes([p[0], p[1]])).collect();
+    let pairs = bytes.as_chunks::<2>().0;
+    let text = if bytes.starts_with(&[0xff, 0xfe]) || pairs.iter().any(|pair| pair[1] == 0) {
+        let wide: Vec<_> = pairs.iter().copied().map(u16::from_le_bytes).collect();
         String::from_utf16_lossy(&wide)
     } else {
         String::from_utf8_lossy(bytes).into_owned()
@@ -275,6 +317,20 @@ fn command_errors_accept_utf8_and_windows_wide_text() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn installed_accounts_never_share_confirmations_or_tray_state() {
+        let profiles = Path::new(r"C:\Program Files\Xiox\profiles");
+        let local = Path::new(r"C:\Users\one\AppData\Local");
+        let first = account_paths(profiles, "S-1-5-21-1", local).unwrap();
+        let other = account_paths(profiles, "S-1-5-21-2", Path::new(r"C:\Users\two\AppData\Local")).unwrap();
+        assert_ne!(first.preferences, other.preferences);
+        assert!(first.preferences.starts_with(profiles));
+        assert_ne!(first.tray_state, other.tray_state);
+        assert!(first.tray_state.starts_with(local));
+        assert!(account_paths(profiles, "", local).is_err());
+        assert!(account_paths(profiles, r"S-1-5\..", local).is_err());
+    }
 
     #[test]
     fn diagnostic_limit_keeps_the_latest_event() {

@@ -480,6 +480,30 @@ fn analysis_distinguishes_blocked_unselected_and_selected_even_during_search() {
 }
 
 #[test]
+fn windows_maintenance_is_never_selected_in_bulk_or_presented_as_zero_bytes() {
+    for item in crate::winupdate::items().into_iter().skip(1) {
+        let mut st = analyzed(QUIET);
+        st.natives = vec![item];
+        st.processes = rules::Processes::new(&["explorer.exe".into()]);
+        st.clean_sel.fill(false);
+        st.rule_sel.clear();
+        let key = rules::native_key(&item);
+        st.native_found.push((key.clone(), item.label.into(), NativeFound {
+            count: 1, items: vec!["operation".into()], size_text: Some("Varies".into()), ..Default::default()
+        }));
+        st.select_all(true).unwrap();
+        assert!(!st.rule_sel.contains(&key));
+        st.select_all(false).unwrap();
+        st.toggle(&key).unwrap();
+        st.request_clean().unwrap();
+        let dialog = view(&st, true).dialog.unwrap();
+        assert!(dialog.summary.iter().any(|s| s.contains("Windows determines")));
+        assert!(dialog.warnings.iter().any(|s| s.contains("unknown")));
+        assert!(dialog.remember.is_none() && dialog.ack == Some(false));
+    }
+}
+
+#[test]
 fn package_copies_require_a_fresh_manual_confirmation_and_go_to_the_bin() {
     for item in copies::items()
         .into_iter()

@@ -53,6 +53,7 @@ export function ListMap({ c, view }: { c: Controller; view: SectionView }) {
 }
 
 /** Where the freed space was: a ring of the categories' shares, the total in its centre. */
-export function CategoryRing({ slices, freedBytes }: { slices: Slice[]; freedBytes: number }) {
-  return <PieChart aria-label="Space freed by category" data={slices} formatValue={formatBytes} centerValue={formatBytes(freedBytes)} centerLabel="freed" height={200} />;
+export function CategoryRing({ slices }: { slices: Slice[] }) {
+  const total = slices.reduce((sum, slice) => sum + slice.value, 0);
+  return <PieChart aria-label="Total size by category" data={slices} formatValue={formatBytes} centerValue={formatBytes(total)} centerLabel="total" height={200} />;
 }

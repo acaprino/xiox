@@ -407,6 +407,20 @@ fn process_name(name: &str) -> String {
     name
 }
 
+/// Custom cache roots can be shared, even when the XML asks for a per-user check.
+fn profile_only(opt: &Opt) -> bool {
+    opt.actions.iter().all(|a| match a {
+        Action::RegKey { root, .. } | Action::RegValue { root, .. } => *root == RegRoot::Hkcu,
+        Action::Files { path, .. } => {
+            let mut parts = path.split(['\\', '/']);
+            let root = parts.next().unwrap_or_default();
+            ["%UserProfile%", "%AppData%", "%LocalAppData%", "%Temp%", "%Tmp%"]
+                .iter().any(|key| root.eq_ignore_ascii_case(key))
+                && parts.all(|part| part != ".." && !part.contains('%'))
+        }
+    })
+}
+
 impl Processes {
     pub fn new(names: &[String]) -> Self {
         Self::from_snapshot(names.iter().cloned().map(|name| (0, name)), |_| None)
@@ -433,7 +447,8 @@ impl Processes {
             return Some(format!("{s}: this option cannot be used"));
         }
         let gates = cleaner.running.iter().chain(&opt.running);
-        let reason = self.reason(gates.map(|g| (g.name.as_str(), g.same_user)));
+        let scoped = profile_only(opt);
+        let reason = self.reason(gates.map(|g| (g.name.as_str(), scoped && g.same_user)));
         if reason.is_some() && !self.names.is_empty() && matches!(cleaner.origin, Origin::CleanerMl("ai_claude_code")) {
             return Some("Close claude.exe or disable Claude in Chrome".into());
         }
@@ -530,6 +545,9 @@ pub fn preview_notes(items: &[&NativeItem], shown: &dyn Fn(&NativeItem) -> Optio
         .filter(|i| i.needs_preview)
         .map(|i| match shown(i) {
             Some(0) => format!("{}: the last Analysis showed nothing to remove, nothing is touched", i.label),
+            Some(_) if crate::winupdate::always_confirm(i.id) => {
+                format!("{}: Windows determines which files to process when the operation starts. Space savings are unknown.", i.label)
+            }
             Some(n) => {
                 let what = sys::plural(n, "item", "items");
                 format!("{}: only what the last Analysis showed is touched ({what})", i.label)
@@ -709,6 +727,10 @@ pub fn clean_option(
     };
     out.backup = backup.path;
     for (i, item) in items.iter().enumerate() {
+        if cancel.load(Ordering::Relaxed) {
+            out.note("Cleanup interrupted".into());
+            break;
+        }
         // Una voce che non c'era al backup non si cancella (potrebbe nascere
         // dopo, senza copia).
         if !backup.present.get(i).copied().unwrap_or(false) {
@@ -1002,6 +1024,8 @@ pub fn enum_verdict(rc: u32) -> Option<bool> {
     }
 }
 
+pub(crate) use win::user_sid;
+
 mod win {
     use std::path::Path;
     use std::sync::OnceLock;
@@ -1098,7 +1122,7 @@ mod win {
     }
 
     /// SID (stringa) dell'utente del token del processo; vuoto se non si legge.
-    fn user_sid() -> &'static str {
+    pub(crate) fn user_sid() -> &'static str {
         static SID: OnceLock<String> = OnceLock::new();
         SID.get_or_init(|| {
             // SAFETY: this pseudo-handle is valid for this process and must not be closed.
@@ -1459,6 +1483,7 @@ mod tests {
     struct FakeReg {
         log: Mutex<Vec<String>>,
         fail_backup: bool,
+        cancel_on_backup: Option<AtomicBool>,
         absent: Vec<String>,
         gone: Vec<String>,
     }
@@ -1473,6 +1498,9 @@ mod tests {
     impl RuleRegistry for FakeReg {
         fn backup(&self, items: &[RegItem]) -> Result<Backup, String> {
             self.log.lock().unwrap().push(format!("backup:{}", items.len()));
+            if let Some(flag) = &self.cancel_on_backup {
+                flag.store(true, Ordering::Relaxed);
+            }
             if self.fail_backup {
                 return Err("reg export non riuscito".into());
             }
@@ -1647,6 +1675,10 @@ mod tests {
         );
         assert_eq!((done.removed, done.failed), (2, 0));
         assert_eq!(done.backup, Some(PathBuf::from(r"C:\finto\backup.reg")));
+        let reg = FakeReg { cancel_on_backup: Some(AtomicBool::new(false)), ..Default::default() };
+        let stopped = clean_option(&found, &o, &env, &guard, &reg, reg.cancel_on_backup.as_ref().unwrap());
+        assert_eq!(*reg.log.lock().unwrap(), vec!["backup:2"]);
+        assert_eq!(stopped.removed, 0);
         // Backup non riuscito: nessuna cancellazione, e lo si dice.
         let reg = FakeReg { fail_backup: true, ..Default::default() };
         let done = clean_option(&found, &o, &env, &guard, &reg, &AtomicBool::new(false));
@@ -1732,6 +1764,16 @@ mod tests {
             assert!(active.reason([("tool.exe", false)].into_iter()).is_some());
         }
         assert!(Processes::new(&[]).blocked(&c, &free).is_some());
+        let other = Processes::from_snapshot([(1, "tool.exe".into())], |_| Some(false));
+        for (root, blocks) in [
+            (r"%LocalAppData%\tool", false),
+            (r"%ProgramData%\tool", true),
+            (r"%CARGO_HOME%\cache", true),
+            (r"%UserProfile%\..\shared", true),
+        ] {
+            let o = opt(vec![files_rule(Path::new(root), &["*"])]);
+            assert_eq!(other.blocked(&c, &o).is_some(), blocks, "{root}");
+        }
     }
 
     #[test]

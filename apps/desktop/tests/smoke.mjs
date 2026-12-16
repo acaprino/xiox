@@ -288,7 +288,7 @@ try {
   {
     const page = await open(1280, 800);
     await go(page, 'cleanup', 'report');
-    expect(await page.getByRole('region').filter({ hasText: 'Space freed' }).count() >= 1, 'the report does not say the space freed');
+    expect(await page.getByRole('region').filter({ hasText: 'Measured space freed' }).count() >= 1, 'the report does not say the space freed');
     expect(await page.getByRole('table', { name: 'Items' }).count() + await page.getByRole('table', { name: 'By category' }).count() >= 1, 'the report has no table');
     expect(await page.getByRole('button', { name: /^Clean(?: |$)/ }).count() === 0, 'the report still offers Clean');
     const reportKeys = await page.getByRole('list', { name: 'Keys' }).innerText();
@@ -525,8 +525,8 @@ try {
     await fit(page, 'storage map 1000x640');
     await page.screenshot({ path: `${out}storage-map.png` });
 
-    // The report: where the freed space was, as a ring beside the figures, only when more than one category freed something.
-    const ring = page.getByRole('figure', { name: 'Space freed by category' });
+    // The ring covers all measured categories, including files moved to the Recycle Bin.
+    const ring = page.getByRole('figure', { name: 'Total size by category' });
     await go(page, 'cleanup', 'report');
     await ring.waitFor({ timeout: 5000 }).catch(() => failures.push('the Cleanup report has no ring of its categories'));
     expect(await map.count() === 0, 'a report keeps the map open beside it');

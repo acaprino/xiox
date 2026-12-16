@@ -214,8 +214,13 @@ fn clean_handler(d: &CleanDeps, handler: &str, cancel: &AtomicBool, mut out: Nat
         .set_marker()
         .map_err(|e| format!("{MARKER_NAME} not written: {e}"))
         .and_then(|()| d.reg.set_flag().map_err(|e| format!("{FLAG_NAME} not written: {e}")))
-        .and_then(|()| d.cleanmgr.start().map_err(|e| format!("cleanmgr.exe not started: {e}")))
-        .and_then(|mut child| wait_child(child.as_mut(), cancel, MAX_WAIT, d.sleep));
+        .and_then(|()| {
+            if cancel.load(Ordering::Relaxed) {
+                return Ok(WaitEnd::Cancelled);
+            }
+            let mut child = d.cleanmgr.start().map_err(|e| format!("cleanmgr.exe not started: {e}"))?;
+            wait_child(child.as_mut(), cancel, MAX_WAIT, d.sleep)
+        });
     let removed = guard.finish();
     match ran {
         Ok(WaitEnd::Exited(0)) => {
@@ -625,6 +630,7 @@ mod tests {
         flagged: RefCell<Vec<String>>,
         marker: Cell<bool>,
         flag_set: Cell<bool>,
+        cancel_on_flag: Option<AtomicBool>,
     }
 
     impl UpdateVolumeCaches for FakeReg {
@@ -636,6 +642,9 @@ mod tests {
         }
         fn set_flag(&self) -> Result<(), String> {
             self.flag_set.set(true);
+            if let Some(cancel) = &self.cancel_on_flag {
+                cancel.store(true, Ordering::Relaxed);
+            }
             Ok(())
         }
         fn remove_flag(&self) -> Result<(), String> {
@@ -685,6 +694,7 @@ mod tests {
             flagged: RefCell::new(vec![]),
             marker: Cell::new(false),
             flag_set: Cell::new(false),
+            cancel_on_flag: None,
         };
         let found = analyze(&empty_fs, &reg, &AtomicBool::new(false));
         assert_eq!(found.bytes, 0);
@@ -733,6 +743,7 @@ mod tests {
             flagged: RefCell::new(vec!["Temporary Files".into()]),
             marker: Cell::new(false),
             flag_set: Cell::new(true),
+            cancel_on_flag: None,
         };
         let deps = CleanDeps { fs: &fs, reg: &foreign, cleanmgr: &cm, guard: &guard, sleep: &|_| {} };
         let res = clean(&deps, &found, &AtomicBool::new(false));
@@ -745,10 +756,17 @@ mod tests {
             flagged: RefCell::new(vec![HANDLER.into()]),
             marker: Cell::new(true),
             flag_set: Cell::new(true),
+            cancel_on_flag: None,
         };
         let deps = CleanDeps { fs: &fs, reg: &leftover, cleanmgr: &cm, guard: &guard, sleep: &|_| {} };
         let res = clean(&deps, &found, &AtomicBool::new(false));
         assert_eq!((res.removed, res.failed, cm.started.get()), (1, 0, 1));
         assert!(!leftover.flag_set.get() && !leftover.marker.get());
+
+        let stopped = FakeReg { cancel_on_flag: Some(AtomicBool::new(false)), ..leftover };
+        let deps = CleanDeps { fs: &fs, reg: &stopped, cleanmgr: &cm, guard: &guard, sleep: &|_| {} };
+        let res = clean(&deps, &found, stopped.cancel_on_flag.as_ref().unwrap());
+        assert_eq!((res.removed, cm.started.get()), (0, 1));
+        assert!(!stopped.flag_set.get() && !stopped.marker.get());
     }
 }

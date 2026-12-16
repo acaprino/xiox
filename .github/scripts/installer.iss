@@ -50,6 +50,10 @@ end;
 [Tasks]
 Name: desktopicon; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
+[Dirs]
+; Its presence distinguishes this installation from a portable copy.
+Name: "{app}\profiles"
+
 [Files]
 Source: "{#Source}\*"; Excludes: "\installer\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 

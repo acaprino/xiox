@@ -1147,6 +1147,20 @@ impl CleanupState {
             + self.drive_cleaned.as_ref().map_or(0, |d| d.freed)
     }
 
+    fn has_maintenance(&self) -> bool {
+        self.selected_natives().any(|item| crate::winupdate::always_confirm(item.id))
+    }
+
+    fn selection_size(&self, space: &Space) -> String {
+        if self.has_maintenance() {
+            if space.selected == 0 && space.files == 0 {
+                return "Windows determines space savings during maintenance".into();
+            }
+            return format!("{} measured, plus Windows maintenance", sys::fmt_size(space.selected));
+        }
+        to_delete_text(space.selected, space.files)
+    }
+
     fn status_view(&self, space: &Space) -> StatusView {
         let (busy, cancelling) = (self.busy(), self.cancelling());
         let (badge, text) = match self.clean_view {
@@ -1169,7 +1183,7 @@ impl CleanupState {
             ),
             CleanView::Analyzed => (
                 analysis_title(false, self.clean_end).0.to_string(),
-                to_delete_text(space.selected, space.files),
+                self.selection_size(space),
             ),
             CleanView::Cleaned if busy => (
                 if cancelling { "Cancelling" } else { "Cleaning" }.to_string(),
@@ -1179,7 +1193,17 @@ impl CleanupState {
                 self.report_title().to_string(),
                 self.clean_report.as_ref().map_or_else(
                     || format!("{} freed", sys::fmt_size(self.freed_so_far())),
-                    sys::cleanup_status,
+                    |r| {
+                        let unmeasured = self.native_cleaned.iter().any(|(key, _, result)| {
+                            key.strip_prefix(rules::NATIVE_PREFIX).is_some_and(crate::winupdate::always_confirm)
+                                && !result.done.is_empty()
+                        });
+                        if unmeasured && r.freed_bytes == 0 && r.recycled_bytes == 0 {
+                            "Windows maintenance finished. Space savings were not measured.".into()
+                        } else {
+                            sys::cleanup_status(r)
+                        }
+                    },
                 ),
             ),
         };
@@ -1361,7 +1385,10 @@ impl CleanupState {
             (false, _, true) => "The selected files will be deleted permanently. Review the files listed below. Files that changed or are open for writing will be left in place.",
             (false, _, false) => "The selected files will be deleted permanently. Files in use are left where they are.",
         };
-        let size = if recycling > 0 {
+        let maintenance = self.has_maintenance();
+        let size = if maintenance {
+            self.selection_size(space)
+        } else if recycling > 0 {
             format!(
                 "{} selected ({})",
                 sys::fmt_size(bytes),
@@ -1405,7 +1432,15 @@ impl CleanupState {
         Some(DialogView {
             id: "confirm".into(),
             title: "Start cleaning?".into(),
-            text: vec![text.into()],
+            text: if maintenance {
+                let mut lines = vec!["Windows will run the selected maintenance operations. Review their effects below.".into()];
+                if has_drive || self.confirm_rows.len() > self.selected_natives().filter(|i| crate::winupdate::always_confirm(i.id)).count() {
+                    lines.push(text.into());
+                }
+                lines
+            } else {
+                vec![text.into()]
+            },
             summary,
             permanent,
             rows,

@@ -74,7 +74,7 @@ export function Report({ c, section, report }: { c: Controller; section: Section
         <DescriptionList
           aria-label="Result"
           items={[
-            { name: 'Space freed', value: <Text variant="strong">{formatBytes(report.freedBytes)}</Text> },
+            { name: 'Measured space freed', value: <Text variant="strong">{formatBytes(report.freedBytes)}</Text> },
             report.recycledBytes > 0 && { name: 'Sent to the Recycle Bin', value: formatBytes(report.recycledBytes) },
             { name: 'Files deleted', value: count(report.files) },
             { name: 'Folders deleted', value: count(report.dirs) },
@@ -98,7 +98,7 @@ export function Report({ c, section, report }: { c: Controller; section: Section
                 </TableBody>
               </Table>
               {slices.length === 0 ? null : (
-                <Suspense fallback={null}><CategoryRing slices={slices} freedBytes={report.freedBytes} /></Suspense>
+                <Suspense fallback={null}><CategoryRing slices={slices} /></Suspense>
               )}
             </Grid>
           </Section>

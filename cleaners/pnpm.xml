@@ -4,6 +4,7 @@
   <label>pnpm</label>
   <description>pnpm metadata cache. The native store cleaner verifies packages and indexes together.</description>
   <running type="exe" os="windows" same_user="true">pnpm.exe</running>
+  <running type="exe" os="windows" same_user="true">node.exe</running>
   <option id="cache">
     <label>pnpm metadata cache</label>
     <description>Removes the package metadata cache, the dlx cache and some install checks.</description>
