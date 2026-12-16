@@ -4723,6 +4723,7 @@ dependencies = [
  "trash",
  "windows-sys 0.61.2",
  "winreg",
+ "xiox-git",
  "xiox-model",
  "xiox-scanner",
 ]
@@ -4785,6 +4786,7 @@ dependencies = [
 name = "xiox-git"
 version = "0.7.0"
 dependencies = [
+ "windows-sys 0.61.2",
  "xiox-model",
 ]
 

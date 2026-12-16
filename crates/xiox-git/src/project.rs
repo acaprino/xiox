@@ -299,7 +299,7 @@ pub fn blobs_held(repo: &Path, ids: &[String]) -> Option<HashSet<String>> {
     if partial.code != Some(1) {
         return None;
     }
-    let mut ask = in_repo(repo, &["cat-file", "--batch-check=%(objectname) %(objecttype)", "--buffer"]);
+    let mut ask = in_repo(repo, &["cat-file", "--batch-check=%(objectname) %(objecttype)", "--buffer"])?;
     ask.env("GIT_NO_LAZY_FETCH", "1");
     let out = run_cmd_with(ask, Some((ids.join("\n") + "\n").into_bytes()), TIMEOUT).filter(|o| o.ok)?;
     Some(out.text().lines().filter_map(|l| l.strip_suffix(" blob")).map(str::to_string).collect())

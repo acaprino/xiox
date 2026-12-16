@@ -168,14 +168,24 @@ fn walk(dir: &Path, target: &Target, min_age: u64, now: SystemTime, out: &mut Fo
         if cancel.load(Ordering::Relaxed) {
             break;
         }
-        let Ok((e, md)) = e.and_then(|e| e.metadata().map(|md| (e, md))) else {
-            out.unverified += 1;
-            continue;
+        let (e, md) = match e.and_then(|e| e.metadata().map(|md| (e, md))) {
+            Ok(entry) => entry,
+            Err(error) => {
+                out.unverified += 1;
+                out.verified.refused(dir, error);
+                continue;
+            }
         };
-        if md.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 || md.file_type().is_symlink() {
-            continue; // never follow links or junctions
-        }
         let path = e.path();
+        if md.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 || md.file_type().is_symlink() {
+            if md.is_dir() {
+                out.skipped_dirs += 1;
+            } else {
+                out.unverified += 1;
+            }
+            out.verified.refused(&path, "links and reparse points are excluded");
+            continue;
+        }
         if md.is_dir() {
             if target.recursive {
                 walk(&path, target, min_age, now, out, cancel);
@@ -215,7 +225,13 @@ pub(crate) fn analyze_cancellable(index: usize, only_old_temp: bool, cancel: &At
         let (bytes, count) = sys::recycle_bin_info();
         return Found { bytes, count, ..Default::default() };
     }
-    let mut found = scan_targets(targets_for(index, env), only_old_temp, cancel);
+    let targets = targets_for(index, env);
+    if targets.is_empty() {
+        let mut found = Found { skipped_dirs: 1, ..Default::default() };
+        found.verified.reasons.push(format!("{}: no trusted folder available", cat.name));
+        return found;
+    }
+    let mut found = scan_targets(targets, only_old_temp, cancel);
     found.verify(guard, cancel);
     found
 }
@@ -293,12 +309,14 @@ pub fn clean(index: usize, found: &Found, guard: &Guard, tick: &(dyn Fn(Tick) + 
 }
 
 fn clean_files(found: &Found, guard: &Guard, tick: &(dyn Fn(Tick) + Sync), cancel: &Cancel) -> Cleaned {
-    let (freed, removed, failures, untried) = remove_files_with(
-        &found.files, worker_count(), tick, cancel.flag(),
+    let files = remove_files_with(
+        &found.files, worker_count(), Some(tick), cancel.flag(), usize::MAX,
         &|i, path, _| found.verified.delete_file(i, path, guard).map(|()| true),
     );
-    let mut r = Cleaned { freed, removed, failed: failures.len() as u64, failures, ..Default::default() };
-    r.cancelled = untried > 0;
+    let mut r = Cleaned {
+        freed: files.bytes, removed: files.removed, failed: files.failed, failures: files.failures,
+        cancelled: files.untried > 0, ..Default::default()
+    };
     if r.cancelled {
         return r;
     }
@@ -334,6 +352,9 @@ mod tests {
         let mut env = xiox_rules::Env::default();
         env.0.insert("temp".into(), r"D:\work".into());
         assert!(super::targets_for(1, &env).is_empty());
+        let missing = super::analyze_cancellable(1, true, &std::sync::atomic::AtomicBool::new(false), &env, &xiox_rules::Guard::new(&env));
+        assert_eq!(missing.skipped_dirs, 1);
+        assert!(missing.verified.reasons[0].contains("no trusted folder"));
         env.0.insert("userprofile".into(), r"C:\Users\user".into());
         env.0.insert("localappdata".into(), r"C:\Users\user\AppData\Local".into());
         assert_eq!(super::targets_for(1, &env)[0].dir, std::path::Path::new(r"C:\Users\user\AppData\Local\Temp"));

@@ -597,15 +597,15 @@ fn loose_files_go_folders_and_missing_files_do_not() {
 #[test]
 fn checked_workers_preserve_preview_indices_and_order_failures() {
     let files: Vec<_> = (0..64).map(|i| (PathBuf::from(i.to_string()), 1)).collect();
-    let (bytes, count, failed, untried) = crate::remove_files_with(
-        &files, 4, &|_| {}, &std::sync::atomic::AtomicBool::new(false),
+    let result = crate::remove_files_with(
+        &files, 4, None, &std::sync::atomic::AtomicBool::new(false), 3,
         &|i, path, _| {
             assert_eq!(path, files[i].0);
             if i % 16 == 0 { Err(i.to_string()) } else { Ok(true) }
         },
     );
-    assert_eq!((bytes, count, untried), (60, 60, 0));
-    assert_eq!(failed.into_iter().map(|(_, reason)| reason).collect::<Vec<_>>(), ["0", "16", "32", "48"]);
+    assert_eq!((result.bytes, result.removed, result.untried, result.failed), (60, 60, 0, 4));
+    assert_eq!(result.failures.into_iter().map(|(_, reason)| reason).collect::<Vec<_>>(), ["0", "16", "32"]);
 }
 
 /// «Annulla» before the start: no file is tried and all of them are reported as not attempted.

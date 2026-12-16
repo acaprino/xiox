@@ -627,27 +627,62 @@ pub fn remove_files_parallel(
     tick: &(dyn Fn(Tick) + Sync),
     cancel: &Cancel,
 ) -> (u64, u64, Vec<(PathBuf, String)>, u64) {
-    remove_files_with(files, workers, tick, cancel.flag(), &|_, path, patient| remove_one_file(path, patient))
+    let result = remove_files_with(files, workers, Some(tick), cancel.flag(), usize::MAX,
+        &|_, path, patient| remove_one_file(path, patient));
+    (result.bytes, result.removed, result.failures, result.untried)
 }
 
-/// Execute the caller's checked deletion on the same pool, retaining cancellation and progress.
+#[derive(Default)]
+pub struct FileRemoval {
+    pub bytes: u64,
+    pub removed: u64,
+    pub failed: u64,
+    pub failures: Vec<(PathBuf, String)>,
+    pub untried: u64,
+}
+
+/// Record the first failures in preview order, even when later files finish first.
+fn record_failure(log: &mut Vec<(usize, PathBuf, String)>, limit: usize, i: usize, path: &Path, error: String) {
+    if log.len() < limit {
+        log.push((i, path.to_owned(), error));
+    } else if let Some(last) = log.iter_mut().max_by_key(|entry| entry.0)
+        && i < last.0
+    {
+        *last = (i, path.to_owned(), error);
+    }
+}
+
+/// Rules share a bounded pool across options and need no progress thread per option.
 pub fn remove_files_with(
     files: &[(PathBuf, u64)],
     workers: usize,
-    tick: &(dyn Fn(Tick) + Sync),
+    tick: Option<&(dyn Fn(Tick) + Sync)>,
     cancel: &AtomicBool,
+    failure_limit: usize,
     remove: &(dyn Fn(usize, &Path, bool) -> Result<bool, String> + Sync),
-) -> (u64, u64, Vec<(PathBuf, String)>, u64) {
-    let pool = match pool(workers) {
+) -> FileRemoval {
+    static DEFAULT_POOL: std::sync::OnceLock<Result<rayon::ThreadPool, String>> = std::sync::OnceLock::new();
+    let custom;
+    let threads = if workers == worker_count() {
+        DEFAULT_POOL.get_or_init(|| pool(workers))
+    } else {
+        custom = pool(workers);
+        &custom
+    };
+    let pool = match threads {
         Ok(p) => p,
-        Err(e) => return (0, 0, files.iter().map(|(p, _)| (p.clone(), e.clone())).collect(), 0),
+        Err(e) => return FileRemoval {
+            failed: files.len() as u64,
+            failures: files.iter().take(failure_limit).map(|(p, _)| (p.clone(), e.clone())).collect(),
+            ..Default::default()
+        },
     };
     let progress =
         Progress { total_bytes: files.iter().map(|(_, n)| n).sum(), total_items: files.len(), ..Default::default() };
     let (bytes, count, failures) = (AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0));
     let untried = AtomicU64::new(0);
     let failed: Mutex<Vec<(usize, PathBuf, String)>> = Mutex::new(Vec::new());
-    with_ticker(&progress, tick, || {
+    let work = || {
         pool.install(|| {
             files.par_iter().enumerate().for_each(|(i, (p, len))| {
                 if cancel.load(SeqCst) {
@@ -665,16 +700,26 @@ pub fn remove_files_with(
                     Ok(false) => {}
                     Err(e) => {
                         failures.fetch_add(1, SeqCst);
-                        lock(&failed).push((i, p.clone(), e));
+                        record_failure(&mut lock(&failed), failure_limit, i, p, e);
                     }
                 }
                 progress.done_bytes.fetch_add(*len, SeqCst);
                 progress.done_items.fetch_add(1, SeqCst);
             });
         })
-    });
+    };
+    match tick {
+        Some(tick) => with_ticker(&progress, tick, work),
+        None => work(),
+    }
     let mut failed = failed.into_inner().unwrap_or_else(|e| e.into_inner());
     failed.sort_by_key(|(i, _, _)| *i);
     let failed = failed.into_iter().map(|(_, p, e)| (p, e)).collect();
-    (bytes.into_inner(), count.into_inner(), failed, untried.into_inner())
+    FileRemoval {
+        bytes: bytes.into_inner(),
+        removed: count.into_inner(),
+        failed: failures.into_inner(),
+        failures: failed,
+        untried: untried.into_inner(),
+    }
 }

@@ -668,8 +668,8 @@ pub fn clean_option(
     }
     let bases = rule_bases(opt, env);
     if !found.files.is_empty() {
-        let (bytes, removed, failed, untried) = xiox_cleaner::remove_files_with(
-            &found.files, xiox_cleaner::worker_count(), &|_| {}, cancel,
+        let files = xiox_cleaner::remove_files_with(
+            &found.files, xiox_cleaner::worker_count(), None, cancel, MAX_NOTES,
             &|i, path, _| {
                 if !under_any(path, &bases) {
                     return Err("Not touched, outside the rule's folders".into());
@@ -677,14 +677,14 @@ pub fn clean_option(
                 found.verified.delete_file(i, path, guard).map(|()| true)
             },
         );
-        out.freed = bytes;
-        out.files = removed;
-        out.removed = removed;
-        out.failed = failed.len() as u64;
-        for (path, reason) in failed.into_iter().take(MAX_NOTES) {
+        out.freed = files.bytes;
+        out.files = files.removed;
+        out.removed = files.removed;
+        out.failed = files.failed;
+        for (path, reason) in files.failures {
             out.note(format!("{}: {reason}", path.display()));
         }
-        if untried > 0 || cancel.load(Ordering::Relaxed) {
+        if files.untried > 0 || cancel.load(Ordering::Relaxed) {
             out.note("Cleanup interrupted".into());
             return out;
         }
