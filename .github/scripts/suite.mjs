@@ -21,6 +21,7 @@ const LEGACY_GIT = /name = "imago-shell"\n/;
 const PIN = /(tauri-plugin-sigrid\s*=\s*\{[^}\n]*git\s*=\s*"https:\/\/github\.com\/acaprino\/sigrid"[^}\n]*tag\s*=\s*")v[^"]+(")/;
 const text = (path) => readFileSync(path, 'utf8').replace(/\r\n/g, '\n');
 const run = (cmd, args, cwd) => execFileSync(cmd, args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] });
+const exec = (cmd, args, cwd) => execFileSync(cmd, args, { cwd, stdio: ['ignore', 'ignore', 'inherit'] });
 const tracked = (pattern) => run('git', ['ls-files', '-z', pattern]).split('\0').filter(Boolean);
 
 const latest = new Map();
@@ -61,7 +62,7 @@ for (const manifest of tracked('*package.json')) {
   delete lock.packages?.['node_modules/@acaprino/imago'];
   delete lock.dependencies?.['@acaprino/imago'];
   writeFileSync(lockPath, JSON.stringify(lock, null, 2) + '\n');
-  run('npm', ['install', '--package-lock-only', '--ignore-scripts', '--no-audit', '--no-fund'], dir === '.' ? undefined : dir);
+  exec('npm', ['install', '--package-lock-only', '--ignore-scripts', '--no-audit', '--no-fund'], dir === '.' ? undefined : dir);
   const after = JSON.parse(readFileSync(lockPath, 'utf8'));
   for (const [name] of pins) {
     const entry = after.packages?.[`node_modules/${name}`];
@@ -80,9 +81,9 @@ for (const lockPath of tracked('*Cargo.lock')) {
   const dir = dirname(lockPath);
   const cwd = dir === '.' ? undefined : dir;
   if (FROM_GIT.test(current)) {
-    run('cargo', ['update', '-p', CRATE], cwd);
+    exec('cargo', ['update', '-p', CRATE], cwd);
   } else if (LEGACY_GIT.test(current)) {
-    run('cargo', ['metadata', '--format-version', '1'], cwd);
+    exec('cargo', ['metadata', '--format-version', '1'], cwd);
   } else {
     continue;
   }

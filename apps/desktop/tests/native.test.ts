@@ -37,7 +37,7 @@ test('the window is the shell\'s: built by tauri-plugin-sigrid::shell from the w
   assert.match(rust, /launch\(&instance_dir\(fake\), false\)/, 'one running copy, the crate\'s');
   assert.match(rust, /\.plugin\(tauri_plugin_dialog::init\(\)\)/, 'the folder and save dialogs open from Rust');
   for (const gone of ['shell.rs', 'chrome.rs', 'desktop.rs', 'single_instance.rs']) assert.ok(!exists(`src-tauri/src/${gone}`), `${gone} is the crate's now`);
-  assert.doesNotMatch(rust, /glass_window_config|guard_navigation_with_scheme|load_state|save_state|(?<![\w])(desktop|shell|chrome)::/, 'no 0.4.1 glue is left');
+  assert.doesNotMatch(rust, /glass_window_config|guard_navigation_with_scheme|load_state|save_state|(?<!tauri_plugin_sigrid::)(?<![\w])(desktop|shell|chrome)::/, 'no 0.4.1 glue is left');
 });
 
 test('the capabilities: the nine permissions of the shell\'s window and sigrid:shell, both listed in tauri.conf.json', () => {
