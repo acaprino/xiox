@@ -4,8 +4,8 @@ name: Release publish
 # over as an artifact named release-<what it built> (release-desktop, release-android ...); two builds never give a
 # file of the same name. Nothing is published when a build failed: release.yml does not start this job then. The
 # release is the one release-plan.yml described: a release of main is published once; a pre-release of develop
-# replaces the files of the one of the same commit, and the ten newest are kept, with their tags. This file is the same in every
-# app of the suite.
+# replaces the files of the one of the same commit, and the ten newest are kept, with their tags. This file is the same
+# in every app of the suite.
 
 on:
   workflow_call:
@@ -45,24 +45,116 @@ jobs:
             exit $LASTEXITCODE
           }
 
-          # A run again on the same commit replaces the files of its pre-release in place: the old ones stay until the
-          # new ones are there, and a file this run did not make goes.
-          $assets = gh release view $release.tag --repo $repo --json assets --jq '.assets[].name' 2>$null
-          if ($LASTEXITCODE -eq 0) {
-            gh release upload $release.tag @($files.FullName) --repo $repo --clobber
-            if ($LASTEXITCODE) { exit 1 }
-            gh release edit $release.tag --repo $repo --title $release.title --notes-file "$env:RUNNER_TEMP/notes.md" --prerelease
-            if ($LASTEXITCODE) { exit 1 }
-            foreach ($name in @($assets | Where-Object { $_ -and $_ -notin $files.Name })) {
-              gh release delete-asset $release.tag $name --repo $repo --yes
-              if ($LASTEXITCODE) { exit 1 }
+          function Set-AssetName($assetId, $name) {
+            gh api "repos/$repo/releases/assets/$assetId" --method PATCH --raw-field "name=$name" --silent
+            if ($LASTEXITCODE) { throw "Could not name asset $assetId $name" }
+          }
+
+          function Remove-Asset($assetId) {
+            gh api "repos/$repo/releases/assets/$assetId" --method DELETE --silent
+            if ($LASTEXITCODE) { throw "Could not remove asset $assetId" }
+          }
+
+          # A killed runner cannot execute catch. If the generation still has uploads under
+          # staging names, roll back its public names, even on a different commit's prerelease.
+          $releases = gh api "repos/$repo/releases?per_page=100" --paginate --jq '.[] | {id, tag_name, prerelease, draft, assets}'
+          if ($LASTEXITCODE) { throw 'Could not list existing releases.' }
+          $releases = @($releases | ForEach-Object { $_ | ConvertFrom-Json })
+          foreach ($oldRelease in $releases) {
+            if (!$oldRelease.prerelease -or $oldRelease.draft -or $oldRelease.tag_name -cnotlike 'dev-*') { continue }
+            $interrupted = @($oldRelease.assets | ForEach-Object {
+              if ($_.name -cmatch '^suite-upload-([0-9]+-[0-9]+)-[0-9]+\.pending$') { $Matches[1] }
+            })
+            foreach ($asset in ($oldRelease.assets | Sort-Object updated_at -Descending)) {
+              if ($asset.name -cmatch '^suite-backup-([0-9]+-[0-9]+)-([0-9]+)-(.+)\.pending$') {
+                $generation, $number, $publicName = $Matches[1], $Matches[2], $Matches[3]
+                $public = $oldRelease.assets | Where-Object name -CEQ $publicName
+                if ($public) {
+                  if ($generation -cnotin $interrupted) { continue }
+                  $stagedName = "suite-upload-$generation-$number.pending"
+                  Set-AssetName $public.id $stagedName
+                  $public.name = $stagedName
+                }
+                Set-AssetName $asset.id $publicName
+                $asset.name = $publicName
+              }
             }
+            $leftovers = @($oldRelease.assets | Where-Object {
+              $_.name -cmatch '^suite-(upload-[0-9]+-[0-9]+-[0-9]+|backup-[0-9]+-[0-9]+-[0-9]+-.+)\.pending$'
+            })
+            foreach ($asset in $leftovers) { Remove-Asset $asset.id }
+            $oldRelease.assets = @($oldRelease.assets | Where-Object { $_.id -notin $leftovers.id })
+          }
+
+          # Upload and verify a full replacement before changing the published asset names.
+          $previous = $releases | Where-Object tag_name -CEQ $release.tag | Select-Object -First 1
+          if ($previous) {
+            if (-not $previous.prerelease) { throw "Refusing to replace assets of the full release $($release.tag)" }
+            $generation = "${env:GITHUB_RUN_ID}-${env:GITHUB_RUN_ATTEMPT}"
+            $stage = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/uploads-$generation"
+            $number = 0
+            $uploads = foreach ($file in $files) {
+              $number++
+              $stagedName = "suite-upload-$generation-$number.pending"
+              $stagedPath = Join-Path $stage.FullName $stagedName
+              Copy-Item -LiteralPath $file.FullName -Destination $stagedPath
+              [pscustomobject]@{
+                Number = $number; Name = $file.Name; StagedName = $stagedName
+                Path = $stagedPath; Size = $file.Length
+                Digest = 'sha256:' + (Get-FileHash -LiteralPath $stagedPath -Algorithm SHA256).Hash.ToLowerInvariant()
+              }
+            }
+            gh release upload $release.tag @($uploads.Path) --repo $repo
+            if ($LASTEXITCODE) { throw 'Replacement upload failed. Published asset names are intact.' }
+            # The first publish may have been interrupted while the release was still a draft.
+            # Fetch by ID so staged files are visible in both states.
+            $uploaded = gh api "repos/$repo/releases/$($previous.id)"
+            if ($LASTEXITCODE) { throw 'Could not verify the replacement release assets.' }
+            $uploaded = ($uploaded | ConvertFrom-Json).assets
+            $replacements = foreach ($file in $uploads) {
+              $asset = $uploaded | Where-Object name -CEQ $file.StagedName
+              if (-not $asset -or $asset.state -ne 'uploaded' -or $asset.size -ne $file.Size -or
+                  ($asset.digest -and $asset.digest -ne $file.Digest)) {
+                throw "Replacement was not verified for $($file.Name). Published asset names are intact."
+              }
+              [pscustomobject]@{ File = $file; Asset = $asset }
+            }
+
+            $saved = @()
+            $promoted = @()
+            try {
+              foreach ($replacement in $replacements) {
+                $file = $replacement.File
+                $oldAsset = $previous.assets | Where-Object name -CEQ $file.Name
+                if ($oldAsset) {
+                  $saved += $oldAsset
+                  Set-AssetName $oldAsset.id "suite-backup-$generation-$($file.Number)-$($file.Name).pending"
+                }
+                $promoted += $replacement
+                Set-AssetName $replacement.Asset.id $file.Name
+              }
+            } catch {
+              $problem = $_
+              foreach ($item in $promoted) {
+                try { Set-AssetName $item.Asset.id $item.File.StagedName } catch { Write-Warning $_ }
+              }
+              foreach ($item in $saved) {
+                try { Set-AssetName $item.id $item.name } catch { Write-Warning $_ }
+              }
+              throw $problem
+            }
+            # Only remove older assets once every new file is available under its final name.
+            foreach ($asset in $previous.assets) {
+              Remove-Asset $asset.id
+            }
+            gh release edit $release.tag --repo $repo --title $release.title --notes-file "$env:RUNNER_TEMP/notes.md" --prerelease --draft=false
+            if ($LASTEXITCODE) { exit 1 }
           } else {
             gh release create $release.tag @($files.FullName) @options --prerelease
             if ($LASTEXITCODE) { exit 1 }
           }
 
-          $old = gh release list --repo $repo --limit 200 --json tagName,createdAt | ConvertFrom-Json |
+          $old = gh release list --repo $repo --limit 200 --exclude-drafts --json tagName,createdAt | ConvertFrom-Json |
             Where-Object tagName -like 'dev-*' | Sort-Object createdAt -Descending | Select-Object -Skip 10
           foreach ($one in $old) {
             gh release delete $one.tagName --repo $repo --yes --cleanup-tag
