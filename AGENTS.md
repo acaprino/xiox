@@ -164,7 +164,7 @@
 
 ## One look for the whole suite (the owner's rule, 2026-11-23)
 
-Every app of the suite (Daodan, Xiox, Shinatama, Mukade, Muro and the others on Sigrid) has the same look and feel:
+Every app of the suite (Daodan, Xiox, Mukade, Muro and the others on Sigrid) has the same look and feel:
 the same surfaces, shadows, spacing, type and motion, and the same component for the same need. What is the app's own
 is its layout, which follows its functions, its accent and its icon.
 

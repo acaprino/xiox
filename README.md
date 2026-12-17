@@ -201,7 +201,6 @@ Xiox sits next to the other tools built on the same ideas: local first, readable
 |---|---|
 | **[Mukade](https://github.com/acaprino/mukade)** | move a coding-agent session between Claude Code, Codex, OpenCode and Pi |
 | **[Daodan](https://github.com/acaprino/daodan)** | a verifiable map of the code and an evidence-bound review for coding agents |
-| **Shinatama** | a local terminal runtime that hosts and orchestrates coding-agent harnesses |
 
 ## Status and license
 
