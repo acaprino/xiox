@@ -2,7 +2,7 @@
 // asks for). A setting is not a decision about the window, so it is not a dialog. The theme is the palette's (light, dark and the
 // system's, the same three commands in every app), so there is no switch for it here; glass is the person's choice, in a window of its
 // own only, and it applies at once.
-import { useGlass, useMotionChoice, useSoundChoice, useWindow } from '@acaprino/imago';
+import { useGlass, useMotionChoice, useSoundChoice, useWindow } from '@acaprino/sigrid/shell';
 import { MotionChoice, SoundSettings, useCommandPalette } from '@acaprino/sigrid/assemblies';
 import { SettingRow } from '@acaprino/sigrid/components';
 import { Panel } from '@acaprino/sigrid/layout';

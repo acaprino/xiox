@@ -5,7 +5,6 @@
       "cargo-workspace": ".",
       "prepare": ["npm ci"],
       "checks": [
-        "npx imago-check",
         "npx --no sigrid-check apps/desktop/src",
         "npx tsc --noEmit",
         "npm test",

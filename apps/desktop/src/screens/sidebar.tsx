@@ -3,7 +3,7 @@
 // asks Rust for its own) and the pages of Settings. Its head is the name of the list and its count; its rows have an icon (the initials
 // of the category, as the rail shows them) and, at the end, how much each adds up to.
 import { useState } from 'react';
-import type { SidebarState } from '@acaprino/imago';
+import type { SidebarState } from '@acaprino/sigrid/shell';
 import { Avatar, Checkbox, Count, Icon, Text } from '@acaprino/sigrid/primitives';
 import { NavItem, Sidebar, SidebarGroup, SidebarRow } from '@acaprino/sigrid/layout';
 import type { Controller } from '../controller.ts';

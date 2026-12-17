@@ -1,7 +1,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 //! The Xiox window (Tauri). The page draws what Rust sends and sends intents back; this crate is the
 //! thin layer between the two: `Backend` (the engine behind `xiox_core::app::Core`, or the fixtures in
-//! debug builds), the commands and the `xiox:view` event the view pump emits. The window itself is `imago-shell`'s
+//! debug builds), the commands and the `xiox:view` event the view pump emits. The window itself is `tauri-plugin-sigrid::shell`'s
 //! (`plugin`, `open_main`, `on_run_event`, `single_instance`): its material and theme, its place, Snap Layouts, the
 //! navigation guard, the title and the taskbar, and WebView2 recovery. What is left here is the folder the shell keeps its
 //! files in, the drop of a folder on the window (`dropped`) and the keyboard after a native dialog (`focus`).
@@ -18,13 +18,13 @@ mod real;
 mod sentinel;
 
 use backend::{Backend, BackendState};
-use imago_shell::single_instance::{Launch, launch};
-use imago_shell::{
-    DARK_GROUND, LIGHT_GROUND, Material, Options, on_run_event, open_main, plugin, show_main,
-};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use tauri::{Emitter, Manager, WindowEvent};
+use tauri_plugin_sigrid::shell::single_instance::{Launch, launch};
+use tauri_plugin_sigrid::shell::{
+    DARK_GROUND, LIGHT_GROUND, Material, Options, on_run_event, open_main, plugin, show_main,
+};
 use xiox_core::app::{Core, CoreOptions};
 use xiox_core::pump::{ViewSink, pump_channel, spawn_pump};
 use xiox_core::view::SectionView;
@@ -118,7 +118,7 @@ fn real_backend(
     Arc::new(real::RealBackend::new(core, sentinel))
 }
 
-/// The files the shell keeps in its folder (imago-shell 1.4): the window's place, its theme and its glass.
+/// The files the shell keeps in its folder: the window's place, its theme and its glass.
 const SHELL_FILES: [&str; 3] = ["window.json", "window-theme", "window-material"];
 
 /// The folder the shell keeps the window theme, the glass and the window's place in: the program's folder, beside `pref.json`, so

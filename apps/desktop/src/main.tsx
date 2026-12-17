@@ -1,7 +1,7 @@
 // Xiox on the shell: its identity, its screens, and nothing else. The frame, the palette, the notices, the look and the window are
-// Imago's (docs/design-file.md of @acaprino/imago); the parts of every screen are Sigrid's.
+// Sigrid's desktop shell (@acaprino/sigrid/shell); the parts of every screen are Sigrid's.
 import '@acaprino/sigrid/styles.css';
-import { defineApp, startApp } from '@acaprino/imago';
+import { defineApp, startApp } from '@acaprino/sigrid/shell';
 import { Xiox } from './screens/xiox.tsx';
 
 const XIOX = defineApp({

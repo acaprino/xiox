@@ -1,7 +1,7 @@
 // The content of a section: its panel (the title, what is chosen, Details and Options; under them the search and the layout of the list) and in it the
 // list, the report that replaces it, or what stands in its place: nothing to show (with the action that starts the work), a wait, an error.
 import { useEffect, useMemo, useRef, useState, type Ref } from 'react';
-import { useFocusKept } from '@acaprino/imago';
+import { useFocusKept } from '@acaprino/sigrid/shell';
 import { useMedia } from '@acaprino/sigrid';
 import { Combobox, Empty, SearchField } from '@acaprino/sigrid/components';
 import { Panel } from '@acaprino/sigrid/layout';
