@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { accentedAction, analysed, barActions, disabledReason, emptyAction, flatToggle, inspectorKind, keptColumns, layoutChoice, listRoom, panelOptions, storageAddDevAction, type Widths } from '../src/policy.ts';
+import { accentedAction, analysed, barActions, disabledReason, emptyAction, flatToggle, inspectorKind, keptColumns, layoutChoice, listRoom, noticeCount, panelOptions, storageAddDevAction, type Widths } from '../src/policy.ts';
 import type { ActionView, DialogView, OptionView, SectionView } from '../src/types.ts';
 
 const action = (id: string, enabled: boolean, label = id): ActionView => ({ id, label, key: null, enabled, primary: false });
@@ -104,8 +104,14 @@ test('the panel that was asked for opens only where it has something to show', (
     ['cleanup', 'report', 'map', null], ['cleanup', 'report', 'details', null],
   ];
   for (const [section, name, asked, kind] of cases) assert.equal(inspectorKind(asked, state(section, name)), kind, `${section}:${name} asked ${asked}`);
-  assert.equal(inspectorKind('warnings', { ...state('cleanup', 'analyzed'), warnings: ['A browser is open.'] }), 'warnings');
-  assert.equal(inspectorKind('warnings', { ...state('cleanup', 'analyzed'), warnings: [] }), null);
+  // The notices are a notice of the view, a warning of the analysis or the profile that is cleaned: any one opens the panel, none closes it.
+  const quiet = { ...state('cleanup', 'analyzed'), notices: [], warnings: [] };
+  assert.equal(noticeCount(quiet), 0);
+  assert.equal(inspectorKind('notices', quiet), null);
+  assert.equal(inspectorKind('notices', { ...quiet, warnings: ['A browser is open.'] }), 'notices');
+  assert.equal(inspectorKind('notices', { ...quiet, notices: [{ tone: 'warn', text: '68 entries could not be read.', more: [] }] }), 'notices');
+  assert.equal(inspectorKind('notices', quiet, 'Cleaning the profile of another user.'), 'notices');
+  assert.equal(noticeCount({ ...quiet, warnings: ['A browser is open.'] }, 'Cleaning the profile of another user.'), 2);
 });
 
 test('the accent is on an action that can be pressed: the start of the work until something is found, then the primary one', () => {

@@ -186,6 +186,8 @@ pub struct CleanupState {
     catalog_changed: bool,
     rule_cleaned: Vec<(String, String, rules::RuleCleaned)>,
     rule_search: String,
+    /// The drive whose «All drives» folders the list shows (`None`: every drive's). Like the search, it only narrows what is shown.
+    drive_filter: Option<char>,
     /// Voci native (Appunti, DNS…): selezione `native:<id>` in `rule_sel`.
     natives: Vec<native::NativeItem>,
     native_found: Vec<(String, String, native::NativeFound)>,
@@ -302,6 +304,7 @@ impl CleanupState {
             catalog_changed: false,
             rule_cleaned: vec![],
             rule_search: String::new(),
+            drive_filter: None,
             natives,
             native_found: vec![],
             native_cleaned: vec![],
@@ -1156,7 +1159,7 @@ impl CleanupState {
         for row in &ids {
             self.set_chosen(row, on);
         }
-        if !on && self.rule_search.trim().is_empty() {
+        if !on && self.rule_search.trim().is_empty() && self.drive_filter.is_none() {
             self.drive_selected.clear();
         }
         self.save();
@@ -1253,6 +1256,14 @@ impl CleanupState {
     /// never refused.
     pub fn set_search(&mut self, text: &str) {
         self.rule_search = text.to_string();
+    }
+
+    /// The drive filter of the «All drives» folders: like the search it only changes what is shown, so it is
+    /// never refused. Anything that is not a letter shows every drive.
+    pub fn set_drive(&mut self, letter: Option<char>) {
+        self.drive_filter = letter
+            .filter(char::is_ascii_alphabetic)
+            .map(|letter| letter.to_ascii_uppercase());
     }
 
     fn loading_rules(&self) -> bool {

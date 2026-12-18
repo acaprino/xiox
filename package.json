@@ -1,6 +1,6 @@
 {
   "name": "xiox",
-  "version": "0.8.1",
+  "version": "0.9.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -16,8 +16,7 @@
     "smoke": "node apps/desktop/tests/smoke.mjs"
   },
   "dependencies": {
-    "@acaprino/imago": "https://github.com/acaprino/imago/releases/download/v0.0.7/acaprino-imago-0.0.7.tgz",
-    "@acaprino/sigrid": "https://github.com/acaprino/sigrid/releases/download/v0.0.41/acaprino-sigrid-0.0.41.tgz",
+    "@acaprino/sigrid": "https://github.com/acaprino/sigrid/releases/download/v0.0.58/acaprino-sigrid-0.0.58.tgz",
     "@tauri-apps/api": "2.12.4",
     "react": "19.3.1",
     "react-dom": "19.3.1"
@@ -29,25 +28,5 @@
     "playwright": "1.63.0",
     "typescript": "7.0.2",
     "vite": "8.3.5"
-  },
-  "imago": {
-    "agents": [],
-    "src": [
-      "apps/desktop/src",
-      "apps/desktop/index.html"
-    ],
-    "tests": [
-      "apps/desktop/tests"
-    ],
-    "cargo": "apps/desktop/src-tauri/Cargo.toml",
-    "app": "xiox",
-    "icons": {
-      "apps/desktop/src-tauri/icons/32x32.png": "32x32.png",
-      "apps/desktop/src-tauri/icons/128x128.png": "128x128.png",
-      "apps/desktop/src-tauri/icons/128x128@2x.png": "256x256.png",
-      "apps/desktop/src-tauri/icons/icon.png": "icon.png",
-      "apps/desktop/src-tauri/icons/icon.ico": "icon.ico",
-      "crates/xiox-cli/icon.ico": "icon.ico"
-    }
   }
 }

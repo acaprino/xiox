@@ -1,7 +1,7 @@
 // The keys of the app's own, decided apart from the screens so that node can test them: the keys of the list, the action that a key
 // asks of a view, the keys the foot names, and the hold a confirmation keeps on Enter and Space for a moment after it opens.
 // The commands themselves are Sigrid's `useCommand` (src/screens/commands.tsx): they give the keys of the window (`a` Analyze, `s` the
-// order, `i` Details, `o` Options, `m` Map, Escape) their names in the palette (Ctrl+K), and the shell's views and look come with the shell.
+// order, `i` Details, `o` Options, `m` Map, `n` Notices, Escape) their names in the palette (Ctrl+K), and the shell's views and look come with the shell.
 // Enter is never a command: it presses the focused button, and on the list it presses the primary action (`listKey`).
 
 import type { ActionView, SectionView } from './types.ts';
@@ -21,6 +21,7 @@ export const COMMAND = {
   details: 'xiox.details',
   options: 'xiox.options',
   map: 'xiox.map',
+  notices: 'xiox.notices',
   escape: 'xiox.escape',
 } as const;
 

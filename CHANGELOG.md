@@ -3,6 +3,12 @@
 One section per release, newest first: `## <version>` and what changed for whoever uses the app. The section of the
 version the files hold is the release's notes on GitHub; the pull request into main is refused without it.
 
+## 0.9.0
+
+- **Only the list over the list.** The notes a section showed above its list (warnings, limits, timings) are now in a panel at the side: **Notices** in the header says how many there are and opens them (key `n`). In Cleanup they no longer take half of the window.
+- **Cleanup can be filtered by drive.** A drive picker beside the search narrows the **All drives** folders to one drive. It appears when the folders found are on more than one drive; a folder ticked on another drive stays ticked.
+- The window and its frame now come from Sigrid's own desktop shell, at Sigrid 0.0.58.
+
 ## 0.8.1
 
 - **Cleanup → Analyze** is faster: it checks the categories, the rules and the files it finds side by side instead of one at a time. What it finds and what Clean deletes do not change.

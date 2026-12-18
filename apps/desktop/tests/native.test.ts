@@ -1,7 +1,7 @@
 // The desktop rules a later edit could quietly undo, checked on the files without running the window: the window is built by the
-// plugin of imago-shell, its capabilities, native dialogs owned by the window, and the title and taskbar the page tells the shell. The
-// rules of Sigrid and Imago (no class, style or stylesheet of the app's own, the names Imago removed, one version of Imago) are
-// sigrid-check's and imago-check's. What the running window does is checked by hand (docs/xiox-desktop.md) and by the Verify workflow.
+// shell module of tauri-plugin-sigrid, its capabilities, native dialogs owned by the window, and the title and taskbar the page tells the shell. The
+// rules of Sigrid (no class, style or stylesheet of the app's own) are sigrid-check's.
+// What the running window does is checked by hand (docs/xiox-desktop.md) and by the Verify workflow.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -22,13 +22,13 @@ test('a button, a field or a row is named: a text or an aria-label, never the re
   for (const words of ['all ticked', 'some ticked', 'none ticked']) assert.ok(sidebar.includes(words), `the tick state is said in words: ${words}`);
 });
 
-test('the window is the shell\'s: built by imago-shell from the window main, with no transparency and no effects of the app\'s own', () => {
+test('the window is the shell\'s: built by tauri-plugin-sigrid::shell from the window main, with no transparency and no effects of the app\'s own', () => {
   const main = config.app.windows.find((window) => window.label === 'main');
   assert.equal(main?.create, false, 'the plugin builds it in setup, once every service is managed');
   assert.equal(main?.decorations, false, 'the title bar is the shell\'s');
   for (const key of ['transparent', 'backgroundColor', 'windowEffects', 'visible'] as const) assert.equal(main?.[key], undefined, `${key} is the crate\'s: the material is Options::material, the visibility its own`);
   const rust = file('src-tauri/src/main.rs');
-  assert.match(rust, /\.plugin\(plugin\(\)\)/, 'the plugin of imago-shell');
+  assert.match(rust, /\.plugin\(plugin\(\)\)/, 'the desktop shell plugin of tauri-plugin-sigrid');
   assert.match(rust, /open_main\(app\.handle\(\), options\)\?/, 'the window is opened with its options');
   assert.match(rust, /material: MATERIAL/, 'its ground');
   assert.match(rust, /const MATERIAL: Material = Material::Opaque \{\s*dark: DARK_GROUND,\s*light: LIGHT_GROUND,?\s*\}/, 'is the look\'s, opaque until the person chooses glass');
@@ -37,10 +37,10 @@ test('the window is the shell\'s: built by imago-shell from the window main, wit
   assert.match(rust, /launch\(&instance_dir\(fake\), false\)/, 'one running copy, the crate\'s');
   assert.match(rust, /\.plugin\(tauri_plugin_dialog::init\(\)\)/, 'the folder and save dialogs open from Rust');
   for (const gone of ['shell.rs', 'chrome.rs', 'desktop.rs', 'single_instance.rs']) assert.ok(!exists(`src-tauri/src/${gone}`), `${gone} is the crate's now`);
-  assert.doesNotMatch(rust, /glass_window_config|guard_navigation_with_scheme|load_state|save_state|(?<![\w])(desktop|shell|chrome)::/, 'no 0.4.1 glue is left');
+  assert.doesNotMatch(rust, /glass_window_config|guard_navigation_with_scheme|load_state|save_state|(?<!tauri_plugin_sigrid::)(?<![\w])(desktop|shell|chrome)::/, 'no 0.4.1 glue is left');
 });
 
-test('the capabilities: the nine permissions of the shell\'s window and imago-shell:default, both listed in tauri.conf.json', () => {
+test('the capabilities: the nine permissions of the shell\'s window and sigrid:shell, both listed in tauri.conf.json', () => {
   assert.deepEqual(config.app.security.capabilities, ['main', 'shell']);
   const main = JSON.parse(file('src-tauri/capabilities/main.json')) as { windows: string[]; permissions: string[] };
   assert.deepEqual(main.windows, ['main']);
@@ -50,7 +50,7 @@ test('the capabilities: the nine permissions of the shell\'s window and imago-sh
     'core:window:allow-start-dragging', 'core:window:allow-toggle-maximize',
   ]);
   const shell = JSON.parse(file('src-tauri/capabilities/shell.json')) as { windows: string[]; permissions: string[] };
-  assert.deepEqual(shell.permissions, ['imago-shell:default']);
+  assert.deepEqual(shell.permissions, ['sigrid:shell']);
   assert.deepEqual(shell.windows, ['main']);
   assert.doesNotMatch(file('src-tauri/tauri.conf.json'), /zoomHotkeysEnabled/, 'zoom is the page\'s job (Sigrid\'s useZoom): engine zoom is off');
 });

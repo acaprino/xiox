@@ -8,7 +8,7 @@ import { actionCommandId, actionForKey, actionKeys, COMMAND } from '../commands.
 import type { Controller } from '../controller.ts';
 import { actionIntent, buttonIntent } from '../intents.ts';
 import { hasMap } from '../maps.ts';
-import { panelOptions } from '../policy.ts';
+import { noticeCount, panelOptions } from '../policy.ts';
 import type { ActionView, SectionView } from '../types.ts';
 
 /** The one action of the view with this id, as a command with the key Rust gave it: a disabled action answers no key. */
@@ -56,6 +56,7 @@ export function useXioxCommands(c: Controller): void {
   useCommand({ id: COMMAND.sortReverse, label: 'Turn the order round', group: 'List', keys: 'Shift+S', icon: <Icon name="moveUp" />, when: listed, run: () => c.cycleSort(true) });
   useCommand({ id: COMMAND.details, label: 'Show the details of the row', group: 'List', keys: 'i', icon: <Icon name="info" />, when: listed, checked: c.ui.inspector === 'details', run: () => c.toggleInspector('details') });
   useCommand({ id: COMMAND.map, label: 'Show the list as a map', group: 'List', keys: 'm', icon: <Icon name="stats" />, when: listed && hasMap(view), checked: c.ui.inspector === 'map', run: () => c.toggleInspector('map') });
+  useCommand({ id: COMMAND.notices, label: 'Show the notices of the section', group: 'List', keys: 'n', icon: <Icon name="alert" />, when: listed && noticeCount(view, c.app?.profileMismatch ?? null) > 0, checked: c.ui.inspector === 'notices', run: () => c.toggleInspector('notices') });
   useCommand({ id: COMMAND.options, label: 'Show the options of the section', group: 'List', keys: 'o', icon: <Icon name="settings" />, when: listed && panelOptions(view).length > 0, checked: c.ui.inspector === 'options', run: () => c.toggleInspector('options') });
   useCommand({ id: COMMAND.escape, label: 'Cancel or close', group: 'List', keys: 'Escape', run: () => escape(c) });
 }

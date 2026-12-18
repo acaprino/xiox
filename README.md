@@ -122,7 +122,7 @@ xiox observe C:\work\sampleapp --mcp           # a read-only MCP server on stdio
 | **Programs** | removes desktop programs and Microsoft Store apps completely: their uninstaller first, then what they left behind, reviewed and backed up; with the tray's recording on, also everything an installation created |
 | **Settings** | `Appearance` (theme, glass, motion, sound), `Confirmations`, `Sentinel` (the tray icon: `Keep Xiox in the tray`, `Start with Windows`, `Watch for growth`, `Record installations`, `Clean automatically`) and `About Xiox` |
 
-The look and the frame are the suite's (Imago's shell, Sigrid's components): the views in the title bar, the categories or lists of the view in a sidebar, and the details of the selected row, the options and a map of the list in a panel at the side (`i`, `o`, `m`). It is dark until you choose light, with the switch in the title bar or the palette (`Ctrl+K`). It is English only.
+The look and the frame are Sigrid's (`@acaprino/sigrid/shell` and Sigrid's components): the views in the title bar, the categories or lists of the view in a sidebar, and the details of the selected row, the options and a map of the list in a panel at the side (`i`, `o`, `m`). It is dark until you choose light, with the switch in the title bar or the palette (`Ctrl+K`). It is English only.
 
 <p align="center">
   <img src="docs/assets/screenshots/developers.png" alt="The Developers section: projects with their build folders" width="100%">
@@ -201,7 +201,6 @@ Xiox sits next to the other tools built on the same ideas: local first, readable
 |---|---|
 | **[Mukade](https://github.com/acaprino/mukade)** | move a coding-agent session between Claude Code, Codex, OpenCode and Pi |
 | **[Daodan](https://github.com/acaprino/daodan)** | a verifiable map of the code and an evidence-bound review for coding agents |
-| **Shinatama** | a local terminal runtime that hosts and orchestrates coding-agent harnesses |
 
 ## Status and license
 

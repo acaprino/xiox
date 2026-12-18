@@ -723,6 +723,69 @@ fn mixed_confirmation_shows_drive_files_on_page_one_before_catalog_rows() {
 }
 
 #[test]
+fn the_drive_filter_narrows_the_folders_and_keeps_what_is_ticked() {
+    let folder = |path: &str| Group {
+        folder: PathBuf::from(path),
+        kind: Kind::Logs,
+        count: 1,
+        bytes: 42,
+        files: vec![File {
+            path: PathBuf::from(path).join("crash.log"),
+            identity: "id".into(),
+            bytes: 42,
+        }],
+        system_area: false,
+        unverified: 0,
+        limited_bytes: None,
+    };
+    let mut state = state_for(PathBuf::from(r"D:\Empty"));
+    state.clean_end = Some(CleanEnd::Done);
+    state.clean_view = CleanView::Analyzed;
+    state.drive_scan_id = 1;
+    state.drive_ran = true;
+    state.drive_found = Scan {
+        groups: vec![folder(r"C:\App"), folder(r"D:\App"), folder(r"\\?\d:\Other")],
+        ..Scan::default()
+    };
+    let folders = |state: &CleanupState| -> Vec<String> {
+        let mut ids: Vec<String> = state
+            .view(false)
+            .rows
+            .iter()
+            .filter(|row| row.id.starts_with("drive:"))
+            .map(|row| row.id.clone())
+            .collect();
+        ids.sort();
+        ids
+    };
+
+    let view = state.view(false);
+    assert_eq!(view.drive, None);
+    assert_eq!(
+        view.drives.iter().map(|d| d.id.as_str()).collect::<Vec<_>>(),
+        ["C", "D"]
+    );
+    assert_eq!(folders(&state).len(), 3);
+
+    state.toggle("drive:1:0").unwrap();
+    state.set_drive(Some('d'));
+    assert_eq!(state.view(false).drive, Some('D'));
+    assert_eq!(folders(&state), ["drive:1:1", "drive:1:2"]);
+    // Clearing the boxes of what is shown leaves the folder ticked on the drive that is not shown.
+    state.toggle("drive:1:1").unwrap();
+    state.select_all(false).unwrap();
+    state.set_drive(None);
+    assert_eq!(folders(&state).len(), 3);
+    assert!(state.drive_selected.contains(&0));
+    assert!(!state.drive_selected.contains(&1));
+
+    // A drive the next analysis finds nothing on stays a choice while it is the chosen one.
+    state.set_drive(Some('E'));
+    assert!(folders(&state).is_empty());
+    assert!(state.view(false).drives.iter().any(|d| d.id == "E"));
+}
+
+#[test]
 fn disabling_drive_options_prunes_selections_and_hides_rows() {
     let mut state = state_for(PathBuf::from(r"D:\Empty"));
     state.clean_view = CleanView::Analyzed;

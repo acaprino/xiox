@@ -1,7 +1,7 @@
 // The report that replaces the list when a clean has finished (or was cancelled): what was freed, what was skipped or failed, and each
 // item. It is drawn from the ReportView alone; the page adds the headings and the number formatting, and beside the categories' figures a
 // ring of their shares (`charts.tsx`) where more than one freed something.
-import { Fragment, lazy, Suspense } from 'react';
+import { Fragment } from 'react';
 import { useMedia } from '@acaprino/sigrid';
 import { Disclosure, DescriptionList, Note } from '@acaprino/sigrid/components';
 import { Button, Grid, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Text, TextList, Column, Section } from '@acaprino/sigrid/primitives';
@@ -13,8 +13,7 @@ import { categorySlices } from '../maps.ts';
 import type { ReportLine, ReportView, SectionId } from '../types.ts';
 import { Notice, noteTone } from './notices.tsx';
 
-/** The ring comes with Sigrid's charts, which the window does not wait for: they load when a chart is first shown. */
-const CategoryRing = lazy(() => import('./charts.tsx').then((charts) => ({ default: charts.CategoryRing })));
+import { CategoryRing } from './charts.tsx';
 
 const count = (n: number): string => n.toLocaleString('en-US');
 
@@ -104,7 +103,7 @@ export function Report({ c, section, report }: { c: Controller; section: Section
                 </TableBody>
               </Table>
               {slices.length === 0 ? null : (
-                <Suspense fallback={null}><CategoryRing slices={slices} /></Suspense>
+                <CategoryRing slices={slices} />
               )}
             </Grid>
           </Section>

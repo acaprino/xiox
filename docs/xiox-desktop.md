@@ -110,7 +110,7 @@ interrupted (see [Cleanup](#cleanup)). A window started with `--only-root` does 
 
 ## The window
 
-The window is the shell of the suite (Imago, on Sigrid's parts), with Xiox's own screens in it: the amber of Xiox is its only
+The window is Sigrid's desktop shell (`@acaprino/sigrid/shell`, on Sigrid's parts), with Xiox's own screens in it: the amber of Xiox is its only
 accent, the views are tabs in the title bar and the buttons of the view are under the content. The title bar is the shell's: drag it
 to move the window, double-click it to maximize, use its minimize, maximize and close buttons (hovering maximize offers the Windows
 11 snap layouts), the switch of light and dark, and `Commands` (`Ctrl`+`K`). The window is opaque, in the ground of the look, until
@@ -262,7 +262,7 @@ until you answer `Add`; anything that is not a folder only gets a message saying
 
 **Theme.** Light or dark with the switch of the title bar, or with the three commands of the palette (`Ctrl`+`K`): `Light`, `Dark` and
 the system's look, which follows the Windows theme, title bar included; the choice is kept for the next start. The accents are fixed
-(the amber of Xiox): a deliberate choice, not a gap. The palette is the suite's (its contrasts are tested in Imago), so the window
+(the amber of Xiox): a deliberate choice, not a gap. The palette is Sigrid's (with verified contrast), so the window
 does not follow the system's accent colour. What follows the system is what accessibility needs: the high-contrast (forced colours)
 themes, reduced motion and the text size.
 

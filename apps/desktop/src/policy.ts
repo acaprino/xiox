@@ -29,12 +29,20 @@ export function panelOptions(view: Pick<SectionView, 'nav' | 'section' | 'option
 }
 
 /**
- * What the inspector shows of this view: what the person asked for, unless there is nothing of it here (the warnings of an
- * analysis that has none, the map of a list with no sizes, anything beside a report, which has the whole content).
+ * How many notices the section has: what Rust says about the view, the warnings of its analysis and, where the cleaned profile is
+ * not the signed-in one (`profile`), that warning. They are never over the list: the header counts them and the inspector shows them.
  */
-export function inspectorKind(asked: UiState['inspector'], view: Pick<SectionView, 'rows' | 'report' | 'warnings'>): UiState['inspector'] {
+export function noticeCount(view: Pick<SectionView, 'notices' | 'warnings'>, profile: string | null = null): number {
+  return view.notices.length + view.warnings.length + (profile === null ? 0 : 1);
+}
+
+/**
+ * What the inspector shows of this view: what the person asked for, unless there is nothing of it here (the notices of a
+ * section that has none, the map of a list with no sizes, anything beside a report, which has the whole content).
+ */
+export function inspectorKind(asked: UiState['inspector'], view: Pick<SectionView, 'rows' | 'report' | 'notices' | 'warnings'>, profile: string | null = null): UiState['inspector'] {
   if (view.report !== null) return null;
-  if ((asked === 'warnings' && view.warnings.length === 0) || (asked === 'map' && !hasMap(view))) return null;
+  if ((asked === 'notices' && noticeCount(view, profile) === 0) || (asked === 'map' && !hasMap(view))) return null;
   return asked;
 }
 

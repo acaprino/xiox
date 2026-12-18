@@ -3,7 +3,7 @@
 // asks Rust for its own) and the pages of Settings. Its head is the name of the list and its count; its rows have an icon (the initials
 // of the category, as the rail shows them) and, at the end, how much each adds up to.
 import { useState } from 'react';
-import type { SidebarState } from '@acaprino/imago';
+import type { SidebarState } from '@acaprino/sigrid/shell';
 import { Avatar, Checkbox, Count, Icon, Text } from '@acaprino/sigrid/primitives';
 import { NavItem, Sidebar, SidebarGroup, SidebarRow } from '@acaprino/sigrid/layout';
 import type { Controller } from '../controller.ts';
@@ -44,20 +44,6 @@ function Categories({ c, view, state }: { c: Controller; view: SectionView; stat
           >{item.name}</NavItem>
         );
       })}
-    </SidebarGroup>
-  );
-}
-
-/** The warnings of the analysis: a row under the categories (it stays, as an icon, on the rail) that opens them aside. */
-function Warnings({ c, view, state }: { c: Controller; view: SectionView; state: SidebarState }) {
-  return (
-    <SidebarGroup>
-      <NavItem
-        icon={<Icon name="alert" />}
-        aria-pressed={c.ui.inspector === 'warnings'}
-        end={<Count value={view.warnings.length} label="warnings" />}
-        onClick={() => { state.onOpenChange(false); c.toggleInspector('warnings'); }}
-      >Warnings</NavItem>
     </SidebarGroup>
   );
 }
@@ -123,7 +109,6 @@ export function SectionSidebar({ c, state }: { c: Controller; state: SidebarStat
   return (
     <Sidebar aria-label={title} header={head(title, count)} {...state}>
       {view.nav.length > 0 ? <Categories c={c} view={view} state={state} /> : null}
-      {view.warnings.length > 0 ? <Warnings c={c} view={view} state={state} /> : null}
       {kinds ? <Kinds c={c} view={view} /> : null}
     </Sidebar>
   );

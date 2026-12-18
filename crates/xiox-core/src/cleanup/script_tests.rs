@@ -179,7 +179,7 @@ fn apply(st: &mut CleanupState, intent: CleanupIntent) -> Result<(), String> {
         // The script's own note: a search is outside the table, the list is not filtered by the mock.
         // The filtering the real list does is tested in `intent_tests`; here it would hide the rows the
         // later steps tick.
-        CleanupIntent::Search { .. } => Ok(()),
+        CleanupIntent::Search { .. } | CleanupIntent::SetDrive { .. } => Ok(()),
         CleanupIntent::Analyze => st.analyze(notifier()),
         CleanupIntent::OpenConfirm => st.request_clean(),
         CleanupIntent::SetAck { on } => st.set_ack(on),

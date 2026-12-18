@@ -110,6 +110,17 @@ impl Space {
     }
 }
 
+/// The letter of the drive a folder is on, read from its text so that it holds for any path (a test's too).
+fn folder_drive(folder: &Path) -> Option<char> {
+    let text = folder.to_string_lossy();
+    let text = text.strip_prefix(r"\\?\").unwrap_or(&text);
+    let mut chars = text.chars();
+    match (chars.next(), chars.next()) {
+        (Some(letter), Some(':')) if letter.is_ascii_alphabetic() => Some(letter.to_ascii_uppercase()),
+        _ => None,
+    }
+}
+
 /// The label of the clean action and the first line of its confirmation: «Clean 8 items».
 fn clean_label(items: usize) -> String {
     format!("Clean {}", sys::plural(items, "item", "items"))
@@ -205,8 +216,8 @@ impl CleanupState {
             notices: self.notices_view(&space),
             warnings: Vec::new(),
             actions: self.actions_view(),
-            drive: None,
-            drives: Vec::new(),
+            drive: self.drive_filter,
+            drives: self.drive_choices(),
             share_of: None,
             search: (!busy && report.is_none()).then(|| SearchView {
                 placeholder: "Search all categories".into(),
@@ -346,18 +357,45 @@ impl CleanupState {
             .collect()
     }
 
-    fn drive_matches(&self) -> Vec<(usize, &global::Group)> {
-        if !self.drive_prefs.enabled {
-            return Vec::new();
-        }
-        let query = self.rule_search.trim().to_lowercase();
+    /// The «All drives» folders the options keep, whatever the search and the drive filter say.
+    fn drive_groups(&self) -> impl Iterator<Item = (usize, &global::Group)> + '_ {
         self.drive_found
             .groups
             .iter()
             .enumerate()
-            .filter(|(_, group)| {
-                self.drive_prefs.includes(group.kind)
+            .filter(move |(_, group)| {
+                self.drive_prefs.enabled
+                    && self.drive_prefs.includes(group.kind)
                     && group.visible(self.drive_prefs.review_only)
+            })
+    }
+
+    /// The drives the «All drives» folders are on, for the filter beside the search; the chosen one stays
+    /// among them when a new analysis finds nothing on it. One drive is no choice.
+    fn drive_choices(&self) -> Vec<ChoiceItem> {
+        let letters: std::collections::BTreeSet<char> = self
+            .drive_groups()
+            .filter_map(|(_, group)| folder_drive(&group.folder))
+            .chain(self.drive_filter)
+            .collect();
+        if letters.len() < 2 && self.drive_filter.is_none() {
+            return Vec::new();
+        }
+        letters
+            .into_iter()
+            .map(|letter| ChoiceItem {
+                id: letter.to_string(),
+                label: format!("{letter}:"),
+            })
+            .collect()
+    }
+
+    fn drive_matches(&self) -> Vec<(usize, &global::Group)> {
+        let query = self.rule_search.trim().to_lowercase();
+        self.drive_groups()
+            .filter(|(_, group)| {
+                self.drive_filter
+                    .is_none_or(|letter| folder_drive(&group.folder) == Some(letter))
                     && (query.is_empty()
                         || group
                             .folder

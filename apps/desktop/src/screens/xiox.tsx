@@ -1,9 +1,9 @@
-// The window of Xiox: Imago's `AppWindow` with Xiox's views, and in its regions what each view says. The controller (src/controller.ts)
+// The window of Xiox: Sigrid's `AppWindow` with Xiox's views, and in its regions what each view says. The controller (src/controller.ts)
 // holds what the page remembers and asks Rust; this file puts it in the shell's regions and tells the window what the shell cannot know:
 // the section in its title and the job on its taskbar button.
 import { focusCurrent } from '@acaprino/sigrid';
 import { useEffect, useMemo, useRef } from 'react';
-import { AppWindow, useNotify, useWindow, type AppView } from '@acaprino/imago';
+import { AppWindow, useNotify, useWindow, type AppView } from '@acaprino/sigrid/shell';
 import { Empty, Note } from '@acaprino/sigrid/components';
 import { Button, Progress, Text } from '@acaprino/sigrid/primitives';
 import { Controller, type ViewId } from '../controller.ts';

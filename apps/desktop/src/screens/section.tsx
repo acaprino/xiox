@@ -1,20 +1,19 @@
-// The content of a section: its panel (the title, what is chosen, Details and Options; under them the search and the layout of the list) and in it the
+// The content of a section: its panel (the title, what is chosen, Notices, Details and Options; under them the search and the layout of the list) and in it the
 // list, the report that replaces it, or what stands in its place: nothing to show (with the action that starts the work), a wait, an error.
 import { useEffect, useMemo, useRef, useState, type Ref } from 'react';
-import { useFocusKept } from '@acaprino/imago';
+import { useFocusKept } from '@acaprino/sigrid/shell';
 import { useMedia } from '@acaprino/sigrid';
 import { Combobox, Empty, SearchField } from '@acaprino/sigrid/components';
 import { Panel } from '@acaprino/sigrid/layout';
-import { Button, Cell, Icon, Progress, Tooltip, type IconName } from '@acaprino/sigrid/primitives';
+import { Button, Cell, Count, Icon, Progress, Tooltip, type IconName } from '@acaprino/sigrid/primitives';
 import type { Controller } from '../controller.ts';
 import { actionIntent, optionIntent, searchIntent } from '../intents.ts';
 import { hasMap } from '../maps.ts';
-import { disabledReason, emptyAction, flatToggle, layoutChoice, panelOptions, storageAddDevAction } from '../policy.ts';
+import { disabledReason, emptyAction, flatToggle, layoutChoice, noticeCount, panelOptions, storageAddDevAction } from '../policy.ts';
 import { foldedGroups, searching, shownRows } from '../state.ts';
 import type { AppInfo, SectionView } from '../types.ts';
 import { useAfter, useListRoom } from './hooks.ts';
 import { List } from './list.tsx';
-import { Notice, ProfileNote } from './notices.tsx';
 import { Report } from './report.tsx';
 
 const SEARCH_DELAY_MS = 150;
@@ -43,9 +42,10 @@ function Search({ c, view, field }: { c: Controller; view: SectionView; field: R
   );
 }
 
+/** The drive the list is of: Storage's drives, the drives of Developers' results, and in Cleanup the drives of the «All drives» folders. */
 function DrivePicker({ c, view, insideFolder }: { c: Controller; view: SectionView; insideFolder: boolean }) {
   const storage = view.section === 'storage';
-  if (!storage && view.section !== 'developers') return null;
+  if (!storage && view.section !== 'developers' && view.section !== 'cleanup') return null;
 
   const options = storage
     ? view.nav.filter((item) => item.id.startsWith('drive:')).map((item) => ({ value: item.id, label: item.name }))
@@ -67,7 +67,7 @@ function DrivePicker({ c, view, insideFolder }: { c: Controller; view: SectionVi
           const value = next ?? all;
           if (value === chosen) return;
           if (storage) void c.send('storage', { kind: 'select', target: value });
-          else void c.send('developers', { kind: 'setDrive', letter: value === all ? null : value });
+          else void c.send(view.section, { kind: 'setDrive', letter: value === all ? null : value });
         }}
       />
     </Cell>
@@ -79,15 +79,15 @@ function DrivePicker({ c, view, insideFolder }: { c: Controller; view: SectionVi
  * icon alone, named by its label and its key (Sigrid's `Tooltip`, which a disabled button does not show), so that four tools do not
  * run onto two lines beside the title.
  */
-function HeaderTool({ label, hint, icon, keys, pressed, compact, disabled = false, onClick }: {
-  label: string; hint: string; icon: IconName; keys?: string; pressed: boolean; compact: boolean; disabled?: boolean; onClick: () => void;
+function HeaderTool({ label, hint, icon, keys, count, pressed, compact, disabled = false, onClick }: {
+  label: string; hint: string; icon: IconName; keys?: string; count?: number; pressed: boolean; compact: boolean; disabled?: boolean; onClick: () => void;
 }) {
   if (!compact) {
-    return <Button variant="ghost" size="sm" aria-pressed={pressed} disabled={disabled} title={keys ? `${hint} (${keys})` : hint} onClick={onClick}><Icon name={icon} />{label}</Button>;
+    return <Button variant="ghost" size="sm" aria-pressed={pressed} disabled={disabled} title={keys ? `${hint} (${keys})` : hint} onClick={onClick}><Icon name={icon} />{label}{count === undefined ? null : <Count value={count} />}</Button>;
   }
   return (
-    <Tooltip label={label} {...(keys ? { shortcut: keys } : {})}>
-      <Button variant="ghost" size="icon-sm" aria-label={label} aria-pressed={pressed} disabled={disabled} onClick={onClick}><Icon name={icon} /></Button>
+    <Tooltip label={count === undefined ? label : `${label}: ${count}`} {...(keys ? { shortcut: keys } : {})}>
+      <Button variant="ghost" size="icon-sm" aria-label={count === undefined ? label : `${label}: ${count}`} aria-pressed={pressed} disabled={disabled} onClick={onClick}><Icon name={icon} /></Button>
     </Tooltip>
   );
 }
@@ -104,6 +104,7 @@ export function SectionScreen({ c, app, view, field }: { c: Controller; app: App
   const groups = view.rows.filter((r) => r.kind === 'group');
   const anyOpen = groups.some((g) => !folded.has(g.id));
   const hasOptions = panelOptions(view).length > 0;
+  const notices = noticeCount(view, app?.profileMismatch ?? null);
   const addDev = blank ? null : storageAddDevAction(view);
   const up = view.section === 'storage' ? view.actions.find((a) => a.id === 'up') : undefined;
   const browse = view.section === 'storage' ? view.actions.find((a) => a.id === 'browseDrive') : undefined;
@@ -128,8 +129,6 @@ export function SectionScreen({ c, app, view, field }: { c: Controller; app: App
 
   const tools = (
     <>
-      {app?.profileMismatch ? <ProfileNote text={app.profileMismatch} /> : null}
-      {view.notices.map((notice, at) => <Notice key={`${at}:${notice.text}`} notice={notice} />)}
       <DrivePicker c={c} view={view} insideFolder={up !== undefined} />
       {browse ? (
         <Button variant="outline" size="sm" disabled={!browse.enabled || c.drivePending(view.section)}
@@ -162,6 +161,10 @@ export function SectionScreen({ c, app, view, field }: { c: Controller; app: App
       actions={
         <>
           {wide ? flatTool(true) : null}
+          {notices > 0 ? (
+            <HeaderTool label="Notices" icon="alert" keys="n" count={notices} hint="What this section says about its list: warnings, limits, timings" compact={compact}
+              pressed={ui.inspector === 'notices'} onClick={() => c.toggleInspector('notices')} />
+          ) : null}
           <HeaderTool label="Details" icon="info" keys="i" hint="The details of the selected row" compact={compact}
             pressed={ui.inspector === 'details'} onClick={() => c.toggleInspector('details')} />
           {hasMap(view) ? (

@@ -1,14 +1,17 @@
-// The inspector (Sigrid's, not modal): what the content header's `Details` (`i`), `Map` (`m`) and `Options` (`o`) open. Details are the
+// The inspector (Sigrid's, not modal): what the content header's `Notices` (`n`), `Details` (`i`), `Map` (`m`) and `Options` (`o`) open. The
+// notices are what the section says about its list (Rust's notices, the warnings of the analysis, the profile that is cleaned): they are
+// here, never over the list. Details are the
 // facts of the row the selection is on (item, files, size, level, mode, why) and any free lines; the map is the list as a whole and the
 // weight of its parts (`charts.tsx`), beside the list it follows; Options are the section's options, a form that saves itself. The
 // shell closes it with Escape and tells the page (`onOpenChange`). The width the person drags it to is kept.
-import { lazy, Suspense } from 'react';
 import { DescriptionList, Note } from '@acaprino/sigrid/components';
 import { Column, Text, TextList } from '@acaprino/sigrid/primitives';
 import { Inspector } from '@acaprino/sigrid/layout';
 import type { Controller } from '../controller.ts';
 import { inspectorKind, panelOptions } from '../policy.ts';
 import type { RowView, SectionView } from '../types.ts';
+import { ListMap } from './charts.tsx';
+import { Notice, ProfileNote } from './notices.tsx';
 import { OptionControl } from './options.tsx';
 
 const NUMBERS = new Set(['files', 'size']);
@@ -30,18 +33,22 @@ function Details({ row }: { row: RowView }) {
   );
 }
 
-/** The map comes with Sigrid's charts, which the window does not wait for: they load when a chart is first shown. */
-const ListMap = lazy(() => import('./charts.tsx').then((charts) => ({ default: charts.ListMap })));
-
-const TITLES = { details: 'Details', options: 'Options', warnings: 'Warnings', map: 'Map' } as const;
+const TITLES = { details: 'Details', options: 'Options', notices: 'Notices', map: 'Map' } as const;
 
 export function SectionInspector({ c, view, row }: { c: Controller; view: SectionView; row: RowView | null }) {
-  const kind = inspectorKind(c.ui.inspector, view);
+  const profile = c.app?.profileMismatch ?? null;
+  const kind = inspectorKind(c.ui.inspector, view, profile);
   const options = panelOptions(view);
   return (
     <Inspector title={TITLES[kind ?? 'details']} open={kind !== null} storageKey="xiox.inspector" onOpenChange={(open) => { if (!open) c.closeInspector(); }}>
-      {kind === 'warnings' ? <TextList items={view.warnings.map((line, at) => <Text key={`${at}:${line}`} pre>{line}</Text>)} /> : null}
-      {kind === 'map' ? <Suspense fallback={null}><ListMap c={c} view={view} /></Suspense> : null}
+      {kind === 'notices' ? (
+        <Column gap="md">
+          {profile === null ? null : <ProfileNote text={profile} />}
+          {view.notices.map((notice, at) => <Notice key={`${at}:${notice.text}`} notice={notice} />)}
+          {view.warnings.length === 0 ? null : <TextList items={view.warnings.map((line, at) => <Text key={`${at}:${line}`} pre>{line}</Text>)} />}
+        </Column>
+      ) : null}
+      {kind === 'map' ? <ListMap c={c} view={view} /> : null}
       {kind === 'details' ? (
         row === null
           ? <Text variant="muted">Select a row to see its details: paths, files in use, why.</Text>

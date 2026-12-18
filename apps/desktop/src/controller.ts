@@ -258,7 +258,7 @@ export class Controller {
     this.relaid();
   }
 
-  /** The inspector on the details of the focused row, the section's options, the analysis' warnings or the map of the list; the same one again closes it. */
+  /** The inspector on the details of the focused row, the section's options, its notices or the map of the list; the same one again closes it. */
   toggleInspector(kind: NonNullable<UiState['inspector']>): void {
     this.ui.inspector = this.ui.inspector === kind ? null : kind;
     this.changed();
