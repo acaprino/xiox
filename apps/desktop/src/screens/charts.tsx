@@ -1,6 +1,5 @@
 // The page's charts, composed of Sigrid's (`@acaprino/sigrid/chart`): the list as a map, in the inspector, and the ring of a report's
-// categories. They are a module of their own so that entry, and Recharts under it, is loaded when a chart is first shown and not with
-// the window (`lazy` in `inspector.tsx` and `report.tsx`). What they show is decided in `maps.ts`.
+// categories. They are imported with the screens (Sigrid's R15: a part is there before it is first shown). What they show is decided in `maps.ts`.
 import { useMemo } from 'react';
 import { useMedia } from '@acaprino/sigrid';
 import { PieChart, Treemap } from '@acaprino/sigrid/chart';
