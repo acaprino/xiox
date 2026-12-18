@@ -396,10 +396,10 @@ pub struct SectionView {
     pub actions: Vec<ActionView>,
     #[serde(deserialize_with = "required")]
     pub search: Option<SearchView>,
-    /// The active Developers drive, if the results are scoped to one volume.
+    /// The active drive of Developers or of Cleanup's «All drives» folders, if the results are scoped to one volume.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drive: Option<char>,
-    /// Drive choices from the Developers analysis, including additional roots found in its results.
+    /// Drive choices from the analysis of Developers (including additional roots found in its results) or of Cleanup's «All drives».
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub drives: Vec<ChoiceItem>,
     /// The size the list's shares are of (in Storage, the drive's): a map of the list gives each part its share of it, as
@@ -440,6 +440,8 @@ pub enum CleanupIntent {
     SetDriveScan { on: bool },
     SetDriveType { target: DriveScanKind, on: bool },
     Search { text: String },
+    /// The drive whose «All drives» folders the list shows; `None` shows every drive's.
+    SetDrive { letter: Option<char> },
     Analyze,
     OpenConfirm,
     SetAck { on: bool },

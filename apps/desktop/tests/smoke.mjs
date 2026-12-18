@@ -369,10 +369,10 @@ try {
     await settle(page);
     expect(await page.getByRole('row', { name: /node_modules/ }).count() >= 1, 'the caret did not show the folders of the project');
     await fit(page, 'developers expanded');
-    // The analysis' warnings are not over the list: a row of the sidebar opens them aside, and closes them.
+    // The analysis' warnings are not over the list: Notices in the header opens them aside, and closes them.
     const warned = page.getByText(/OpenCode sessions could not be read/);
     expect(await warned.count() === 0, 'a warning of the analysis shows over the list');
-    const warnings = page.getByRole('button', { name: /^Warnings/ });
+    const warnings = page.getByRole('button', { name: /^Notices/ });
     await warnings.click();
     await warned.first().waitFor({ timeout: 3000 }).catch(() => failures.push('the warnings did not open aside'));
     await fit(page, 'developers warnings');
