@@ -39,5 +39,5 @@ export function useListRoom(c: Controller, view: SectionView): ListRoom {
   const docks = useMedia('(width >= 1000px)');
   const roomyBeside = useMedia('(width >= 1200px)');
   const widest = useMedia('(width >= 1440px)');
-  return listRoom({ roomy, docks, roomyBeside, widest }, inspectorKind(c.ui.inspector, view) !== null);
+  return listRoom({ roomy, docks, roomyBeside, widest }, inspectorKind(c.ui.inspector, view, c.app?.profileMismatch ?? null) !== null);
 }

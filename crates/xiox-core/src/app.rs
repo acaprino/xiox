@@ -297,6 +297,10 @@ impl Core {
                 st.set_search(&text);
                 Ok(())
             }
+            CleanupIntent::SetDrive { letter } => {
+                st.set_drive(letter);
+                Ok(())
+            }
             CleanupIntent::Analyze => st.analyze(n),
             CleanupIntent::OpenConfirm => st.open_or_skip_confirm(n, confirmed),
             CleanupIntent::SetAck { on } => st.set_ack(on),
