@@ -513,6 +513,7 @@ fn confirmation_texts_follow_section_and_mode() {
         mode: RemoveMode::Recycle,
         selected: 1,
         others: None,
+        copies: vec![],
     };
     assert_eq!(confirm_button(&one), "Delete 1 session");
     let three = Confirm {

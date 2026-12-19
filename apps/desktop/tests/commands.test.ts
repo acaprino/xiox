@@ -71,10 +71,12 @@ test('the footer lists the list\'s keys, the sort and each action with its key, 
       assert.equal(entries(section, state), `Esc:Close ${actionCommandId(analyze)}`);
     }
   }
-  for (const [section, state] of [['storage', 'drive'], ['storage', 'highlights'], ['developers', 'copies']] as const) {
+  for (const [section, state] of [['storage', 'drive'], ['storage', 'highlights']] as const) {
     assert.ok(!entries(section, state).includes('Space'), `${section}:${state} has no box: Space is not named`);
   }
   assert.ok(entries('cleanup', 'idle').includes('Space:Tick'));
+  assert.ok(entries('developers', 'copies').includes('Space:Tick'), 'a clone that can go has a box');
+  assert.ok(!entries('developers', 'copies').includes('Enter:'), 'Enter is not named while Remove waits for a tick');
   assert.equal(footerEntries(viewWith('cleanup')).length, 3, 'with no rows and no action: the keys that move and fold, and the sort');
 });
 

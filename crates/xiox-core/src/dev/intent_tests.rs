@@ -2224,7 +2224,7 @@ fn replays_the_developers_steps_of_the_shared_script() {
     );
 }
 
-// ───────────────────────────── Copies (look only) ─────────────────────────────
+// ───────────────────────────── Copies ─────────────────────────────
 
 fn copy_listed(
     path: &str,
@@ -2337,7 +2337,7 @@ fn with_copies() -> DevState {
 }
 
 #[test]
-fn copies_are_listed_under_their_project_without_boxes() {
+fn copies_are_listed_under_their_project_with_a_box_on_each_clone_that_can_go() {
     let v = with_copies().view(false);
     assert_eq!(v.title, "Copies");
     assert_eq!(
@@ -2352,36 +2352,204 @@ fn copies_are_listed_under_their_project_without_boxes() {
         (head.kind, head.name.as_str(), head.sub.as_deref()),
         (RowKind::Header, "supads", Some("github.com/a/supads"))
     );
-    assert_eq!(head.check, Check::None);
-    let rows: Vec<(&str, &str, bool)> = v.rows[1..]
+    assert_eq!(head.check, Check::None, "each copy is chosen by itself");
+    let rows: Vec<(&str, &str, Check, bool)> = v.rows[1..]
         .iter()
-        .map(|r| (r.name.as_str(), r.cells[0].as_str(), r.enabled))
+        .map(|r| (r.name.as_str(), r.cells[0].as_str(), r.check, r.enabled))
         .collect();
     assert_eq!(
         rows,
         [
-            ("supads-copy", "no own work", true),
-            ("supads-fork", "has own work", false),
-            ("supads-odd", "not checked", false),
-            ("supads-work", "97% the same files", true)
+            ("supads-copy", "no own work", Check::Off, true),
+            ("supads-fork", "has own work", Check::None, false),
+            ("supads-odd", "not checked", Check::None, false),
+            ("supads-work", "97% the same files", Check::None, false)
         ]
-    );
-    assert!(
-        v.rows.iter().all(|r| r.check == Check::None),
-        "nothing can be ticked"
     );
     assert_eq!(v.rows[1].sub.as_deref(), Some(r"D:\x\supads-copy"));
     assert_eq!(
         v.rows[2].why.as_deref(),
         Some("has commits or changes the project does not have")
     );
+    assert_eq!(v.rows[4].why.as_deref(), Some(COPY_WITHOUT_GIT));
     assert_eq!(v.rows[4].level, Some(LevelView::Danger));
     assert!(!v.bulk);
-    assert!(
-        !v.actions.iter().any(|a| a.id == "clean"),
-        "no clean button"
+    let clean = action(&v, "clean");
+    assert_eq!((clean.label.as_str(), clean.enabled), ("Remove", false));
+    assert_eq!(
+        v.footer.as_deref(),
+        Some(format!("Selected in Copies: {} · 0 copies", sys::fmt_size(0)).as_str())
     );
-    assert_eq!(v.footer, None);
+}
+
+#[test]
+fn a_clone_is_ticked_by_itself_and_the_other_copies_say_why_not() {
+    let mut st = with_copies();
+    let ids: Vec<String> = st.view(false).rows.iter().map(|r| r.id.clone()).collect();
+    st.toggle(&ids[1]).unwrap();
+    let v = st.view(false);
+    assert_eq!(v.rows[1].check, Check::On);
+    assert_eq!(st.selection(), (1, 1, 40));
+    assert_eq!(v.nav[2].note.as_deref(), Some("1 copy selected"));
+    let clean = action(&v, "clean");
+    assert_eq!(
+        (clean.label.as_str(), clean.enabled),
+        ("Remove 1 copy", true)
+    );
+    assert_eq!(
+        v.footer.as_deref(),
+        Some(format!("Selected in Copies: {} · 1 copy", sys::fmt_size(40)).as_str())
+    );
+
+    assert_eq!(
+        err(st.toggle(&ids[2])),
+        "has commits or changes the project does not have"
+    );
+    assert_eq!(err(st.toggle(&ids[4])), COPY_WITHOUT_GIT);
+    assert_eq!(err(st.toggle(&ids[0])), NOTHING_UNDER_HEADING);
+    assert_eq!(err(st.select_all(true)), COPIES_ONE_BY_ONE);
+    assert_eq!(
+        err(st.toggle("p:a")),
+        unknown_row("p:a"),
+        "a row of another list"
+    );
+
+    st.toggle(&ids[1]).unwrap();
+    assert_eq!(st.selection(), (0, 1, 0));
+    assert_eq!(st.view(false).rows[1].check, Check::Off);
+}
+
+/// The cleanup worker of the copies' tests: reports each copy it was given as skipped, with the mode as the reason.
+fn clean_copies_echo(job: DevCleanJob, out: Outbox<DevMsg>) {
+    let mut done = DevCleaned::new();
+    for (_, chosen) in &job.copies {
+        for key in &chosen.keys {
+            done.report
+                .skipped
+                .push((PathBuf::from(key), format!("{:?}", job.mode)));
+        }
+    }
+    out.send(DevMsg::Cleaned(done));
+}
+
+#[test]
+fn removing_a_copy_asks_to_read_its_warning_then_hands_the_engine_choice_to_the_job() {
+    let mut st = with_copies().with_workers(DevWorkers {
+        scan: scan_none,
+        clean: clean_copies_echo,
+    });
+    let row = st.view(false).rows[1].id.clone();
+    st.toggle(&row).unwrap();
+    st.open_copies_confirm(xiox_app::now_ms(), |_| None);
+    let v = st.view(false);
+    let d = v.dialog.as_ref().expect("the confirmation");
+    assert_eq!(d.title, "Remove the selected copies?");
+    assert_eq!(
+        d.text[0],
+        confirm_text(Section::Copies, RemoveMode::Recycle)
+    );
+    let label = "supads · copy supads-copy".to_string();
+    assert_eq!(
+        d.rows,
+        [(
+            format!("{label}\n{}", r"D:\x\supads-copy"),
+            sys::fmt_size(40)
+        )]
+    );
+    assert_eq!(d.cautions, [(label, COPY_CAUTION.to_string())]);
+    assert_eq!((d.ack, d.remember), (Some(false), None), "never skipped");
+    assert_eq!(button(d, "clean").label, "Remove 1 copy");
+    assert!(!d.permanent);
+    assert_eq!(err(st.confirm(notifier(), false)), NOT_READY);
+
+    st.set_ack(true).unwrap();
+    st.confirm(notifier(), false).unwrap();
+    assert!(st.cancel.is_some(), "a cleanup of copies can be cancelled");
+    finish(&mut st);
+    let key = xiox_model::path_key(Path::new(r"D:\x\supads-copy"));
+    assert_eq!(
+        st.cleaned.as_ref().unwrap().report.skipped,
+        [(PathBuf::from(key), "Recycle".to_string())]
+    );
+}
+
+#[test]
+fn a_recycle_bin_too_small_for_the_copies_offers_only_permanently() {
+    let mut st = with_copies().with_workers(DevWorkers {
+        scan: scan_none,
+        clean: clean_copies_echo,
+    });
+    let row = st.view(false).rows[1].id.clone();
+    st.toggle(&row).unwrap();
+    st.open_copies_confirm(xiox_app::now_ms(), |_| Some(10));
+    assert_eq!(st.confirm.as_ref().unwrap().shortfall, [('D', 40, 10)]);
+    st.set_ack(true).unwrap();
+    assert_eq!(err(st.confirm(notifier(), false)), PERMANENT_ONLY);
+    st.confirm(notifier(), true).unwrap();
+    finish(&mut st);
+    assert_eq!(
+        st.cleaned.as_ref().unwrap().report.skipped[0].1,
+        "Permanent"
+    );
+}
+
+#[test]
+fn an_old_analysis_opens_no_confirmation_of_copies() {
+    let mut st = with_copies();
+    let row = st.view(false).rows[1].id.clone();
+    st.toggle(&row).unwrap();
+    st.open_copies_confirm(xiox_app::now_ms() + 31 * 60 * 1000, |_| None);
+    assert!(st.confirm.is_none());
+    assert_eq!(st.notice.as_deref(), Some(STALE_SCAN));
+}
+
+#[test]
+fn the_engine_outcome_of_copies_fills_the_report() {
+    let path = PathBuf::from(r"D:\x\supads-copy");
+    let item = |outcome| xiox_project::OutcomeItem {
+        key: xiox_model::path_key(&path),
+        path: Some(path.clone()),
+        category: xiox_project::Category::Copies,
+        method: xiox_project::Method::RecycleBin,
+        outcome,
+    };
+    let done = xiox_project::CleanOutcome {
+        schema: xiox_project::SCHEMA,
+        mode: RemoveMode::Recycle,
+        dry_run: false,
+        items: vec![
+            item(xiox_project::Outcome::Removed { bytes_freed: 40 }),
+            item(xiox_project::Outcome::Skipped {
+                reason: "has commits or changes the project does not have".into(),
+            }),
+            item(xiox_project::Outcome::Failed {
+                error: "os error 5".into(),
+            }),
+        ],
+        bytes_freed: 40,
+        recycled_bytes: 40,
+        elapsed_ms: 7,
+    };
+    let mut report = CleanReport::default();
+    copies::add_copies_outcome(&mut report, &done);
+    assert_eq!(
+        (
+            report.dirs,
+            report.recycled_bytes,
+            report.freed_bytes,
+            report.elapsed_ms
+        ),
+        (1, 40, 0, 7)
+    );
+    assert_eq!(report.by_category, [(COPIES_CATEGORY.to_string(), 40)]);
+    assert_eq!(
+        report.skipped,
+        [(
+            path.clone(),
+            "has commits or changes the project does not have".to_string()
+        )]
+    );
+    assert_eq!(report.failed, [(path, "os error 5".to_string())]);
 }
 
 #[test]
@@ -2415,20 +2583,6 @@ fn the_share_asked_for_changes_the_list_at_once() {
         ["supads-copy", "supads-fork", "supads-odd", "supads-work"],
         "a name alone is never a copy"
     );
-}
-
-#[test]
-fn copies_cannot_be_ticked_or_cleaned_yet() {
-    let mut st = with_copies();
-    let row = st.view(false).rows[1].id.clone();
-    assert_eq!(err(st.toggle(&row)), COPIES_LOOK_ONLY);
-    assert_eq!(
-        err(st.toggle(r"h:copies:D:\Projects\supads")),
-        COPIES_LOOK_ONLY
-    );
-    assert_eq!(err(st.select_all(true)), COPIES_LOOK_ONLY);
-    st.open_confirm_with(xiox_app::now_ms(), |_| vec![]);
-    assert!(st.confirm.is_none());
 }
 
 #[test]

@@ -185,17 +185,7 @@ impl DevState {
         ]
         .into_iter()
         .map(|(s, id)| {
-            let picked = self.scan.as_ref().map_or(0, |scan| {
-                section_stats(
-                    scan,
-                    s,
-                    &self.sel_artifacts,
-                    &self.sel_worktrees,
-                    &self.sel_sessions,
-                    self.drive,
-                )
-                .0
-            });
+            let picked = self.stats_of(s).0;
             let bytes = self.scan.as_ref().map(|scan| match s {
                 Section::Projects => scan
                     .projects
@@ -317,7 +307,7 @@ impl DevState {
             Section::Projects => "Checking a project selects its recommended folders and reinstallable dependencies. Expand it to adjust the selection. Choose subprojects and Caution folders separately.",
             Section::Worktrees => "Git removes whole worktrees permanently. For rows marked “Recommended folders only”, the worktree stays.",
             Section::Sessions => "",
-            Section::Copies => "Other copies of your repositories: clones, and folders without git that hold the same files. Look only: they are not cleaned from here yet.",
+            Section::Copies => "Other copies of your repositories: clones, and folders without git that hold the same files. Choose each clone to remove by itself; folders without git are only listed.",
         }
         .into()
     }
@@ -570,7 +560,7 @@ impl DevState {
     }
 
     /// The scans of the search for copies after the last analysis.
-    fn copies(&self) -> impl Iterator<Item = &xiox_project::ProjectScan> {
+    pub(super) fn copies(&self) -> impl Iterator<Item = &xiox_project::ProjectScan> {
         self.relations.iter().flat_map(|r| r.scans.iter())
     }
 
@@ -590,8 +580,8 @@ impl DevState {
         self.settings.copy_share.clamp(LEAST_COPY_SHARE, 100)
     }
 
-    /// The copies under their project, largest first; no boxes (look only).
-    fn copy_on_drive(&self, item: &xiox_project::Item) -> bool {
+    /// A copy `Copies` lists, on the drive shown.
+    pub(super) fn copy_on_drive(&self, item: &xiox_project::Item) -> bool {
         self.copy_item(item)
             && (self.drive.0.is_none()
                 || item
@@ -600,6 +590,8 @@ impl DevState {
                     .is_some_and(|path| self.drive.includes(path)))
     }
 
+    /// The copies under their project. A clone that can be removed has a box; the others say why not under their
+    /// name. No heading has a box: each copy is a whole folder, chosen by itself.
     fn copy_rows(&self) -> Vec<RowView> {
         let mut rows = Vec::new();
         let mut scans: Vec<&xiox_project::ProjectScan> = self
@@ -618,7 +610,12 @@ impl DevState {
                 let Some(path) = &item.path else { continue };
                 let state = copy_state(&item.why);
                 let size = item.bytes.map_or_else(|| "—".to_string(), sys::fmt_size);
-                let blocked = item.blocked.first().map(|b| b.reason().to_string());
+                let refused = copies::copy_refusal(item);
+                let check = match (&refused, self.sel_copies.contains(&item.key)) {
+                    (Some(_), _) => Check::None,
+                    (None, true) => Check::On,
+                    (None, false) => Check::Off,
+                };
                 let mut detail = vec![
                     ("item".to_string(), folder_name(path)),
                     ("folder".to_string(), path.display().to_string()),
@@ -636,7 +633,7 @@ impl DevState {
                         format!("{found} of {sampled} files are in the project's history"),
                     ));
                 }
-                if let Some(why) = &blocked {
+                if let Some(why) = &refused {
                     detail.push(("why".into(), why.clone()));
                 }
                 rows.push(RowView {
@@ -645,9 +642,10 @@ impl DevState {
                     cells: vec![state],
                     level: Some(project_level_view(item.level)),
                     bytes: item.bytes,
-                    muted: blocked.is_some(),
-                    enabled: blocked.is_none(),
-                    why: blocked,
+                    check,
+                    muted: refused.is_some(),
+                    enabled: refused.is_none(),
+                    why: refused,
                     detail,
                     parent: Some(head.clone()),
                     ..blank_row(format!("c:{}", item.key), RowKind::Item)
@@ -926,16 +924,13 @@ impl DevState {
                 primary: false,
             });
         }
-        // Copies are looked at only: no clean button there.
-        if self.section != Section::Copies {
-            v.push(ActionView {
-                id: "clean".into(),
-                label: self.cleanup_label(selected),
-                key: Some("Enter".into()),
-                enabled: unlocked && self.can_clean(),
-                primary: true,
-            });
-        }
+        v.push(ActionView {
+            id: "clean".into(),
+            label: self.cleanup_label(selected),
+            key: Some("Enter".into()),
+            enabled: unlocked && self.can_clean(),
+            primary: true,
+        });
         v
     }
 
@@ -1092,10 +1087,9 @@ impl DevState {
     }
 
     fn footer(&self, selected: usize, bytes: u64) -> Option<String> {
-        // Nothing can be ticked in Copies: no «Selected» line there.
         self.scan
             .as_ref()
-            .filter(|_| self.view == View::Scanned && self.section != Section::Copies)
+            .filter(|_| self.view == View::Scanned)
             .map(|_| {
                 format!(
                     "Selected in {}: {} · {}",

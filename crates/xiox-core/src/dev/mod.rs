@@ -27,9 +27,15 @@ use xiox_sessions::{SystemCli, SystemTrash};
 #[cfg(test)]
 mod tests;
 
+/// Copies: which can be ticked, their confirmation and their removal through the engine.
+mod copies;
 #[cfg(test)]
 pub(crate) mod intent_tests;
 mod relations;
+pub use copies::{
+    COPIES_CATEGORY, COPIES_ONE_BY_ONE, COPY_CAUTION, COPY_DANGER, COPY_HOLDS_DANGER,
+    COPY_WITHOUT_GIT,
+};
 /// `DevState::view`: the section as a `SectionView`.
 mod view;
 pub use relations::{find_relations, Relations};
@@ -38,7 +44,7 @@ pub use relations::{find_relations, Relations};
 pub enum Section {
     Projects,
     Worktrees,
-    /// Copies of the repositories, with or without git: looked at, not cleaned yet.
+    /// Copies of the repositories: clones are removed from here, folders without git are only listed.
     Copies,
     Sessions,
 }
@@ -155,6 +161,8 @@ pub struct Confirm {
     pub selected: usize,
     /// «Non tocca le altre sezioni: …», se nelle altre due c'è qualcosa di scelto.
     pub others: Option<String>,
+    /// Copies: each scan of the search for copies with what the engine chose in it.
+    pub copies: Vec<(xiox_project::ProjectScan, xiox_project::Chosen)>,
 }
 
 pub struct DevState {
@@ -170,6 +178,8 @@ pub struct DevState {
     sel_artifacts: HashSet<String>,
     sel_worktrees: Vec<bool>,
     sel_sessions: Vec<bool>,
+    /// The copies ticked (`xiox_project::Item::key`).
+    sel_copies: HashSet<String>,
     pub(crate) cleaned: Option<DevCleaned>,
     error: Option<String>,
     job: Option<Receiver<DevMsg>>,
@@ -228,6 +238,8 @@ pub struct DevCleanJob {
     pub plan: Option<CleanPlan>,
     /// Le sessioni archiviate da cancellare.
     pub sessions: Vec<(Agent, String)>,
+    /// The copies to remove, through the engine: each scan with what it chose there.
+    pub copies: Vec<(xiox_project::ProjectScan, xiox_project::Chosen)>,
     pub mode: RemoveMode,
     /// `path_key` → «progetto · cartella», per il resoconto.
     pub plan_labels: HashMap<String, String>,
@@ -307,6 +319,7 @@ impl DevState {
             sel_artifacts: HashSet::new(),
             sel_worktrees: Vec::new(),
             sel_sessions: Vec::new(),
+            sel_copies: HashSet::new(),
             cleaned: None,
             error: None,
             job: None,
@@ -354,6 +367,7 @@ impl DevState {
         self.sel_artifacts = HashSet::new();
         self.sel_worktrees = Vec::new();
         self.sel_sessions = Vec::new();
+        self.sel_copies = HashSet::new();
         self.cleaned = None;
         self.confirm = None;
         self.notice = None;
@@ -444,6 +458,7 @@ impl DevState {
         self.sel_artifacts.clear();
         self.sel_worktrees = vec![false; scan.worktrees.len()];
         self.sel_sessions = vec![false; scan.archived.len()];
+        self.sel_copies.clear();
         self.scan = Some(Arc::new(scan));
         self.view = View::Scanned;
     }
@@ -477,10 +492,18 @@ impl DevState {
 
     /// (selezionati, totale, byte selezionati) della sezione visibile.
     pub fn selection(&self) -> (usize, usize, u64) {
+        self.stats_of(self.section)
+    }
+
+    /// (selected, total, bytes selected) of `section`, as its list shows it.
+    fn stats_of(&self, section: Section) -> (usize, usize, u64) {
+        if section == Section::Copies {
+            return self.copy_stats();
+        }
         match &self.scan {
             Some(scan) => section_stats(
                 scan,
-                self.section,
+                section,
                 &self.sel_artifacts,
                 &self.sel_worktrees,
                 &self.sel_sessions,
@@ -526,8 +549,7 @@ impl DevState {
         shortfall: impl Fn(&CleanPlan) -> Vec<(char, u64, u64)>,
     ) {
         if self.section == Section::Copies {
-            self.notice = Some(COPIES_LOOK_ONLY.into());
-            return;
+            return self.open_copies_confirm(now_ms, xiox_cleaner::recycle_room);
         }
         let Some(scan) = self.scan.clone() else {
             return;
@@ -625,16 +647,18 @@ impl DevState {
             mode,
             selected,
             others,
+            copies: Vec::new(),
         });
     }
 
     pub fn start_clean(&mut self, notifier: SharedNotifier, c: Confirm) {
-        let plan_labels: HashMap<String, String> = c
+        let mut plan_labels: HashMap<String, String> = c
             .plan
             .iter()
             .flat_map(|p| &p.items)
             .map(|i| (path_key(&i.path), plan_label(&c.scan, i)))
             .collect();
+        plan_labels.extend(copies::copy_labels(&c.copies));
         let picked: HashSet<(Agent, &str)> =
             c.sessions.iter().map(|(a, id)| (*a, id.as_str())).collect();
         let session_labels: HashMap<(Agent, String), String> = c
@@ -649,6 +673,7 @@ impl DevState {
             plan,
             sessions,
             mode,
+            copies,
             ..
         } = c;
         let plan = plan.filter(|p| !p.items.is_empty());
@@ -666,11 +691,12 @@ impl DevState {
             total_items: p.items.len(),
         });
         let cancel = Cancel::default();
-        self.cancel = plan.is_some().then(|| cancel.clone());
+        self.cancel = (plan.is_some() || !copies.is_empty()).then(|| cancel.clone());
         let job = DevCleanJob {
             scan,
             plan,
             sessions,
+            copies,
             mode,
             plan_labels,
             session_labels,
@@ -745,27 +771,26 @@ impl DevState {
     }
 
     /// A row id of the contract: `p:` a project, `a:` one of its folders, `w:` a worktree,
-    /// `s:<agent>:<id>` a session, `h:` a sub-heading (its box ticks the rows under it: the sessions
+    /// `c:<key>` a copy, `s:<agent>:<id>` a session, `h:` a sub-heading (its box ticks the rows under it: the sessions
     /// of a project, the worktrees of a repository). The others (`o:` worktrees nobody manages, the
     /// heading over them) and anything unknown are not choosable. A row the table shows disabled is
     /// refused here too.
     pub fn toggle(&mut self, row: &str) -> Result<(), String> {
         self.editable()?;
-        if row.starts_with("c:") || row.starts_with("h:copies:") {
-            return Err(COPIES_LOOK_ONLY.into());
-        }
         let scan = self.analysis()?;
         // A click from a list the user has left must not change a hidden selection.
         let visible = match self.section {
             Section::Projects => row.starts_with("p:") || row.starts_with("a:"),
             Section::Worktrees => row.starts_with("w:"),
             Section::Sessions => row.starts_with("s:"),
-            Section::Copies => return Err(COPIES_LOOK_ONLY.into()),
+            Section::Copies => row.starts_with("c:"),
         };
         if !visible && !row.starts_with("h:") {
             return Err(unknown_row(row));
         }
-        if let Some(id) = row.strip_prefix("p:") {
+        if let Some(key) = row.strip_prefix("c:") {
+            self.toggle_copy(row, key)?;
+        } else if let Some(id) = row.strip_prefix("p:") {
             let r = scan
                 .projects
                 .iter()
@@ -844,6 +869,12 @@ impl DevState {
                     self.sel_worktrees[i] = on;
                 } else if let Some(i) = session_index(&scan.archived, id) {
                     self.sel_sessions[i] = on;
+                } else if let Some(key) = id.strip_prefix("c:") {
+                    if on {
+                        self.sel_copies.insert(key.to_string());
+                    } else {
+                        self.sel_copies.remove(key);
+                    }
                 }
             }
         } else {
@@ -856,7 +887,7 @@ impl DevState {
     pub fn select_all(&mut self, on: bool) -> Result<(), String> {
         self.editable()?;
         if self.section == Section::Copies {
-            return Err(COPIES_LOOK_ONLY.into());
+            return Err(COPIES_ONE_BY_ONE.into());
         }
         let scan = self.analysis()?;
         match self.section {
@@ -1146,6 +1177,9 @@ pub(crate) fn confirm_keys(c: &Confirm) -> Vec<String> {
     for (agent, id) in &c.sessions {
         keys.push(format!("session:{mode}:{}:{id}", session_agent_id(*agent)));
     }
+    for (_, chosen) in &c.copies {
+        keys.extend(chosen.keys.iter().map(|k| format!("copy:{mode}:{k}")));
+    }
     keys
 }
 
@@ -1185,13 +1219,14 @@ pub fn real_scan(settings: Settings, admin: bool, cancel: Cancel, outbox: Outbox
 }
 
 /// Il thread della pulizia (il lavoro vero di `DevWorkers::REAL`): cartelle e worktree con
-/// `xiox_app::execute_plan`, poi le sessioni riverificate e cancellate. Un panico non perde gli
-/// esiti già raccolti (`guarded`).
+/// `xiox_app::execute_plan`, le copie con il motore che le ricontrolla, poi le sessioni
+/// riverificate e cancellate. Un panico non perde gli esiti già raccolti (`guarded`).
 pub fn real_clean(job: DevCleanJob, outbox: Outbox<DevMsg>) {
     let DevCleanJob {
         scan,
         plan,
         sessions,
+        copies,
         mode,
         plan_labels,
         session_labels,
@@ -1208,6 +1243,9 @@ pub fn real_clean(job: DevCleanJob, outbox: Outbox<DevMsg>) {
                 Ok(res) => merge_report(&mut out.report, xiox_app::report(&scan, plan, &res)),
                 Err(e) => out.errors.push(e),
             }
+        }
+        if !copies.is_empty() {
+            copies::remove_copies(&copies, mode, &cancel, &step, &mut out.report);
         }
         if !sessions.is_empty() {
             let started = Instant::now();
@@ -1276,8 +1314,15 @@ pub fn shown_mode(c: &Confirm) -> RemoveMode {
 
 /// «Definitiva» dopo l'avviso sul Cestino: lo stesso piano, rifatto in modo definitivo.
 pub fn make_permanent(c: &mut Confirm) -> Result<(), String> {
-    let plan = xiox_app::build_plan(&c.scan, &c.sel, RemoveMode::Permanent)?;
-    c.plan = Some(plan);
+    if c.section == Section::Copies {
+        copies::copies_permanent(&mut c.copies)?;
+    } else {
+        c.plan = Some(xiox_app::build_plan(
+            &c.scan,
+            &c.sel,
+            RemoveMode::Permanent,
+        )?);
+    }
     c.mode = RemoveMode::Permanent;
     c.shortfall.clear();
     Ok(())
@@ -1312,23 +1357,19 @@ pub fn shortfall_text(short: &[(char, u64, u64)]) -> String {
 /// The empty `Copies` of a search that did not look everywhere.
 pub const COPIES_CUT_SHORT: &str = "The search stopped before looking everywhere (see Warnings), so copies may be missing: press “Analyze” again.";
 
-/// Why nothing in Copies can be ticked or cleaned yet.
-pub const COPIES_LOOK_ONLY: &str =
-    "Copies can be looked at for now; cleaning them comes in a later version.";
-
 pub fn confirm_title(section: Section) -> &'static str {
     match section {
         Section::Projects => "Clean the selected folders?",
         Section::Worktrees => "Remove the selected worktrees?",
         Section::Sessions => "Delete the selected archived sessions?",
-        // Never opened: copies are looked at only.
-        Section::Copies => "Copies",
+        Section::Copies => "Remove the selected copies?",
     }
 }
 
 pub fn confirm_text(section: Section, mode: RemoveMode) -> &'static str {
     match (section, mode) {
-        (Section::Copies, _) => COPIES_LOOK_ONLY,
+        (Section::Copies, RemoveMode::Recycle) => "The selected copies go to the Recycle Bin. Right before, each one is checked again: a copy that changed since the analysis stays where it is.",
+        (Section::Copies, RemoveMode::Permanent) => "The selected copies will be deleted permanently. Right before, each one is checked again: a copy that changed since the analysis stays where it is.",
         (Section::Sessions, RemoveMode::Recycle) => "A copy is put in the Recycle Bin before deletion, when the file exists.",
         (Section::Sessions, RemoveMode::Permanent) => "The sessions are deleted permanently.",
         (Section::Worktrees, RemoveMode::Recycle) => {
@@ -1507,7 +1548,7 @@ fn section_stats(
         Section::Projects => artifact_stats(&scan.projects, sa, drive),
         Section::Worktrees => report_stats(&scan.worktrees, sw, drive),
         Section::Sessions => session_stats(&scan.archived, ss, drive),
-        // Nothing can be ticked there yet.
+        // Counted by `DevState::copy_stats`: the copies are not in the analysis.
         Section::Copies => (0, 0, 0),
     }
 }
@@ -1593,7 +1634,6 @@ pub fn clean_button(section: Section, n: usize) -> String {
         Section::Projects => "Clean",
         Section::Worktrees => "Remove",
         Section::Sessions => "Delete",
-        // No button there: copies are looked at only.
         Section::Copies => "Remove",
     };
     if n == 0 {

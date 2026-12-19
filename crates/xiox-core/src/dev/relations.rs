@@ -1,5 +1,5 @@
 //! After Analyze: the copies of its projects: repositories anywhere on the PC, and folders without git beside the projects
-//! (look only, plan 2a).
+//! (`copies.rs` removes the clones the user ticks).
 //!
 //! Every repository the scan saw (or, without the disk index, the bounded walk finds) gets its identity once, at most
 //! [`xiox_project::GIT_AT_ONCE`] git processes at a time, those of the projects first, within [`IDENTITIES_LIMIT`]; then the
@@ -574,5 +574,58 @@ mod tests {
 
         find_relations(&scan, &settings_walking_nothing(), &|t, _| steps.borrow_mut().push(t.to_string()));
         assert_eq!(steps.borrow().last().map(String::as_str), Some("Looking for worktrees and copies… 1 of 1"));
+    }
+
+    /// Moves the modified date of `dir` three days back: the folder is no longer recent activity (as `xiox-cli`'s tests).
+    fn age(dir: &Path) {
+        let mut open = std::fs::OpenOptions::new();
+        open.write(true);
+        #[cfg(windows)]
+        std::os::windows::fs::OpenOptionsExt::custom_flags(&mut open, 0x0200_0000); // FILE_FLAG_BACKUP_SEMANTICS
+        let three_days_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3 * 24 * 60 * 60);
+        open.open(dir).unwrap().set_times(fs::FileTimes::new().set_modified(three_days_ago)).unwrap();
+    }
+
+    /// Copies in the window, end to end on real repositories: a clone is ticked, the engine chooses it as
+    /// `xiox clean --include` does, every copy is a warning to read, and its removal (a dry run: nothing is touched)
+    /// checks it again and would remove it. A clone changed in the last day has no box and says why.
+    #[test]
+    fn a_ticked_clone_is_chosen_by_the_engine_and_its_removal_checks_it_again() {
+        use crate::dev::{DevState, Section, COPY_CAUTION};
+        let t = tempfile::tempdir().unwrap();
+        let base = canon(t.path());
+        let proj = repo(&base.join("Projects").join("proj"));
+        let copy = clone(&proj, &base.join("elsewhere").join("copy"));
+        let fresh = clone(&proj, &base.join("elsewhere").join("fresh"));
+        age(&copy);
+        let scan = DevScan {
+            projects: vec![project(&proj, 1)],
+            repo_roots: vec![copy.clone(), fresh.clone()],
+            scanned_at_ms: xiox_app::now_ms(),
+            ..DevScan::default()
+        };
+        let rel = find_relations(&scan, &settings_walking_nothing(), &|_, _| {});
+        let mut st = DevState::with_settings(settings_walking_nothing(), Section::Projects);
+        st.set_scan(scan);
+        st.persist = false;
+        st.relations = Some(std::sync::Arc::new(rel));
+        st.select_category(crate::view::DevCategory::Copies).unwrap();
+
+        let refused = st.toggle(&format!("c:{}", path_key(&fresh))).unwrap_err();
+        assert!(refused.starts_with("used or changed in the last 24 hours"), "{refused}");
+        st.toggle(&format!("c:{}", path_key(&copy))).unwrap();
+        st.open_copies_confirm(xiox_app::now_ms(), |_| None);
+        let c = st.confirm.as_ref().expect("the confirmation opens");
+        assert_eq!(c.error, None);
+        assert_eq!(c.cautions.iter().map(|(_, why)| why.as_str()).collect::<Vec<_>>(), [COPY_CAUTION]);
+        let [(chosen_scan, chosen)] = c.copies.as_slice() else { panic!("one project: {:?}", c.copies.len()) };
+        assert_eq!(chosen.keys, [path_key(&copy)]);
+
+        let done = xiox_project::clean_without_sessions(chosen_scan, chosen, xiox_model::RemoveMode::Recycle, true, &[]);
+        assert!(
+            matches!(done.items.as_slice(), [item] if matches!(item.outcome, xiox_project::Outcome::Removed { .. })),
+            "{done:?}"
+        );
+        assert!(copy.join("proj.txt").exists(), "a dry run touches nothing");
     }
 }
