@@ -30526,7 +30526,7 @@
           }
         ],
         "title": "Projects",
-        "subtitle": "Each folder has its own box: “Recommended” is suggested for inactive projects, the others are up to you.",
+        "subtitle": "Checking a project selects its recommended folders and reinstallable dependencies. Expand it to adjust the selection. Choose subprojects and Caution folders separately.",
         "columns": [
           {
             "title": "Project · folder",
@@ -30587,7 +30587,7 @@
             "check": "mixed",
             "enabled": true,
             "name": "acme-api",
-            "sub": "Inactive for 61 days",
+            "sub": "2 folders selected · 6.80 GB · Inactive for 61 days",
             "level": null,
             "cells": [
               "2026-09-14"
@@ -30612,6 +30612,10 @@
               [
                 "size",
                 "7.10 GB"
+              ],
+              [
+                "selection",
+                "2 folders selected · 6.80 GB"
               ],
               [
                 "why",
@@ -30670,7 +30674,7 @@
             "enabled": true,
             "name": "node_modules",
             "sub": "Restored by npm install.",
-            "level": "recommended",
+            "level": "optional",
             "cells": [],
             "bytes": 322122547,
             "sizeText": null,
@@ -30691,7 +30695,7 @@
               ],
               [
                 "level",
-                "recommended"
+                "optional"
               ],
               [
                 "mode",
@@ -30794,7 +30798,7 @@
             "enabled": true,
             "name": "node_modules",
             "sub": "Restored by npm install.",
-            "level": "recommended",
+            "level": "optional",
             "cells": [],
             "bytes": 1503238554,
             "sizeText": null,
@@ -30815,7 +30819,7 @@
               ],
               [
                 "level",
-                "recommended"
+                "optional"
               ],
               [
                 "mode",
@@ -31088,7 +31092,7 @@
           }
         ],
         "title": "Worktrees",
-        "subtitle": "Worktrees are removed with git and always permanently; those with unsaved changes stay.",
+        "subtitle": "Git removes whole worktrees permanently. For rows marked “Recommended folders only”, the worktree stays.",
         "columns": [
           {
             "title": "Worktree",
@@ -32336,7 +32340,7 @@
           }
         ],
         "title": "Projects",
-        "subtitle": "Each folder has its own box: “Recommended” is suggested for inactive projects, the others are up to you.",
+        "subtitle": "Checking a project selects its recommended folders and reinstallable dependencies. Expand it to adjust the selection. Choose subprojects and Caution folders separately.",
         "columns": [
           {
             "title": "Project · folder",
@@ -32397,7 +32401,7 @@
             "check": "mixed",
             "enabled": true,
             "name": "acme-api",
-            "sub": "Inactive for 61 days",
+            "sub": "2 folders selected · 6.80 GB · Inactive for 61 days",
             "level": null,
             "cells": [
               "2026-09-14"
@@ -32422,6 +32426,10 @@
               [
                 "size",
                 "7.10 GB"
+              ],
+              [
+                "selection",
+                "2 folders selected · 6.80 GB"
               ],
               [
                 "why",
@@ -32480,7 +32488,7 @@
             "enabled": true,
             "name": "node_modules",
             "sub": "Restored by npm install.",
-            "level": "recommended",
+            "level": "optional",
             "cells": [],
             "bytes": 322122547,
             "sizeText": null,
@@ -32501,7 +32509,7 @@
               ],
               [
                 "level",
-                "recommended"
+                "optional"
               ],
               [
                 "mode",
@@ -32604,7 +32612,7 @@
             "enabled": true,
             "name": "node_modules",
             "sub": "Restored by npm install.",
-            "level": "recommended",
+            "level": "optional",
             "cells": [],
             "bytes": 1503238554,
             "sizeText": null,
@@ -32625,7 +32633,7 @@
               ],
               [
                 "level",
-                "recommended"
+                "optional"
               ],
               [
                 "mode",
@@ -32776,11 +32784,11 @@
           "permanent": false,
           "rows": [
             [
-              "acme-api · target",
+              "acme-api · target\nD:\\Projects\\acme-api\\target",
               "5.80 GB"
             ],
             [
-              "acme-api · .venv",
+              "acme-api · .venv\nD:\\Projects\\acme-api\\.venv",
               "1.00 GB"
             ]
           ],
@@ -32789,12 +32797,12 @@
           "cautionTitle": "1 folder at the Caution level:",
           "cautions": [
             [
-              "acme-api · .venv",
+              "acme-api · .venv\nD:\\Projects\\acme-api\\.venv",
               "Rebuilding it needs network access."
             ]
           ],
           "ack": false,
-          "remember": false,
+          "remember": null,
           "error": null,
           "buttons": [
             {
@@ -32945,7 +32953,7 @@
           }
         ],
         "title": "Projects",
-        "subtitle": "Each folder has its own box: “Recommended” is suggested for inactive projects, the others are up to you.",
+        "subtitle": "Checking a project selects its recommended folders and reinstallable dependencies. Expand it to adjust the selection. Choose subprojects and Caution folders separately.",
         "columns": [
           {
             "title": "Project · folder",
@@ -33006,7 +33014,7 @@
             "check": "mixed",
             "enabled": true,
             "name": "acme-api",
-            "sub": "Inactive for 61 days",
+            "sub": "2 folders selected · 6.80 GB · Inactive for 61 days",
             "level": null,
             "cells": [
               "2026-09-14"
@@ -33031,6 +33039,10 @@
               [
                 "size",
                 "7.10 GB"
+              ],
+              [
+                "selection",
+                "2 folders selected · 6.80 GB"
               ],
               [
                 "why",
@@ -33089,7 +33101,7 @@
             "enabled": true,
             "name": "node_modules",
             "sub": "Restored by npm install.",
-            "level": "recommended",
+            "level": "optional",
             "cells": [],
             "bytes": 322122547,
             "sizeText": null,
@@ -33110,7 +33122,7 @@
               ],
               [
                 "level",
-                "recommended"
+                "optional"
               ],
               [
                 "mode",
@@ -33213,7 +33225,7 @@
             "enabled": true,
             "name": "node_modules",
             "sub": "Restored by npm install.",
-            "level": "recommended",
+            "level": "optional",
             "cells": [],
             "bytes": 1503238554,
             "sizeText": null,
@@ -33234,7 +33246,7 @@
               ],
               [
                 "level",
-                "recommended"
+                "optional"
               ],
               [
                 "mode",
@@ -33386,11 +33398,11 @@
           "permanent": true,
           "rows": [
             [
-              "acme-api · target",
+              "acme-api · target\nD:\\Projects\\acme-api\\target",
               "5.80 GB"
             ],
             [
-              "acme-api · .venv",
+              "acme-api · .venv\nD:\\Projects\\acme-api\\.venv",
               "1.00 GB"
             ]
           ],
@@ -33399,7 +33411,7 @@
           "cautionTitle": "1 folder at the Caution level:",
           "cautions": [
             [
-              "acme-api · .venv",
+              "acme-api · .venv\nD:\\Projects\\acme-api\\.venv",
               "Rebuilding it needs network access."
             ]
           ],

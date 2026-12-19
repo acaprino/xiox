@@ -186,16 +186,21 @@ fn with_scan(scan: DevScan) -> DevState {
     st
 }
 
+/// Three lists with the first free project explicitly chosen.
 fn scanned() -> DevState {
-    with_scan(three_sections())
+    let mut st = with_scan(three_sections());
+    st.toggle("p:a").unwrap();
+    st
 }
 
 fn levels_state() -> DevState {
-    with_scan(DevScan {
+    let mut st = with_scan(DevScan {
         projects: vec![levels_project()],
         scanned_at_ms: xiox_app::now_ms(),
         ..Default::default()
-    })
+    });
+    st.toggle(&format!("a:{}", tid("web"))).unwrap();
+    st
 }
 
 fn dist_id() -> String {
@@ -225,11 +230,12 @@ fn toggles_follow_the_tables() {
         ..session("1", Some("session in use"), true, 9)
     });
     let mut st = with_scan(scan);
-    assert_eq!(
-        st.sel_artifacts,
-        ids(&["a"]),
-        "the engine preselects the free project's folder"
+    assert!(st.sel_artifacts.is_empty());
+    assert!(
+        st.toggle("w:w").is_err(),
+        "a hidden worktree cannot be ticked"
     );
+    st.toggle("p:a").unwrap();
 
     // A project the table greys out (blocked): neither its box nor its folders move.
     assert_eq!(
@@ -250,6 +256,7 @@ fn toggles_follow_the_tables() {
     assert_eq!(st.sel_artifacts, ids(&["a"]));
 
     // A worktree that can be removed.
+    st.select_category(DevCategory::Worktrees).unwrap();
     assert_eq!(st.sel_worktrees, vec![false]);
     st.toggle("w:w").unwrap();
     assert_eq!(st.sel_worktrees, vec![true]);
@@ -257,6 +264,8 @@ fn toggles_follow_the_tables() {
     assert_eq!(st.sel_worktrees, vec![false]);
 
     // Sessions: the blocked one is refused with its own reason, the free ones flip.
+    st.select_category(DevCategory::Sessions).unwrap();
+    assert!(st.toggle("p:a").is_err());
     assert_eq!(err(st.toggle("s:claude:1")), "session in use");
     assert_eq!(st.sel_sessions, vec![false, false, false]);
     st.toggle("s:codex:2").unwrap();
@@ -366,6 +375,7 @@ fn projects_sit_in_a_tree_of_their_folders_whose_boxes_tick_the_free_ones_inside
         ..Default::default()
     };
     let mut st = with_scan(scan);
+    st.toggle("p:a").unwrap();
     let v = st.view(false);
     let (top, clients, code) = (
         r"h:folder:D:\Projects",
@@ -486,17 +496,12 @@ fn a_project_inside_another_sits_under_it_and_not_under_a_twin_folder() {
     assert_eq!(row(&v, "p:deep").name, r"pkg\deep");
     assert_eq!(
         row(&v, "p:gw").bytes,
-        Some(40),
-        "its own and every project inside it, once"
+        Some(10),
+        "the project row covers the same folders as its checkbox"
     );
-    assert_eq!(row(&v, "p:ui").bytes, Some(20));
+    assert_eq!(row(&v, "p:ui").bytes, Some(10));
     assert_eq!(row(&v, "p:app").bytes, Some(10));
-    let with_subs = |id: &str| {
-        row(&v, id)
-            .detail
-            .iter()
-            .any(|(k, _)| k == "with sub-projects")
-    };
+    let with_subs = |id: &str| row(&v, id).detail.iter().any(|(k, _)| k == "subprojects");
     assert!(with_subs("p:gw") && with_subs("p:ui") && !with_subs("p:app") && !with_subs("p:deep"));
     assert_eq!(
         row(&v, &format!("a:{}", tid("ui"))).parent.as_deref(),
@@ -572,7 +577,7 @@ fn flat_lists_every_project_once_with_its_full_path_and_its_own_size() {
     assert!(!row(&v, "p:gw")
         .detail
         .iter()
-        .any(|(k, _)| k == "with sub-projects"));
+        .any(|(k, _)| k == "subprojects"));
     assert_eq!(
         row(&v, &format!("a:{}", tid("ui"))).parent.as_deref(),
         Some("p:ui")
@@ -658,6 +663,7 @@ fn a_worktree_that_cannot_be_removed_cannot_be_ticked() {
         scanned_at_ms: xiox_app::now_ms(),
         ..Default::default()
     });
+    st.select_category(DevCategory::Worktrees).unwrap();
     assert_eq!(err(st.toggle("w:d")), "Unsaved changes: the worktree stays");
     assert_eq!(
         err(st.toggle("w:u")),
@@ -725,6 +731,7 @@ fn drive_filter_scopes_project_selection_and_the_confirmation_plan() {
         ..Default::default()
     });
 
+    st.select_all(true).unwrap();
     st.set_drive(Some('d')).unwrap();
     let view = st.view(false);
     assert_eq!(view.drive, Some('D'));
@@ -967,6 +974,76 @@ fn settings_intents_clamp_dedupe_and_stay_in_memory_with_only_root() {
 // ---------- confirmation ----------
 
 #[test]
+fn worktrees_show_the_same_targets_and_bytes_as_the_plan() {
+    let mut dirty = levels_project();
+    dirty.is_agent_worktree = true;
+    dirty.git.dirty = Some(true);
+    dirty.git.main_worktree = Some(PathBuf::from(r"D:\repo"));
+    let mut whole = report("clean", ProjectStatus::Recent, false, 300);
+    whole.is_agent_worktree = true;
+    whole.git.dirty = Some(false);
+    whole.git.main_worktree = dirty.git.main_worktree.clone();
+    let mut st = with_scan(DevScan {
+        worktrees: vec![dirty, whole],
+        scanned_at_ms: xiox_app::now_ms(),
+        ..Default::default()
+    });
+    st.set_section(Section::Worktrees);
+    st.toggle("w:web").unwrap();
+    let v = st.view(false);
+    assert_eq!(row(&v, "w:web").bytes, Some(100));
+    assert_eq!(st.selection(), (1, 2, 100));
+    assert_eq!(action(&v, "clean").label, "Clean 1 folder");
+    st.open_confirm_with(xiox_app::now_ms(), |_| vec![]);
+    let d = st.view(false).dialog.unwrap();
+    assert_eq!(d.title, "Clean the selected folders?");
+    assert!(!d.permanent);
+    assert_eq!(d.buttons[0].label, "Clean 1 folder");
+    assert_eq!(d.rows.len(), 1);
+    assert!(d.rows[0].0.ends_with("target"));
+    st.close_confirm();
+
+    st.toggle("w:clean").unwrap();
+    assert_eq!(st.selection(), (2, 2, 400));
+    st.open_confirm_with(xiox_app::now_ms(), |_| vec![]);
+    let d = st.view(false).dialog.unwrap();
+    assert!(d.permanent);
+    assert_eq!(d.title, "Remove worktrees and clean folders?");
+    assert!(d.summary[0].starts_with("1 worktree and 1 folder"));
+    assert_eq!(d.rows.len(), 2);
+    st.close_confirm();
+
+    st.toggle("w:web").unwrap();
+    st.open_confirm_with(xiox_app::now_ms(), |_| vec![]);
+    let d = st.view(false).dialog.unwrap();
+    assert!(d.permanent);
+    assert_eq!(d.buttons[0].label, "Remove 1 worktree");
+    assert!(d.summary[0].starts_with("1 worktree on disk"));
+}
+
+#[test]
+fn explicit_caution_choices_survive_select_all_and_always_require_acknowledgement() {
+    let mut st = levels_state();
+    st.toggle(&format!("a:{}", dist_id())).unwrap();
+    st.select_all(true).unwrap();
+    assert_eq!(st.selection(), (3, 3, 170));
+    st.open_confirm_with(xiox_app::now_ms(), |_| vec![]);
+    let mut saved = crate::confirmations::Confirmations::in_memory();
+    saved.remember_developers(confirm_keys(st.confirm.as_ref().unwrap()));
+    st.close_confirm();
+    st.open_or_skip_confirm(notifier(), &saved).unwrap();
+    assert!(!st.busy());
+    let dialog = st.view(false).dialog.unwrap();
+    assert_eq!(dialog.ack, Some(false));
+    assert_eq!(dialog.remember, None);
+    assert_eq!(err(st.set_remember(true)), NO_REMEMBER);
+    assert_eq!(err(st.confirm(notifier(), false)), NOT_READY);
+    st.close_confirm();
+    st.select_all(false).unwrap();
+    assert_eq!(st.selection(), (0, 3, 0));
+}
+
+#[test]
 fn confirm_needs_an_open_ready_dialog() {
     // No dialog: nothing runs, whatever the selection says.
     let mut st = scanned();
@@ -1158,6 +1235,7 @@ fn request_clean_opens_the_dialog_or_says_why_not() {
     let mut old = three_sections();
     old.scanned_at_ms = xiox_app::now_ms() - 31 * 60 * 1000;
     let mut st = with_scan(old);
+    st.toggle("p:a").unwrap();
     st.request_clean().unwrap();
     assert!(st.confirm.is_none());
     assert_eq!(st.notice.as_deref(), Some(STALE_SCAN));
@@ -1401,7 +1479,7 @@ fn dev_view_lists_sections_rows_and_the_clean_button() {
     assert!(w
         .detail
         .iter()
-        .any(|(k, val)| k == "mode" && val == "permanently (git)"));
+        .any(|(k, val)| k == "mode" && val == "to the Recycle Bin"));
     assert_eq!(
         action(&v, "clean").label,
         clean_button(Section::Worktrees, 0)
@@ -1834,20 +1912,20 @@ fn drift_check(
 /// The scan the replay runs on: the ids the script names (`p:1`, `w:3`, `h:others`...).
 fn script_scan() -> DevScan {
     let mut p1 = report("1", ProjectStatus::Inactive, true, 100);
-    // A second folder, not ticked: the project box is «mixed».
+    // The sample view ticks the first folder only, leaving the project mixed.
     let mut second = p1.artifacts[0].clone();
     second.id = xiox_model::path_key(Path::new(r"D:\p\1\node_modules"));
     second.path = PathBuf::from(r"D:\p\1\node_modules");
     second.preselected = false;
     p1.artifacts.push(second);
-    // A second project with a Recommended folder and a Caution folder (both preselected):
+    // A second project with a Recommended folder and a manually chosen Caution folder:
     // `p:2` stays eligible under `h:folder:D:\Projects` while the dialog still gets an ack box.
     let mut p2 = report("2", ProjectStatus::Inactive, true, 50);
     let mut p2_caution = p2.artifacts[0].clone();
     p2_caution.id = xiox_model::path_key(Path::new(r"D:\p\2\dist"));
     p2_caution.path = PathBuf::from(r"D:\p\2\dist");
     p2_caution.level = xiox_model::Level::Caution;
-    p2_caution.preselected = true;
+    p2_caution.preselected = false;
     p2.artifacts.push(p2_caution);
     // The folder the fixture's first two projects sit in: the script ticks its box.
     p1.root = PathBuf::from(r"D:\Projects\acme-api");
@@ -1943,6 +2021,15 @@ fn script_state(name: &str) -> DevState {
     }
     st.set_scan(script_scan());
     st.persist = false;
+    // The named fixtures show choices already made by the user. An actual Analyze
+    // starts from empty selections and never goes through this setup.
+    st.toggle(&format!("a:{}", tid("1"))).unwrap();
+    st.toggle("p:2").unwrap();
+    st.toggle(&format!("a:{}", tid("2").replace("target", "dist")))
+        .unwrap();
+    st.set_section(Section::Worktrees);
+    st.select_all(true).unwrap();
+    st.set_section(Section::Projects);
     match name {
         "worktrees" => st.set_section(Section::Worktrees),
         "sessions" => st.set_section(Section::Sessions),

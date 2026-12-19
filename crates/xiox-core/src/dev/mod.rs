@@ -439,9 +439,10 @@ impl DevState {
                 };
             }
         }
-        self.sel_artifacts = preselect_artifacts(&scan.projects);
-        self.sel_worktrees = preselect_reports(&scan.worktrees);
-        // Le sessioni le sceglie l'utente: dopo l'analisi nessuna è spuntata.
+        // The engine's inactivity suggestions are hints. Only an explicit choice
+        // in this analysis may put something in the desktop cleanup plan.
+        self.sel_artifacts.clear();
+        self.sel_worktrees = vec![false; scan.worktrees.len()];
         self.sel_sessions = vec![false; scan.archived.len()];
         self.scan = Some(Arc::new(scan));
         self.view = View::Scanned;
@@ -567,12 +568,17 @@ impl DevState {
             match xiox_app::build_plan(&scan, &sel, mode) {
                 Ok(p) => {
                     for it in &p.items {
-                        rows.push((plan_label(&scan, it), sys::fmt_size(it.expected_bytes)));
+                        rows.push((plan_target(&scan, it), sys::fmt_size(it.expected_bytes)));
                     }
                     if !p.items.is_empty() {
+                        let whole = p
+                            .items
+                            .iter()
+                            .filter(|i| matches!(i.action, PlanAction::GitWorktreeRemove { .. }))
+                            .count();
+                        let targets = disk_targets(whole, p.items.len() - whole);
                         summary.push(format!(
-                            "{} on disk: {}",
-                            plural(p.items.len(), "folder", "folders"),
+                            "{targets} on disk: {}",
                             sys::fmt_size(p.expected_bytes)
                         ));
                     }
@@ -749,6 +755,16 @@ impl DevState {
             return Err(COPIES_LOOK_ONLY.into());
         }
         let scan = self.analysis()?;
+        // A click from a list the user has left must not change a hidden selection.
+        let visible = match self.section {
+            Section::Projects => row.starts_with("p:") || row.starts_with("a:"),
+            Section::Worktrees => row.starts_with("w:"),
+            Section::Sessions => row.starts_with("s:"),
+            Section::Copies => return Err(COPIES_LOOK_ONLY.into()),
+        };
+        if !visible && !row.starts_with("h:") {
+            return Err(unknown_row(row));
+        }
         if let Some(id) = row.strip_prefix("p:") {
             let r = scan
                 .projects
@@ -820,11 +836,7 @@ impl DevState {
                     .strip_prefix("p:")
                     .and_then(|p| scan.projects.iter().find(|r| r.id == p))
                 {
-                    for a in &r.artifacts {
-                        if !on || a.level != Level::Caution {
-                            set_artifact(&mut self.sel_artifacts, a, on);
-                        }
-                    }
+                    set_project(r, &mut self.sel_artifacts, on);
                 } else if let Some(i) = id
                     .strip_prefix("w:")
                     .and_then(|w| scan.worktrees.iter().position(|r| r.id == w))
@@ -1106,9 +1118,10 @@ impl DevState {
     }
 }
 
-/// Whether this confirmation can offer "Don't ask again for these items" (never on a plan error or Recycle Bin shortfall).
+/// A previously remembered path may now contain tracked files. A warning
+/// always requires a fresh acknowledgement, even for a known path.
 pub(crate) fn confirm_can_remember(c: &Confirm) -> bool {
-    c.shortfall.is_empty() && c.error.is_none() && !c.rows.is_empty()
+    c.cautions.is_empty() && c.shortfall.is_empty() && c.error.is_none() && !c.rows.is_empty()
 }
 
 /// Stable keys for every item in a Developers confirmation, scoped by deletion mode so switching
@@ -1319,7 +1332,7 @@ pub fn confirm_text(section: Section, mode: RemoveMode) -> &'static str {
         (Section::Sessions, RemoveMode::Recycle) => "A copy is put in the Recycle Bin before deletion, when the file exists.",
         (Section::Sessions, RemoveMode::Permanent) => "The sessions are deleted permanently.",
         (Section::Worktrees, RemoveMode::Recycle) => {
-            "Worktrees are removed permanently with git, even with “To the Recycle Bin”; the build folders inside a worktree go to the Recycle Bin."
+            "Git permanently removes each whole worktree, including its contents. Only folders listed separately go to the Recycle Bin."
         }
         (_, RemoveMode::Recycle) => "The selected items go to the Recycle Bin. Space is freed when you empty it. To delete permanently, change Deletion in Developers options.",
         (_, RemoveMode::Permanent) => "The selected items will be deleted permanently.",
@@ -1327,7 +1340,28 @@ pub fn confirm_text(section: Section, mode: RemoveMode) -> &'static str {
 }
 
 pub fn confirm_button(c: &Confirm) -> String {
+    if c.section == Section::Worktrees {
+        return worktree_button(c.sel.worktrees.len(), c.sel.artifacts.len());
+    }
     clean_button(c.section, c.selected)
+}
+
+fn disk_targets(whole: usize, folders: usize) -> String {
+    let trees = plural(whole, "worktree", "worktrees");
+    let dirs = plural(folders, "folder", "folders");
+    match (whole, folders) {
+        (0, _) => dirs,
+        (_, 0) => trees,
+        _ => format!("{trees} and {dirs}"),
+    }
+}
+
+fn worktree_button(whole: usize, folders: usize) -> String {
+    match (whole, folders) {
+        (_, 0) => clean_button(Section::Worktrees, whole),
+        (0, _) => clean_button(Section::Projects, folders),
+        _ => format!("Clean {}", plural(whole + folders, "item", "items")),
+    }
 }
 
 /// Lo stato e i blocchi che `xiox_engine::build_plan` lascia passare: non in uso, non bloccato.
@@ -1373,13 +1407,6 @@ pub fn nothing_to_remove(r: &ProjectReport) -> Option<&'static str> {
     })
 }
 
-pub fn preselect_reports(reports: &[ProjectReport]) -> Vec<bool> {
-    reports
-        .iter()
-        .map(|r| r.preselected && selectable(r))
-        .collect()
-}
-
 fn select_reports(reports: &[ProjectReport], sel: &mut [bool], all: bool, drive: DriveFilter) {
     for (s, r) in sel.iter_mut().zip(reports) {
         if drive.includes(&r.root) {
@@ -1420,7 +1447,17 @@ fn chosen_sessions<'a>(
         .map(|(s, _)| s)
 }
 
-/// (selezionati, totale, byte selezionati) di una tabella di progetti o worktree.
+fn worktree_bytes(r: &ProjectReport) -> u64 {
+    if xiox_app::whole_worktree_repo(r).is_some() {
+        r.reclaimable_bytes
+    } else {
+        xiox_app::recommended_folders(r)
+            .map(|a| a.size.effective_bytes())
+            .sum()
+    }
+}
+
+/// (selezionati, totale, byte selezionati) della tabella dei worktree.
 fn report_stats(
     reports: &[ProjectReport],
     sel: &[bool],
@@ -1430,7 +1467,7 @@ fn report_stats(
     (
         chosen.len(),
         reports.iter().filter(|r| drive.includes(&r.root)).count(),
-        chosen.iter().map(|r| r.reclaimable_bytes).sum(),
+        chosen.iter().map(|r| worktree_bytes(r)).sum(),
     )
 }
 
@@ -1631,17 +1668,16 @@ pub fn tri_state(r: &ProjectReport, sel: &HashSet<String>) -> Tri {
 /// all folders of the project (including ticked Caution folders) when every non-Caution folder is
 /// already ticked. A locked or in-use project never changes.
 pub fn toggle_project(r: &ProjectReport, sel: &mut HashSet<String>) {
-    if !status_allows(r) {
-        return;
-    }
-    let has_non_caution = r.artifacts.iter().any(|a| a.level != Level::Caution);
-    if !has_non_caution {
-        for a in &r.artifacts {
-            set_artifact(sel, a, false);
-        }
-        return;
-    }
     let tick = tri_state(r, sel) != Tri::All;
+    set_project(r, sel, tick);
+}
+
+/// Project, enclosing folder and list checkboxes use the same rule. Adding
+/// a project preserves any Caution choices already made one by one.
+fn set_project(r: &ProjectReport, sel: &mut HashSet<String>, tick: bool) {
+    if tick && !status_allows(r) {
+        return;
+    }
     for a in &r.artifacts {
         if !tick || a.level != Level::Caution {
             set_artifact(sel, a, tick);
@@ -1657,20 +1693,6 @@ pub fn set_artifact(sel: &mut HashSet<String>, a: &Artifact, on: bool) {
     }
 }
 
-/// La preselezione del motore (`Artifact::preselected`), mai nei progetti in uso o bloccati.
-pub fn preselect_artifacts(reports: &[ProjectReport]) -> HashSet<String> {
-    reports
-        .iter()
-        .filter(|r| status_allows(r))
-        .flat_map(|r| {
-            r.artifacts
-                .iter()
-                .filter(|a| a.preselected)
-                .map(|a| a.id.clone())
-        })
-        .collect()
-}
-
 /// «All» ticks every non-Caution folder of unlocked projects (Caution folders stay one-by-one);
 /// «None» clears every ticked folder, including Caution folders.
 fn select_all_artifacts(
@@ -1679,17 +1701,12 @@ fn select_all_artifacts(
     all: bool,
     drive: DriveFilter,
 ) {
-    if drive.0.is_none() {
+    if !all && drive.0.is_none() {
         sel.clear();
-        if !all {
-            return;
-        }
+        return;
     }
     for r in reports.iter().filter(|r| drive.includes(&r.root)) {
-        let tick = all && status_allows(r);
-        for a in &r.artifacts {
-            set_artifact(sel, a, tick && a.level != Level::Caution);
-        }
+        set_project(r, sel, all);
     }
 }
 
@@ -1755,7 +1772,7 @@ pub fn plan_cautions(scan: &DevScan, plan: &CleanPlan) -> Vec<(String, String)> 
                 } else {
                     a.note.as_str()
                 };
-                (plan_label(scan, i), note.to_string())
+                (plan_target(scan, i), note.to_string())
             })
         })
         .collect()
@@ -1946,7 +1963,12 @@ pub fn session_size(s: &ArchivedSession) -> String {
     }
 }
 
-/// «progetto · Build Rust (target)» per una cartella, «progetto · worktree intero» per un worktree.
+/// The full path distinguishes projects with the same name, even on the same drive.
+fn plan_target(scan: &DevScan, item: &PlanItem) -> String {
+    format!("{}\n{}", plan_label(scan, item), item.path.display())
+}
+
+/// Short label for the report. The confirmation shows the path as well.
 pub fn plan_label(scan: &DevScan, item: &PlanItem) -> String {
     let report = scan
         .projects

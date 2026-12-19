@@ -100,7 +100,7 @@ export function cycleSort(columns: ColumnView[], key: SortKey | null, reverse: b
 }
 
 /** A row with the rows that hang under it, in order, and its value in the order. */
-interface Branch { row: RowView; rows: RowView[]; value: SortValue }
+interface Branch { row: RowView; rows: RowView[]; value: SortValue; total: SortValue }
 
 /**
  * One block of rows in order, as the tree it draws: a row hangs under its parent, and a row with no parent in the block
@@ -125,8 +125,12 @@ function sortBlock(rows: RowView[], order: Order): RowView[] {
     // Under a row (a project), its folders to clean come first, then the projects inside it.
     const inner = row.kind === 'header' ? sorted(under) : [...sorted(under.filter((b) => b.row.kind === 'child')), ...sorted(under.filter((b) => b.row.kind !== 'child'))];
     const own = order.value(row);
-    const value = order.kind === 'size' ? own ?? sum(inner.map((b) => b.value)) : row.kind === 'header' ? own ?? inner[0]?.value ?? null : own;
-    return { row, rows: [row, ...inner.flatMap((b) => b.rows)], value };
+    // A project shows its own size. The heading above it also includes nested projects.
+    const value = order.kind === 'size' ? own ?? sum(inner.map((b) => b.total)) : row.kind === 'header' ? own ?? inner[0]?.value ?? null : own;
+    const total = order.kind === 'size' && row.kind === 'item' && own !== null
+      ? sum([own, ...inner.filter((b) => b.row.kind === 'item').map((b) => b.total)])
+      : value;
+    return { row, rows: [row, ...inner.flatMap((b) => b.rows)], value, total };
   };
   const tops = (kids.get(null) ?? []).map(branch);
   const flat = (list: Branch[]): RowView[] => sorted(list).flatMap((b) => b.rows);
@@ -235,7 +239,10 @@ export function headerBytes(rows: RowView[], id: string): number | null {
     const under = r.parent !== null && inside.has(r.parent);
     if ((r.kind === 'header' || r.kind === 'group') && !under) break;
     if (r.kind === 'header') inside.add(r.id);
-    else if ((r.parent === null || under) && r.bytes !== null) sizes.push(r.bytes);
+    else if (r.kind === 'item' && (r.parent === null || under)) {
+      if (under) inside.add(r.id);
+      if (r.bytes !== null) sizes.push(r.bytes);
+    }
   }
   return sizes.length === 0 ? null : sizes.reduce((a, b) => a + b, 0);
 }

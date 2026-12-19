@@ -101,7 +101,9 @@ export function bulkCheck(view: SectionView): Check {
   const grouped = view.rows.some((r) => r.kind === 'group');
   // An item is a top row, or a project in its folder; a child (a project's folder to clean) is not one of the boxes.
   const boxes = view.rows.filter((r) => (grouped ? r.kind === 'group' : r.kind === 'item') && r.check !== 'none' && r.enabled);
-  const anyTicked = grouped && view.rows.some((r) => r.kind === 'item' && r.enabled && r.check === 'on');
+  // A manually checked folder can be the only choice in a project with no group checkbox.
+  const anyTicked = view.rows.some((r) => r.enabled && r.check === 'on'
+    && ((grouped && r.kind === 'item') || (view.section === 'developers' && r.kind === 'child')));
   if (boxes.length === 0) return anyTicked ? 'on' : 'none';
   if (boxes.every((r) => r.check === 'on')) return 'on';
   return boxes.every((r) => r.check === 'off') ? (anyTicked ? 'mixed' : 'off') : 'mixed';

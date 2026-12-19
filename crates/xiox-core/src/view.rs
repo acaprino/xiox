@@ -688,6 +688,9 @@ pub(crate) fn eligible(r: &RowView) -> bool {
 pub(crate) fn box_of<'a>(rows: impl IntoIterator<Item = &'a RowView>) -> Check {
     let (mut n, mut on) = (0usize, 0usize);
     for r in rows.into_iter().filter(|r| eligible(r)) {
+        if r.check == Check::Mixed {
+            return Check::Mixed;
+        }
         n += 1;
         on += usize::from(r.check == Check::On);
     }

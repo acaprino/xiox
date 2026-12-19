@@ -54,7 +54,7 @@ test('the fixture holds every state the table names', () => {
   assert.equal(fixture.views.developers.confirm?.dialog?.ack, false);
   assert.equal(fixture.views.cleanup.confirm?.dialog?.ack, false);
   assert.equal(fixture.views.cleanup.confirm?.dialog?.remember, false);
-  assert.equal(fixture.views.developers.confirm?.dialog?.remember, false);
+  assert.equal(fixture.views.developers.confirm?.dialog?.remember, null);
   assert.equal(fixture.views.registry.backup?.dialog?.remember, null);
   assert.equal(fixture.views.developers.shortfall?.dialog?.remember, null);
 });

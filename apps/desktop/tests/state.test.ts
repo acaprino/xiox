@@ -177,6 +177,9 @@ test('the check box at the top of the list sums the categories, or the rows of a
   assert.equal(bulkCheck(view('registry', 1, [row('i:0', { check: 'on' }), row('i:1', { check: 'on' })])), 'on');
   assert.equal(bulkCheck(view('registry', 1, [row('i:0', { check: 'on' }), row('i:1', { check: 'off' })])), 'mixed');
   assert.equal(bulkCheck(view('developers', 1, [row('p', { check: 'mixed' }), row('c', { kind: 'child', parent: 'p', check: 'off' })])), 'mixed', 'children do not count');
+  const manual = [row('p', { check: 'none' }), row('dist', { kind: 'child', parent: 'p', check: 'on', level: 'caution' })];
+  assert.equal(bulkCheck(view('developers', 1, manual)), 'on', 'a manual choice can be cleared even if no project can be ticked');
+  assert.equal(bulkCheck(view('developers', 1, [...manual, row('next')])), 'mixed', 'a manual choice is visible alongside unchecked projects');
 });
 
 test('a folder of the projects starts open, folds when the user folds it, and the focus can rest on it even without a box', () => {

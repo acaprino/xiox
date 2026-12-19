@@ -64,7 +64,9 @@ test('a project inside a project is always in sight, after the folders to clean'
   assert.deepEqual(ids(visibleRows(sorted, new Set())), ['H', 'P', 'S', 'Q']);
   assert.deepEqual(ids(visibleRows(sorted, new Set(['P']))), ['H', 'P', 'A', 'S', 'Q']);
   assert.deepEqual(ids(visibleRows(sorted, new Set(), new Set(['H']))), ['H'], 'a folded folder hides them all');
-  assert.equal(headerBytes(rows, 'H'), 70, 'the sub-project is in its parent, not counted twice');
+  assert.equal(headerBytes(rows, 'H'), 90, 'the heading counts each project once, excluding artifact rows');
+  const withPeer = [...rows, header('K'), row('X', 80, { parent: 'K' })];
+  assert.equal(sortRows(withPeer)[0]?.id, 'H', 'headings sort by their full totals, including nested projects');
 });
 
 test('rowParents lists the rows that have children', () => {
