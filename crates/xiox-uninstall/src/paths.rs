@@ -71,13 +71,24 @@ pub fn split_command(cmd: &str) -> (String, String) {
 /// `None` for Windows' own launchers (msiexec, rundll32, anything in System32 or SysWOW64): their
 /// folder is not the program's.
 pub fn folder_of_command(v: &str) -> Option<String> {
-    let (prog, _) = split_command(v);
-    let prog = prog
-        .split(',')
-        .next()
-        .unwrap_or("")
-        .trim()
-        .trim_matches('"');
+    folder_of_file(&split_command(v).0)
+}
+
+/// DisplayIcon can be an unquoted resource with spaces and embedded commas.
+/// Truncating it at either could turn a publisher's folder into the removal target.
+pub(crate) fn folder_of_icon(v: &str) -> Option<String> {
+    let (path, _) = crate::icons::resource(v);
+    let ext = path.rsplit_once('.')?.1;
+    if !["ico", "dll", "exe", "png"]
+        .iter()
+        .any(|e| ext.eq_ignore_ascii_case(e))
+    {
+        return None;
+    }
+    folder_of_file(path)
+}
+
+fn folder_of_file(prog: &str) -> Option<String> {
     if prog.is_empty() || !prog.contains('\\') {
         return None;
     }
@@ -175,6 +186,10 @@ mod tests {
             None
         );
         assert_eq!(folder_of_command("app.exe"), None);
+        assert_eq!(
+            folder_of_icon(r"C:\Apps\Acme\Draw, Edit\icon pack.dll,-3").as_deref(),
+            Some(r"C:\Apps\Acme\Draw, Edit")
+        );
     }
 
     #[test]

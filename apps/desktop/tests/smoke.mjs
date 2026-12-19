@@ -539,8 +539,14 @@ try {
   // ---- Programs: an uninstall, the review of what it left, and the report ----------------------------------------------------------
   {
     const page = await open(1280, 800);
+    const rows = structuredClone(fixture.views.programs.desktop.rows);
+    rows.find((row) => row.name === 'Zapper').icon = 'data:image/png;base64,' + readFileSync(`${here}../src-tauri/icons/32x32.png`).toString('base64');
+    await page.evaluate((rows) => window.__xioxMock.patch('programs', 'desktop', { rows }), rows);
     await go(page, 'programs', 'desktop');
-    await page.getByRole('row', { name: /Zapper/ }).first().click();
+    const zapper = page.getByRole('row', { name: /Zapper/ }).first();
+    expect(await zapper.locator('img').evaluateAll((icons) => icons.some((icon) => icon.naturalWidth > 0)), 'a supplied program icon did not load');
+    expect(await page.getByRole('row', { name: /Paintbox/ }).first().locator('[data-slot=avatar-fallback] svg').count() === 1, 'a program without an icon has no fallback');
+    await zapper.click();
     await clear(page);
     await page.getByRole('button', { name: 'Uninstall', exact: true }).click();
     await settle(page);
@@ -565,6 +571,11 @@ try {
     await page.screenshot({ path: `${out}programs-remove.png` });
     await go(page, 'programs', 'report');
     await fit(page, 'programs report');
+    expect(await page.getByText('Permanently deleted data').count() === 1, 'the report conflates deleted and recycled files');
+    const pending = page.getByRole('button', { name: /Files and folders.*Pending restart/ });
+    await pending.click({ timeout: 3000 });
+    expect(await page.getByText(/ProgramData\\Zapper/).count() >= 1, 'the report hides the pending path');
+    await fit(page, 'programs pending details');
     await page.screenshot({ path: `${out}programs-report.png` });
     await go(page, 'programs', 'installs');
     await page.screenshot({ path: `${out}programs-installs.png` });

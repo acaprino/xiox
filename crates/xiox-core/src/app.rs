@@ -180,7 +180,7 @@ impl Core {
         }
         if s == SectionId::Programs {
             self.poll(SectionId::Programs);
-            self.programs.list_if_never(self.notifier.clone());
+            self.programs.refresh_if_needed(self.notifier.clone());
         }
         self.view(s)
     }
@@ -446,7 +446,11 @@ impl Core {
         let n = self.notifier.clone();
         let st = &mut self.programs;
         match i {
-            ProgramsIntent::Select { category } => st.select(category),
+            ProgramsIntent::Select { category } => {
+                st.select(category)?;
+                st.refresh_if_needed(n);
+                Ok(())
+            }
             ProgramsIntent::Analyze => st.analyze(n),
             ProgramsIntent::Search { text } => st.set_search(&text),
             ProgramsIntent::SetShowSystem { on } => st.set_show_system(on, n),

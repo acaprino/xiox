@@ -73,6 +73,9 @@ pub struct Leftover {
     pub size: u64,
     /// Ticked in the review: removed unless the person unticks it.
     pub checked: bool,
+    /// Evidence is ambiguous. This stays true when the user ticks the item.
+    #[serde(default)]
+    pub manual: bool,
     /// Recorded by the install monitor (not found by name or path).
     #[serde(default)]
     pub logged: bool,
@@ -88,6 +91,7 @@ impl Leftover {
             note: note.to_string(),
             size: 0,
             checked: true,
+            manual: false,
             logged: false,
         }
     }
@@ -106,6 +110,7 @@ impl Leftover {
 
     pub fn unchecked(mut self) -> Leftover {
         self.checked = false;
+        self.manual = true;
         self
     }
 

@@ -16,7 +16,7 @@ use crate::clean::{stamp, tree_size};
 use crate::leftover::{Kind, Leftover};
 use crate::paths::{is_inside, norm, text};
 use crate::places::Places;
-use crate::program::{Program, Source, desktop_programs};
+use crate::program::{Program, Source, visit_desktop};
 use crate::registry::{Hive, Registry};
 use crate::scan::{Context, SERVICES};
 use crate::store::{PACKAGES, readable_name};
@@ -29,11 +29,11 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 /// How often the processes are read.
-pub const POLL: Duration = Duration::from_secs(2);
+pub const POLL: Duration = Duration::from_millis(500);
 /// A snapshot older than this is taken again while nothing is being installed.
 pub const REFRESH: Duration = Duration::from_secs(30 * 60);
 /// How often the list of programs is compared, to catch an installation no process announced.
-pub const PROGRAMS_CHECK: Duration = Duration::from_secs(60);
+pub const PROGRAMS_CHECK: Duration = Duration::from_secs(15);
 
 const KEY_ROOTS: [(Hive, &str); 3] = [
     (Hive::Hklm, "SOFTWARE"),
@@ -259,10 +259,10 @@ pub struct Installed {
 
 /// The installed programs and Store packages, by id.
 pub fn installed(reg: &dyn Registry) -> BTreeMap<String, String> {
-    let mut m: BTreeMap<String, String> = desktop_programs(reg, true)
-        .into_iter()
-        .map(|p| (p.id(), p.name))
-        .collect();
+    let mut m = BTreeMap::new();
+    visit_desktop(reg, |hive, path, _, name, _| {
+        m.insert(format!(r"{}\{path}", hive.name()), name.to_owned());
+    });
     for full in reg.subkeys(Hive::Hkcu, PACKAGES).unwrap_or_default() {
         let name = full.split('_').next().unwrap_or(&full);
         m.insert(format!("store:{full}"), readable_name(name));
@@ -285,18 +285,18 @@ pub struct Snapshot {
 
 impl Snapshot {
     pub fn take(ctx: Context, stop: &dyn Fn() -> bool) -> Snapshot {
+        // A setup can finish during this walk. Capture registrations before the first directory.
+        let installed = installed(ctx.reg);
         let mut seen = HashSet::new();
         walk(ctx, stop, &mut |e| {
             seen.insert(e.hash());
         });
-        Snapshot {
-            seen,
-            installed: installed(ctx.reg),
-        }
+        Snapshot { seen, installed }
     }
 
     /// A new snapshot, and what it holds that this one did not.
     pub fn compare(&self, ctx: Context, stop: &dyn Fn() -> bool) -> (Snapshot, Vec<Entry>) {
+        let installed = installed(ctx.reg);
         let mut seen = HashSet::with_capacity(self.seen.len());
         let mut new = Vec::new();
         walk(ctx, stop, &mut |e| {
@@ -306,13 +306,7 @@ impl Snapshot {
             }
             seen.insert(h);
         });
-        (
-            Snapshot {
-                seen,
-                installed: installed(ctx.reg),
-            },
-            new,
-        )
+        (Snapshot { seen, installed }, new)
     }
 
     pub fn len(&self) -> usize {
@@ -477,7 +471,7 @@ impl InstallLog {
 
     /// Worth keeping: something was installed, or enough was created to look like it.
     pub fn worth_keeping(&self) -> bool {
-        !self.items.is_empty() && (!self.programs.is_empty() || self.items.len() >= 3)
+        !self.programs.is_empty() || (!self.label.is_empty() && !self.items.is_empty())
     }
 }
 
@@ -519,7 +513,11 @@ pub fn save_log(places: &Places, l: &InstallLog) -> Result<PathBuf, String> {
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let path = dir.join(format!("{}.json", l.id));
     let body = serde_json::to_string_pretty(l).map_err(|e| e.to_string())?;
-    std::fs::write(&path, body).map_err(|e| e.to_string())?;
+    // Publish the directory entry only once a concurrent list can read the entire log.
+    let pending = path.with_extension("tmp");
+    std::fs::write(&pending, body)
+        .and_then(|()| std::fs::rename(&pending, &path))
+        .map_err(|e| e.to_string())?;
     Ok(path)
 }
 
@@ -574,7 +572,8 @@ pub struct Monitor {
     taken: Instant,
     watch: Watch,
     programs_checked: Instant,
-    began: Option<Instant>,
+    recording: Option<String>,
+    registration_at: Option<Instant>,
 }
 
 impl Monitor {
@@ -586,12 +585,13 @@ impl Monitor {
             taken: now,
             watch: Watch::new(procs),
             programs_checked: now,
-            began: None,
+            recording: None,
+            registration_at: None,
         }
     }
 
     pub fn state(&self) -> State {
-        match self.watch.installing() {
+        match self.recording.as_deref() {
             Some(label) => State::Installing(label.to_string()),
             None => State::Listening,
         }
@@ -606,39 +606,77 @@ impl Monitor {
         now: Instant,
         stop: &dyn Fn() -> bool,
     ) -> Option<InstallLog> {
-        let ended = match self.watch.tick(procs, now) {
-            Event::Began(_) => {
-                self.began = Some(now);
-                None
+        let event = self.watch.tick(procs, now);
+        self.observe(ctx, event, now, stop)
+    }
+
+    /// The tray samples processes independently so a disk walk cannot hide a short installer.
+    pub fn observe(
+        &mut self,
+        ctx: Context,
+        event: Event,
+        now: Instant,
+        stop: &dyn Fn() -> bool,
+    ) -> Option<InstallLog> {
+        if stop() {
+            return None;
+        }
+        let (label, took) = match event {
+            Event::Began(label) => {
+                self.recording = Some(label);
+                self.registration_at = None;
+                return None;
             }
-            Event::Ended { label, took } => Some((label, took)),
-            Event::Nothing
-                if self.began.is_none()
-                    && now.saturating_duration_since(self.programs_checked) >= PROGRAMS_CHECK =>
-            {
+            Event::Ended { label, took } => {
+                self.recording = None;
+                (label, took)
+            }
+            Event::Nothing if self.recording.is_some() => return None,
+            Event::Nothing => {
+                if now.saturating_duration_since(self.programs_checked) < PROGRAMS_CHECK {
+                    return None;
+                }
                 self.programs_checked = now;
-                let appeared = installed(ctx.reg)
+                let current = installed(ctx.reg);
+                if current
                     .keys()
-                    .any(|id| !self.baseline.installed.contains_key(id));
-                appeared.then(|| (String::new(), Duration::ZERO))
+                    .any(|id| !self.baseline.installed.contains_key(id))
+                {
+                    // A fast or unnamed installer may already be gone. Allow its writes to settle.
+                    let since = *self.registration_at.get_or_insert(now);
+                    let took = now.saturating_duration_since(since);
+                    if took < crate::watch::SETTLE {
+                        return None;
+                    }
+                    (String::new(), took)
+                } else {
+                    self.registration_at = None;
+                    if now.saturating_duration_since(self.taken) >= REFRESH {
+                        let after = Snapshot::take(ctx, stop);
+                        if !stop()
+                            && after
+                                .installed
+                                .keys()
+                                .all(|k| self.baseline.installed.contains_key(k))
+                        {
+                            self.baseline = after;
+                            self.taken = now;
+                        }
+                    }
+                    return None;
+                }
             }
-            Event::Nothing => None,
         };
-        if let Some((label, took)) = ended {
-            self.began = None;
-            let (after, new) = self.baseline.compare(ctx, stop);
-            let log = build_log(&self.baseline, &after, ctx.places, &new, &label, took);
-            if !stop() {
-                self.baseline = after;
-                self.taken = now;
-            }
-            return log.worth_keeping().then_some(log);
+        self.registration_at = None;
+        let (after, new) = self.baseline.compare(ctx, stop);
+        if stop() {
+            return None;
         }
-        if self.began.is_none() && now.saturating_duration_since(self.taken) >= REFRESH {
-            self.baseline = Snapshot::take(ctx, stop);
-            self.taken = now;
-        }
-        None
+        let log = build_log(&self.baseline, &after, ctx.places, &new, &label, took);
+        self.baseline = after;
+        self.taken = now;
+        self.programs_checked = now;
+        (!stop() && log.worth_keeping()).then_some(log)
     }
 }
 
@@ -812,6 +850,52 @@ mod tests {
             Some("Acme.Notes_abc123")
         );
         assert_eq!(family_of("nope"), None);
+    }
+
+    #[test]
+    fn a_missed_process_still_records_a_short_installation_and_skips_a_cancelled_walk() {
+        let root = crate::places::testing::root();
+        let places = under(root.path());
+        let empty = MemRegistry::new();
+        let mut m = Monitor::start(
+            Context {
+                reg: &empty,
+                places: &places,
+            },
+            &[],
+            &|| false,
+        );
+        let reg = MemRegistry::new()
+            .with_key(Hive::Hkcu, &format!(r"{PACKAGES}\Vendor.Reader_1_x64__xyz"));
+        let ctx = Context {
+            reg: &reg,
+            places: &places,
+        };
+        let t = Instant::now() + PROGRAMS_CHECK;
+        assert!(m.observe(ctx, Event::Nothing, t, &|| false).is_none());
+        let log = m
+            .observe(ctx, Event::Nothing, t + PROGRAMS_CHECK, &|| false)
+            .unwrap();
+        assert_eq!(log.programs[0].name, "Reader");
+        assert!(
+            m.observe(ctx, Event::Nothing, t + PROGRAMS_CHECK * 2, &|| false)
+                .is_none()
+        );
+        write(&places.program_data.join("Reader").join("app.exe"));
+        let done = || Event::Ended {
+            label: "ReaderSetup.exe".into(),
+            took: Duration::from_secs(2),
+        };
+        let polls = std::cell::Cell::new(0);
+        assert!(
+            m.observe(ctx, done(), t, &|| {
+                polls.set(polls.get() + 1);
+                polls.get() > 2
+            })
+            .is_none()
+        );
+        let log = m.observe(ctx, done(), t, &|| false).unwrap();
+        assert_eq!(log.items.len(), 1);
     }
 
     #[test]

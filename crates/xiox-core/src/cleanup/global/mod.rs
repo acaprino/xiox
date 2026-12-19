@@ -243,6 +243,7 @@ pub(crate) fn row(id: String, group: &Group, selected: bool, available: bool) ->
         explorable: false,
         expanded: None,
         storage_page: false,
+        icon: None,
         name: group.folder.display().to_string(),
         sub: Some(if in_preview && group.files.len() as u64 != group.count {
             format!("{} · {} of {} removable", group.kind.label(), fmt_count(group.files.len() as u64), fmt_count(group.count))

@@ -1,8 +1,9 @@
 //! When an installation starts and ends, told from the processes alone: a new process named like
 //! an installer (`setup`, `install`) or an `msiexec` the person started begins one; it ends when
-//! that process and every process it started have been gone for a while, or after an hour.
+//! the installers have gone quiet. A child left open (such as the installed app) has a grace
+//! period so it cannot hold the next installation in the same log indefinitely.
 //!
-//! [`Watch::tick`] is fed the processes every couple of seconds with the time of the reading, so
+//! [`Watch::tick`] is fed the processes regularly with the time of the reading, so
 //! the whole state machine is tested on made-up readings.
 
 use crate::system::Proc;
@@ -13,6 +14,8 @@ use std::time::{Duration, Instant};
 pub const LIMIT: Duration = Duration::from_secs(60 * 60);
 /// How long the installer's processes must be gone before the installation counts as ended.
 pub const SETTLE: Duration = Duration::from_secs(15);
+/// An unidentified worker may still be writing after the launcher exits.
+const CHILD_GRACE: Duration = Duration::from_secs(60);
 
 /// Processes never taken for installers: the shell, the browsers, Windows' own servicing, the
 /// uninstallers' temporary copies, and Xiox.
@@ -41,28 +44,61 @@ const NOT_INSTALLERS: &[&str] = &[
     "xiox.exe",
     "xiox-ui.exe",
     "xiox-sentinel.exe",
-    "appinstaller.exe",
     "wsappx.exe",
 ];
 
 /// The executable's name is an installer's.
 pub fn is_installer(name: &str) -> bool {
     let n = name.to_lowercase();
-    if NOT_INSTALLERS.contains(&n.as_str()) || n.starts_with("unins") || n.starts_with("au_") {
+    if NOT_INSTALLERS.contains(&n.as_str())
+        || n.contains("uninstall")
+        || n.starts_with("unins")
+        || n.starts_with("au_")
+    {
         return false;
     }
-    n.contains("setup") || n.contains("instal") || (n.starts_with("is-") && n.ends_with(".tmp"))
+    n.contains("setup")
+        || n.contains("instal")
+        || n.contains("bootstrapper")
+        || (n.starts_with("is-") && n.ends_with(".tmp"))
 }
 
 /// An installation begins with this new process: an installer, or an `msiexec` not started by
 /// the service manager (Windows' own servicing runs it from there).
-fn begins(p: &Proc, procs: &[Proc]) -> bool {
+fn begins(p: &Proc, procs: &[Proc], metadata: &impl Fn(&Proc) -> bool) -> bool {
     if p.name.eq_ignore_ascii_case("msiexec.exe") {
         return !procs
             .iter()
             .any(|q| q.pid == p.parent && q.name.eq_ignore_ascii_case("services.exe"));
     }
-    is_installer(&p.name)
+    let name = p.name.to_ascii_lowercase();
+    is_installer(&name)
+        || (name.ends_with(".exe")
+            && !NOT_INSTALLERS.contains(&name.as_str())
+            && !name.starts_with("unins")
+            && !name.contains("uninstall")
+            && !name.starts_with("au_")
+            && metadata(p))
+}
+
+fn installer_tree(procs: &[Proc], starters: &[&Proc]) -> HashSet<u32> {
+    let mut tree = starters.iter().map(|p| p.pid).collect();
+    extend_tree(&mut tree, procs);
+    tree
+}
+
+fn extend_tree(tree: &mut HashSet<u32>, procs: &[Proc]) {
+    loop {
+        let before = tree.len();
+        for p in procs {
+            if tree.contains(&p.parent) {
+                tree.insert(p.pid);
+            }
+        }
+        if tree.len() == before {
+            break;
+        }
+    }
 }
 
 /// What a reading changed.
@@ -82,6 +118,7 @@ enum Phase {
     Idle,
     Installing {
         tree: HashSet<u32>,
+        installers: HashSet<u32>,
         label: String,
         since: Instant,
         quiet_since: Option<Instant>,
@@ -102,6 +139,18 @@ impl Watch {
         }
     }
 
+    /// On enabling the tray, consider an already open setup on the first reading too.
+    /// Avoid looking up version resources for every process on the computer at startup.
+    pub fn listening(procs: &[Proc]) -> Watch {
+        let mut watch = Self::new(procs);
+        for p in procs {
+            if begins(p, procs, &|_| false) {
+                watch.known.remove(&p.pid);
+            }
+        }
+        watch
+    }
+
     /// The label of the installation being followed, if one is.
     pub fn installing(&self) -> Option<&str> {
         match &self.phase {
@@ -112,14 +161,22 @@ impl Watch {
 
     /// One reading of the processes, taken at `now`.
     pub fn tick(&mut self, procs: &[Proc], now: Instant) -> Event {
-        let fresh: Vec<&Proc> = procs
+        self.tick_with(procs, now, |_| false)
+    }
+
+    /// The recorder can inspect the executable's version resource for unfamiliar names.
+    pub fn tick_with(
+        &mut self,
+        procs: &[Proc],
+        now: Instant,
+        metadata: impl Fn(&Proc) -> bool,
+    ) -> Event {
+        let starters: Vec<&Proc> = procs
             .iter()
-            .filter(|p| !self.known.contains(&p.pid))
+            .filter(|p| !self.known.contains(&p.pid) && begins(p, procs, &metadata))
             .collect();
         let event = match &mut self.phase {
             Phase::Idle => {
-                let starters: Vec<&Proc> =
-                    fresh.iter().copied().filter(|p| begins(p, procs)).collect();
                 if starters.is_empty() {
                     Event::Nothing
                 } else {
@@ -128,7 +185,8 @@ impl Watch {
                     names.dedup();
                     let label = names.join(", ");
                     self.phase = Phase::Installing {
-                        tree: starters.iter().map(|p| p.pid).collect(),
+                        tree: installer_tree(procs, &starters),
+                        installers: starters.iter().map(|p| p.pid).collect(),
                         label: label.clone(),
                         since: now,
                         quiet_since: None,
@@ -138,37 +196,24 @@ impl Watch {
             }
             Phase::Installing {
                 tree,
+                installers,
                 label,
                 since,
                 quiet_since,
             } => {
-                // The installer's children, their children, and any new installer, join the tree.
-                loop {
-                    let before = tree.len();
-                    for p in procs {
-                        if tree.contains(&p.parent)
-                            || (!self.known.contains(&p.pid) && begins(p, procs))
-                        {
-                            tree.insert(p.pid);
-                        }
-                    }
-                    if tree.len() == before {
-                        break;
-                    }
-                }
-                // The Windows Installer service lingers after every install: it does not count.
-                let alive = procs
-                    .iter()
-                    .any(|p| tree.contains(&p.pid) && !p.name.eq_ignore_ascii_case("msiexec.exe"));
+                installers.extend(starters.iter().map(|p| p.pid));
+                tree.extend(installers.iter().copied());
+                extend_tree(tree, procs);
+                tree.retain(|pid| procs.iter().any(|p| p.pid == *pid));
+                installers.retain(|pid| tree.contains(pid));
                 let took = now.saturating_duration_since(*since);
-                if alive {
+                let settled = if installers.is_empty() {
+                    let quiet = now.saturating_duration_since(*quiet_since.get_or_insert(now));
+                    quiet >= if tree.is_empty() { SETTLE } else { CHILD_GRACE }
+                } else {
                     *quiet_since = None;
-                }
-                let settled = !alive
-                    && quiet_since.is_some_and(|q| now.saturating_duration_since(q) >= SETTLE);
-                if !alive && quiet_since.is_none() {
-                    *quiet_since = Some(now);
-                }
+                    false
+                };
                 if settled || took >= LIMIT {
                     let label = std::mem::take(label);
                     self.phase = Phase::Idle;
@@ -242,17 +287,17 @@ mod tests {
             (8, procs(&[msi])),
             (20, procs(&[msi])),
             (23, procs(&[])),
-            (25, procs(&[])),
+            (39, procs(&[])),
         ]);
         assert_eq!(
             events,
             [
                 (2, Event::Began("foo-setup.exe".into())),
                 (
-                    23,
+                    39,
                     Event::Ended {
                         label: "foo-setup.exe".into(),
-                        took: Duration::from_secs(21)
+                        took: Duration::from_secs(37)
                     }
                 ),
             ]
@@ -276,6 +321,58 @@ mod tests {
     fn an_msi_the_person_opened_is_an_installation() {
         let events = replay(&[(2, procs(&[(300, 900, "msiexec.exe")])), (4, procs(&[]))]);
         assert_eq!(events, [(2, Event::Began("msiexec.exe".into()))]);
+    }
+
+    #[test]
+    fn renamed_installers_are_checked_once_and_uninstallers_are_ignored() {
+        let mut w = Watch::new(&[]);
+        let t = Instant::now();
+        let running = procs(&[(30, 2, "editor-x64.exe"), (31, 2, "editor-uninstall.exe")]);
+        assert_eq!(
+            w.tick_with(&running, t, |_| true),
+            Event::Began("editor-x64.exe".into())
+        );
+        assert_eq!(
+            w.tick_with(&running, t, |_| panic!("already seen")),
+            Event::Nothing
+        );
+    }
+
+    #[test]
+    fn an_interactive_msi_is_not_finished_while_its_window_is_open() {
+        let msi = (300, 900, "msiexec.exe");
+        let events = replay(&[
+            (2, procs(&[msi])),
+            (4, procs(&[msi])),
+            (40, procs(&[msi])),
+            (45, vec![]),
+            (61, vec![]),
+        ]);
+        assert_eq!(events[1].0, 61);
+    }
+
+    #[test]
+    fn listening_finds_an_open_setup_without_reading_all_the_other_executables() {
+        let running = procs(&[(30, 2, "editor.exe"), (31, 2, "setup.exe")]);
+        let mut w = Watch::listening(&running);
+        assert_eq!(
+            w.tick_with(&running, Instant::now(), |_| panic!("already running")),
+            Event::Began("setup.exe".into())
+        );
+    }
+
+    #[test]
+    fn launching_the_installed_app_does_not_keep_the_log_open_for_an_hour() {
+        let app = (101, 100, "editor.exe");
+        let events = replay(&[
+            (0, procs(&[(100, 900, "setup.exe"), app])),
+            (2, procs(&[app])),
+            (18, procs(&[app])),
+            (62, procs(&[app])),
+            (64, procs(&[app, (500, 900, "another-setup.exe")])),
+        ]);
+        assert_eq!(events[1].0, 62);
+        assert_eq!(events[2].1, Event::Began("another-setup.exe".into()));
     }
 
     #[test]

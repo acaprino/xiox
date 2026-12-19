@@ -242,6 +242,8 @@ pub struct RowView {
     pub expanded: Option<bool>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub storage_page: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
     pub name: String,
     #[serde(deserialize_with = "required")]
     pub sub: Option<String>,
@@ -661,6 +663,7 @@ pub(crate) fn blank_row(id: String, kind: RowKind) -> RowView {
         explorable: false,
         expanded: None,
         storage_page: false,
+        icon: None,
         name: String::new(),
         sub: None,
         level: None,

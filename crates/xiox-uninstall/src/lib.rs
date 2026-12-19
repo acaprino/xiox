@@ -20,6 +20,7 @@
 //! * [`system`]: the few Windows calls (processes, the shell, the restart queue), absent elsewhere.
 
 pub mod clean;
+pub mod icons;
 pub mod leftover;
 pub mod monitor;
 pub mod names;
@@ -37,3 +38,6 @@ pub use leftover::{Kind, Leftover};
 pub use places::Places;
 pub use program::{Program, Source};
 pub use registry::{Hive, Registry};
+
+#[cfg(windows)]
+pub mod installer_info;

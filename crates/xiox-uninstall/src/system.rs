@@ -301,12 +301,18 @@ mod win {
 
     pub fn delete_at_restart(p: &Path) -> bool {
         let mut ok = true;
-        if p.is_dir()
-            && !p.is_symlink()
-            && let Ok(rd) = std::fs::read_dir(p)
-        {
-            for e in rd.flatten() {
-                ok &= delete_at_restart(&e.path());
+        let Ok(md) = std::fs::symlink_metadata(p) else {
+            return false;
+        };
+        if crate::clean::is_link(&md) {
+            return false;
+        }
+        if md.is_dir() {
+            let Ok(rd) = std::fs::read_dir(p) else {
+                return false;
+            };
+            for entry in rd {
+                ok &= entry.is_ok_and(|e| delete_at_restart(&e.path()));
             }
         }
         let w = wide(&p.to_string_lossy());

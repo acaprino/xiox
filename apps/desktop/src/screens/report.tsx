@@ -59,6 +59,9 @@ function Lines({ title, lines, compact }: { title: string; lines: ReportLine[]; 
 export function Report({ c, section, report }: { c: Controller; section: SectionId; report: ReportView }) {
   const compact = !useMedia('(width >= 860px)');
   const slices = categorySlices(report.byCategory);
+  const leftovers = section === 'programs';
+  const removed = report.items.reduce((n, item) => n + item.removed, 0);
+  const pending = report.items.reduce((n, item) => n + item.left, 0);
   return (
     <Panel
       title={report.title}
@@ -73,13 +76,17 @@ export function Report({ c, section, report }: { c: Controller; section: Section
         <DescriptionList
           aria-label="Result"
           items={[
-            { name: 'Measured space freed', value: <Text variant="strong">{formatBytes(report.freedBytes)}</Text> },
+            leftovers && { name: 'Removed from original location', value: count(removed) },
+            leftovers && pending > 0 && { name: 'Pending restart', value: count(pending) },
+            leftovers && { name: 'Skipped', value: count(report.skipped.length) },
+            leftovers && { name: 'Failed', value: count(report.failed.length) },
+            { name: leftovers ? 'Permanently deleted data' : 'Measured space freed', value: <Text variant="strong">{formatBytes(report.freedBytes)}</Text> },
             report.recycledBytes > 0 && {
               name: 'Sent to the Recycle Bin',
               value: <Text>{formatBytes(report.recycledBytes)} <Text variant="muted">· freed when the Recycle Bin is emptied</Text></Text>,
             },
-            { name: 'Files deleted', value: count(report.files) },
-            { name: 'Folders deleted', value: count(report.dirs) },
+            !leftovers && { name: 'Files deleted', value: count(report.files) },
+            !leftovers && { name: 'Folders deleted', value: count(report.dirs) },
             { name: 'Duration', value: formatDuration(report.elapsedMs) },
           ]}
         />
@@ -87,8 +94,8 @@ export function Report({ c, section, report }: { c: Controller; section: Section
         {report.notes.map((note, at) => <Notice key={at} notice={note} />)}
         {report.saved === null ? null : <Note tone={noteTone(report.saved.ok ? 'ok' : 'warn')} title={report.saved.text} />}
         {/* What stayed comes right under the note that points to it, before the long list of categories. */}
-        <Lines title="Failed" lines={report.failed} compact={compact} />
-        <Lines title="Skipped" lines={report.skipped} compact={compact} />
+        <Lines title="Failed" lines={report.failed} compact={compact || leftovers} />
+        <Lines title="Skipped" lines={report.skipped} compact={compact || leftovers} />
         {report.byCategory.length === 0 ? null : (
           <Section title="By category" level={3}>
             <Grid>
@@ -108,7 +115,18 @@ export function Report({ c, section, report }: { c: Controller; section: Section
             </Grid>
           </Section>
         )}
-        {report.items.length === 0 ? null : (
+        {leftovers && report.items.length > 0 ? (
+          <Section title="Cleanup details" level={3}>
+            <Column gap="md">
+              {report.items.map((item, at) => (
+                <Disclosure key={at} label={<Text pre>{item.name} ({count(item.lines.length)}){'\n'}<Text variant="muted">{item.note}</Text></Text>}>
+                  <TextList items={item.lines.map((line, n) => <Text pre mono key={n}>{line}</Text>)} />
+                </Disclosure>
+              ))}
+            </Column>
+          </Section>
+        ) : null}
+        {leftovers || report.items.length === 0 ? null : (
           <Section title={`Items (${report.items.length})`} level={3}>
             <Table aria-label="Items">
               <TableHeader>

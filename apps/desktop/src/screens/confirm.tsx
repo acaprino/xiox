@@ -29,7 +29,7 @@ function Body({ c, view, dialog }: { c: Controller; view: SectionView; dialog: D
             <TableBody>
               {dialog.rows.map(([label, size], at) => (
                 <TableRow key={`${at}:${label}`}>
-                  <TableCell>{view.section === 'developers'
+                  <TableCell>{view.section === 'developers' || (view.section === 'programs' && dialog.id === 'remove')
                     ? <Text pre>{label}</Text>
                     : <Text truncate title={label}>{label}</Text>}</TableCell>
                   <TableCell align="end">{size}</TableCell>

@@ -20,7 +20,10 @@
 //! Two rules stop the deep scan: a folder another installed program also uses (its files would be
 //! taken), and a program that is still installed (its uninstaller did not finish).
 
-use crate::clean::tree_size;
+mod shared;
+pub use shared::Shared;
+
+use crate::clean::{is_link, tree_size};
 use crate::leftover::{Kind, Leftover, collapse};
 use crate::names::{self, protected};
 use crate::paths::{is_inside, mentions_dir, text};
@@ -61,7 +64,7 @@ impl Fingerprint {
             return true;
         }
         let mut all = self.names.clone();
-        all.extend(self.publisher.iter().cloned());
+
         if let Source::Store { family_name, .. } = &self.program.source {
             all.push(family_name.clone());
         }
@@ -103,7 +106,7 @@ fn collect_exes(d: &Path, depth: usize, out: &mut Vec<String>) {
     let Ok(rd) = std::fs::read_dir(d) else { return };
     for e in rd.flatten() {
         let p = e.path();
-        if e.file_type().is_ok_and(|t| t.is_dir()) {
+        if std::fs::symlink_metadata(&p).is_ok_and(|m| m.is_dir() && !is_link(&m)) {
             collect_exes(&p, depth + 1, out);
         } else if p.extension().is_some_and(|x| x.eq_ignore_ascii_case("exe")) {
             let n = e.file_name().to_string_lossy().into_owned();
@@ -138,6 +141,7 @@ pub fn scan(
         out: Vec::new(),
     };
     let mut notes = Vec::new();
+    let mut shared_install = false;
     match &fp.program.source {
         Source::Store { family_name, .. } => {
             step("Looking for the app's data", 0.3);
@@ -157,6 +161,7 @@ pub fn scan(
             if shared.is_empty() {
                 deep(&mut s, step);
             } else {
+                shared_install = true;
                 let mut names: Vec<&str> = shared.iter().map(|n| n.as_str()).collect();
                 names.sort_unstable();
                 names.dedup();
@@ -168,16 +173,19 @@ pub fn scan(
         }
     }
     step("Checking what was recorded at install", 0.95);
-    for item in logged {
-        if exists(ctx, item) && !s.out.iter().any(|o| o.same(item)) {
-            let mut l = item.clone();
-            l.logged = true;
-            l.checked = fp.owns(&l.path) || fp.owns(&l.value);
-            l.note = format!("{} (recorded at install)", item.note);
-            s.out.push(l);
+    let shared = Shared::new(installed, Some(&fp.program));
+    if !shared_install {
+        for item in logged {
+            if s.out.iter().any(|o| o.same(item)) {
+                continue;
+            }
+            if let Some(l) = recorded(ctx, &shared, item, |path| fp.owns(path)) {
+                s.push(l);
+            }
         }
     }
     let mut leftovers = s.out;
+    leftovers.retain(|l| !shared.protects(l) && crate::clean::refusal(ctx.places, l).is_none());
     collapse(&mut leftovers);
     Found { leftovers, notes }
 }
@@ -204,6 +212,41 @@ fn deep(s: &mut Scan, step: &mut dyn FnMut(&str, f32)) {
         step("Scheduled tasks", 0.8);
         s.tasks(dir);
     }
+}
+
+/// A recorded path can have disappeared, changed type, become shared, or grown since
+/// installation. Use the same checks and current size in both kinds of review.
+pub fn recorded(
+    ctx: Context,
+    shared: &Shared,
+    item: &Leftover,
+    owns: impl Fn(&str) -> bool,
+) -> Option<Leftover> {
+    let mut l = item.clone();
+    l.logged = true;
+    if shared.protects(&l) || crate::clean::refusal(ctx.places, &l).is_some() {
+        return None;
+    }
+    match l.kind {
+        Kind::File | Kind::Folder => {
+            let path = Path::new(&l.path);
+            let md = std::fs::symlink_metadata(path).ok()?;
+            if is_link(&md) || md.is_dir() != (l.kind == Kind::Folder) {
+                return None;
+            }
+            l.size = if md.is_dir() {
+                tree_size(path).0
+            } else {
+                md.len()
+            };
+        }
+        _ if !exists(ctx, &l) => return None,
+        _ => {}
+    }
+    l.checked = owns(&l.path) || owns(&l.value);
+    l.manual = !l.checked;
+    l.note = format!("{} (recorded at install)", item.note);
+    Some(l)
 }
 
 /// The item is still there.
@@ -268,9 +311,13 @@ impl Scan<'_> {
     }
 
     fn push_path(&mut self, kind: Kind, p: &Path, note: &str, checked: bool) {
+        if !p.is_absolute() || !std::fs::symlink_metadata(p).is_ok_and(|m| !is_link(&m)) {
+            return;
+        }
         let mut l = Leftover::file(kind, &text(p), note);
         l.size = tree_size(p).0;
         l.checked = checked;
+        l.manual = !checked;
         self.push(l);
     }
 
@@ -289,7 +336,6 @@ impl Scan<'_> {
             let Some(subs) = reg.subkeys(hive, &pk) else {
                 continue;
             };
-            let mut all_ours = reg.values(hive, &pk).is_empty();
             for sub in &subs {
                 if fp.names.iter().any(|n| n.eq_ignore_ascii_case(sub)) {
                     self.push(Leftover::key(
@@ -297,12 +343,7 @@ impl Scan<'_> {
                         &format!(r"{pk}\{sub}"),
                         "The program's key under its publisher",
                     ));
-                } else {
-                    all_ours = false;
                 }
-            }
-            if all_ours {
-                self.push(Leftover::key(hive, &pk, "The publisher's key (left empty)"));
             }
         }
     }
@@ -440,60 +481,26 @@ impl Scan<'_> {
     fn files_by_name(&mut self) {
         let fp = self.fp;
         let places = self.ctx.places;
-        for base in places.data_roots() {
-            for n in &fp.names {
-                let p = base.join(n);
-                if p.is_dir() {
-                    let few = small_enough(&p);
-                    let note = if few {
-                        "Data folder named like the program"
-                    } else {
-                        "Folder named like the program (many files: check it)"
-                    };
-                    self.push_path(Kind::Folder, &p, note, few);
-                }
-            }
-            let Some(pb) = &fp.publisher else { continue };
-            let pp = base.join(pb);
-            if !pp.is_dir() {
+        let mut roots = places.data_roots();
+        if !places.user_profile.as_os_str().is_empty() {
+            roots
+                .extend([".config", ".cache", ".local/share"].map(|d| places.user_profile.join(d)));
+        }
+        for base in roots {
+            if !base.is_absolute() {
                 continue;
             }
-            let children: Vec<String> = std::fs::read_dir(&pp)
-                .map(|rd| {
-                    rd.flatten()
-                        .map(|e| e.file_name().to_string_lossy().into_owned())
-                        .collect()
-                })
-                .unwrap_or_default();
-            let mut all_ours = true;
-            for c in &children {
-                if fp.names.iter().any(|n| n.eq_ignore_ascii_case(c)) {
-                    self.push_path(
-                        Kind::Folder,
-                        &pp.join(c),
-                        "The program's folder under its publisher",
-                        true,
-                    );
-                } else {
-                    all_ours = false;
+            self.app_data(&base, false);
+            if let Some(pb) = &fp.publisher {
+                let company = base.join(pb);
+                if std::fs::symlink_metadata(&company).is_ok_and(|m| m.is_dir() && !is_link(&m)) {
+                    self.app_data(&company, true);
                 }
             }
-            if all_ours {
-                self.push_path(
-                    Kind::Folder,
-                    &pp,
-                    "The publisher's folder (left empty)",
-                    true,
-                );
-            }
         }
-        let names: Vec<String> = fp
-            .names
-            .iter()
-            .chain(fp.publisher.iter())
-            .cloned()
-            .collect();
-        for n in &names {
+        self.crash_dumps();
+        let names = &fp.names;
+        for n in names {
             let p = places
                 .user_profile
                 .join(format!(".{}", n.to_lowercase().replace(' ', "")));
@@ -507,11 +514,78 @@ impl Scan<'_> {
             }
         }
         for menu in places.start_menus() {
-            for n in &names {
+            for n in names {
                 let p = menu.join(n);
                 if p.is_dir() {
                     self.push_path(Kind::Folder, &p, "Start menu folder", true);
                 }
+            }
+        }
+    }
+
+    fn app_data(&mut self, base: &Path, under_publisher: bool) {
+        let fp = self.fp;
+        let Ok(entries) = std::fs::read_dir(base) else {
+            return;
+        };
+        let names: Vec<_> = fp.names.iter().map(|n| n.to_lowercase()).collect();
+        let belongs = |s: &str| names.iter().any(|n| n == s);
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_lowercase();
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            let path = entry.path();
+            if kind.is_dir() && belongs(&name) {
+                let check = under_publisher
+                    || (base != self.ctx.places.temp
+                        && (names::without_version(&fp.program.name).to_lowercase() == name
+                            || fp.program.name.to_lowercase() == name));
+                let note = match (under_publisher, check) {
+                    (true, _) => "The program's folder under its publisher",
+                    (_, true) => "Data folder named like the program",
+                    _ => "Possible data folder. Check before removing.",
+                };
+                self.push_path(Kind::Folder, &path, note, check);
+            } else if kind.is_file()
+                && let Some((stem, ext)) = name.rsplit_once('.')
+                && matches!(
+                    ext,
+                    "log" | "ini" | "cfg" | "config" | "json" | "db" | "tmp"
+                )
+                && belongs(stem)
+            {
+                self.push_path(
+                    Kind::File,
+                    &path,
+                    "Data file named like the program",
+                    under_publisher,
+                );
+            }
+        }
+    }
+
+    fn crash_dumps(&mut self) {
+        let dir = self.ctx.places.local_app_data.join("CrashDumps");
+        if !dir.is_absolute() {
+            return;
+        }
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_lowercase();
+            if let Some((exe, pid)) = name.strip_suffix(".dmp").and_then(|s| s.rsplit_once('.'))
+                && pid.parse::<u32>().is_ok()
+                && self.fp.exes.iter().any(|x| x.eq_ignore_ascii_case(exe))
+                && entry.file_type().is_ok_and(|t| t.is_file())
+            {
+                self.push_path(
+                    Kind::File,
+                    &entry.path(),
+                    "Crash dump named after the executable",
+                    false,
+                );
             }
         }
     }
@@ -542,7 +616,7 @@ impl Scan<'_> {
                 };
                 for e in rd.flatten() {
                     let p = e.path();
-                    if e.file_type().is_ok_and(|t| t.is_dir()) {
+                    if std::fs::symlink_metadata(&p).is_ok_and(|m| m.is_dir() && !is_link(&m)) {
                         if deep && depth < 4 {
                             stack.push((p, depth + 1));
                         }
@@ -586,7 +660,7 @@ impl Scan<'_> {
             };
             for e in rd.flatten() {
                 let p = e.path();
-                if e.file_type().is_ok_and(|t| t.is_dir()) {
+                if std::fs::symlink_metadata(&p).is_ok_and(|m| m.is_dir() && !is_link(&m)) {
                     stack.push(p);
                     continue;
                 }
@@ -605,13 +679,6 @@ impl Scan<'_> {
             }
         }
     }
-}
-
-/// More than 100 entries: the folder is shown but left unticked.
-fn small_enough(p: &Path) -> bool {
-    std::fs::read_dir(p)
-        .map(|rd| rd.take(101).count() <= 100)
-        .unwrap_or(false)
 }
 
 /// Reads a small file as text, UTF-16 (with its mark) or UTF-8.

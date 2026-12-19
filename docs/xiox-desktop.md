@@ -67,16 +67,20 @@ by 2 GB or got more than three new worktrees. It never removes anything. `Pause 
 icon's menu stops it until the next start. What it remembers, with the last 50 notices (`Recent
 alerts` in the same place), is `sentinel.json` beside the program.
 
-**Recording installations** (`Settings` → `Sentinel` → `Record installations`, off by default). While the
-icon is there, the tray program keeps a record of the places programs install to (the program folders, `ProgramData`,
-your `AppData`, the Start menu, the services, the scheduled tasks and the registry keys of software and file types) and
-watches for installers (a program with `setup` or `instal` in its name, an Inno Setup `is-*.tmp`, or `msiexec` when
-Windows' own servicing did not start it). When one ends, or a new program appears in
-Windows' list, it compares the places with its record and keeps what was created as a recorded install in
-`%LOCALAPPDATA%\Xiox\uninstall\logs`; a notification says so. Xiox's own folder (`%LOCALAPPDATA%\Xiox`), the temporary
-folders, caches and crash reports are not recorded. The record is taken again every half hour, below everything else you
-do; `Pause watching` stops it too (the menu has it while `Watch for growth` is on).
-[Programs](#programs) offers what was recorded for removal.
+**Recording installations** is on by default while Sentinel is in the tray. An existing choice in
+`Settings` → `Sentinel` → `Record installations` is preserved. You can turn recording off there or use
+`Pause watching` in the tray menu to interrupt recording until you resume it.
+
+Sentinel checks for new processes twice a second, even while scanning the disk. It recognizes setup names,
+interactive Windows Installer processes and installer descriptions in local executable files. When it sees
+an installer start, it sends a notification. It also checks Windows' program list every 15 seconds to catch
+installations it missed. Once the installation settles, Sentinel compares the program folders, `ProgramData`,
+`AppData`, desktops, Start menu, services, tasks and selected registry locations with its last snapshot.
+It saves new entries in `%LOCALAPPDATA%\Xiox\uninstall\logs` and sends a second notification.
+
+The comparison only covers new entries in the monitored locations. It can miss changes during the first
+scan and can include unrelated changes made between scans. Simultaneous installations can share one record.
+Temporary files, common caches and Xiox's own data are excluded. Review each record in [Programs](#programs).
 
 **Cleaning automatically** (same place, `Clean automatically`, off by default).
 Every day, week (default) or month the tray program reads the saved Cleanup selection. It permanently deletes
@@ -617,7 +621,9 @@ Microsoft Store apps installed for your account. The section opens on the list, 
 
 **The lists (sidebar).** `Programs` (desktop programs: name, publisher, version, date and declared size, with the folder
 under the name), `Store apps` and `Recorded installs` (what [the tray recorded](#starting-it)). `Find programs` (`a`)
-reads them again. The search (`Ctrl+F`) looks in names and publishers. **Options:** `Show system components and apps`
+reads them again. Opening the section or switching lists also refreshes them when Sentinel has added a record.
+Desktop programs and Store apps show their local icon when available and a package symbol otherwise.
+The search (`Ctrl+F`) looks in names and publishers. **Options:** `Show system components and apps`
 (off: system components, updates and the Store apps that are part of Windows are hidden; on, they are listed with the
 others and their details say *A system component: remove it only if you know what it is for.* The Store's framework
 packages, the runtimes other apps need, are never listed),
@@ -637,24 +643,27 @@ by the program's folder, its name and publisher, its executables, its shortcuts,
 and, for a Store app, by its package family (its `Packages` folders, its registry and firewall entries). Windows' own
 folders and everything outside the places programs use are never listed; when another installed program uses the same
 folder, the deeper search stops and a note says so, so as not to take its files. What it is sure about starts ticked;
-what it is less sure about starts unticked. With the recording on, what was created while the program was being installed
+this includes matching app data in your profile and under the publisher's folder. Ambiguous files and crash dumps
+require an individual tick, even when you select a whole group. Shared folders are excluded from recorded
+items too. With recording on, what appeared between scans
 is listed too, marked as *recorded at install*, and ticked only when it carries the program's folder or name.
 `Keep them` (`Esc`) goes back to the list and removes nothing.
 
-**Remove N items** (`Enter`) asks first: the question says whether files go to the Recycle Bin, whether a backup is
-saved, and names what was recorded at install. With the backup on, a copy of every item is saved first in
+**Remove N items** (`Enter`) shows every selected path, how it will be removed and whether a backup is
+saved. With the backup on, a copy of every item is saved first in
 `%LOCALAPPDATA%\Xiox\uninstall\backups` (the files and folders, a `.reg` export of the keys and services, the registry values and the tasks' files); an item that cannot be
-copied is not removed, and if the backup cannot be made **nothing is removed**. A file in use is removed by Windows at the
-next restart. The report says what was freed, what waits for the restart, what failed (most often for want of
-administrator rights) and where the backup is; `Close` reads the lists again. Each removal of a program's leftovers is added to
+copied is kept, and if the backup cannot be made **nothing is removed**. A locked file selected for permanent deletion
+may be scheduled for removal at the next restart. The report separates permanent deletions, files sent to the
+Recycle Bin and pending removals. It lists skipped items and failures with reasons and gives the backup location.
+Backups take up space. `Close` reads the lists again. Each removal of a program's leftovers is added to
 `%LOCALAPPDATA%\Xiox\uninstall\history.json` (the cleanup of a recorded install is not).
 
 **Recorded installs.** One row per installation the tray recorded: what was installed, when, by which installer, and how
 many items it created. `Clean up after it` (`Enter`) checks which of them are still there and offers them for review as
 above, once the program itself is gone (while it is installed, uninstall it from `Programs`: its recorded items come with
 its leftovers). Only what carries the program's name starts ticked: other programs may have created something in the
-same minutes. When every item you ticked was removed, the record goes, even if you left some unticked; `Forget this install` drops it
-without removing anything.
+same minutes. The record stays if you leave items unticked or if any removal is skipped, fails or awaits a restart.
+`Forget this install` drops the record without removing anything else.
 
 ## Levels and blocked entries
 
@@ -669,8 +678,7 @@ Every entry has a level, the same words as in the command line:
 
 The level is a colour and a word on the row, in the detail box and in the confirmation. The page
 does not decide levels: they come from the engine. Storage's rows have no level. In Programs the programs and the
-recorded installs have none, and a leftover's level follows its box: `Recommended` while it is ticked, `Optional` while
-it is not.
+recorded installs have none. A leftover keeps its level when you change its tick. `Caution` items require an individual choice.
 
 A **blocked** entry is greyed out, its box cannot be ticked, `All` skips it, and the second line
 of the row says why. The reason is a fact about your PC right now:
@@ -725,15 +733,15 @@ replaces the list:
 
 | Part | What it says |
 |---|---|
-| title | `Cleanup done`, `Cleanup cancelled`, `Cleanup not run`, `Cleanup interrupted` (the status badge says the same); in Programs, `Zapper removed` or `Installation cleaned up` (if the backup could not be made, the review's own title, such as `What Zapper left behind`) |
-| `Space freed` | what was deleted for good; in Programs, everything removed, also what went to the Recycle Bin or waits for the restart |
+| title | `Cleanup done`, `Cleanup cancelled`, `Cleanup not run`, `Cleanup interrupted`. Programs shows the app or recorded installation and a separate status badge. |
+| `Measured space freed` | In Programs, `Permanently deleted data` counts the size of files deleted for good. Copies in backups still take up disk space. |
 | `Sent to the Recycle Bin` | what went to the Recycle Bin (shown only when something did) |
-| the counts | `Files deleted`, `Folders deleted`, `Duration` |
+| the counts | `Files deleted`, `Folders deleted`, `Duration`. Programs counts items removed, pending, skipped and failed. |
 | notes | for example *Some files could not be removed. They are listed below.* |
 | `By category` | the freed size per category, largest first; when more than one category freed something, a ring beside the figures shows their shares (the six largest, the rest as `Other`), with the total in its centre |
 | `Skipped (n)` | what was left alone, one line each: the item and the reason (*In use by another program*, *Left: protected or unreadable*, *Not started: the cleanup was cancelled*; in Programs, *no copy could be saved in the backup*); the full path is on a line of its own under it |
 | `Failed (n)` | what was tried and refused (*Access denied*) |
-| `Items (n)` | in Programs: one line for each group of leftovers that had something removed or left (`Files and folders`, `Registry`, `Services`, `Scheduled tasks`), with the size freed, how many were removed (including those Windows removes at the next restart) and how many were left, and a caret that lists them; in Cleanup: for each entry the size freed, how many were removed, how many were left and a note; a caret opens the details (which cookies were kept, what stayed in use, ...) |
+| `Items (n)` | In Cleanup, expand an entry to see its size, counts and details. In Programs, expand a group under `Cleanup details` to see each path and its outcome. |
 
 **Skipped** means left alone on purpose, or in use, or changed: nothing went wrong, it is simply
 still there. **Failed** means a removal was attempted and refused by Windows.
