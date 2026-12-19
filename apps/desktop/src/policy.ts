@@ -3,7 +3,21 @@
 
 import { hasMap } from './maps.ts';
 import type { UiState } from './state.ts';
-import type { ActionView, ColumnView, DialogView, OptionView, SectionView } from './types.ts';
+import type { ActionView, ColumnView, DialogView, OptionView, RowView, SectionView } from './types.ts';
+
+/** A line under a row's name: what the row is, or, in the warning tone, why it cannot be chosen. */
+export interface NameLine { text: string; warning: boolean }
+
+/**
+ * The lines under a row's name. A blocked row (dimmed, off, with a reason) says why first, and then still what it is (its path, its
+ * description): a copy with work of its own is the one whose folder must be found. A reason that already holds that line says it once.
+ */
+export function nameLines(row: Pick<RowView, 'sub' | 'why' | 'muted' | 'enabled'>): NameLine[] {
+  const why = row.muted && !row.enabled ? row.why : null;
+  const lines: NameLine[] = why ? [{ text: why, warning: true }] : [];
+  if (row.sub && !(why?.includes(row.sub) ?? false)) lines.push({ text: row.sub, warning: false });
+  return lines;
+}
 
 type ChoiceOption = Extract<OptionView, { kind: 'choice' }>;
 

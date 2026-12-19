@@ -10,11 +10,14 @@ import { listKey } from '../commands.ts';
 import type { Controller } from '../controller.ts';
 import { formatBytes, oneDate, oneWord } from '../format.ts';
 import { actionIntent, bulkIntent } from '../intents.ts';
-import { keptColumns, type ListRoom } from '../policy.ts';
+import { keptColumns, nameLines, type ListRoom } from '../policy.ts';
 import { activeSort, headerBytes, rowDepths, rowParents } from '../rows.ts';
 import { bulkCheck, bulkLocked, currentFocus, foldedGroups } from '../state.ts';
 import type { ColumnView, RowView, SectionView } from '../types.ts';
 import { useListRoom } from './hooks.ts';
+
+/** The least width of a column of words, in px: a short state («Merged into main») on one line, a sentence wraps inside it. */
+const CELL_MIN_WIDTH = 144;
 
 const sizeText = (row: RowView): string => (row.bytes !== null ? formatBytes(row.bytes) : (row.sizeText ?? '—'));
 
@@ -24,10 +27,8 @@ function Level({ level }: { level: NonNullable<RowView['level']> }) {
   return <Badge tone={tone} variant={tone === undefined ? 'secondary' : undefined}>{level.charAt(0).toUpperCase() + level.slice(1)}</Badge>;
 }
 
-/** The name of a row, and under it what it is: the path or the reason, or, for a blocked row, why it cannot be chosen. */
+/** The name of a row, and under it what it is: the path or the reason, and, for a blocked row, first why it cannot be chosen. */
 function Name({ c, row, withLevel, busy }: { c: Controller; row: RowView; withLevel: boolean; busy: boolean }) {
-  const blocked = row.muted && !row.enabled && row.why !== null;
-  const line = blocked ? row.why : row.sub;
   return (
     <Column gap="xs">
       {row.storagePage ? (
@@ -43,7 +44,9 @@ function Name({ c, row, withLevel, busy }: { c: Controller; row: RowView; withLe
           ><Text truncate>{row.name}</Text></Button>
         </Cluster>
       ) : <Text variant={row.kind === 'header' ? 'strong' : 'body'} truncate>{row.name}</Text>}
-      {line ? <Text variant="muted" tone={blocked ? 'warning' : undefined} truncate>{line}</Text> : null}
+      {nameLines(row).map((line) => (
+        <Text key={line.warning ? 'why' : 'sub'} variant="muted" tone={line.warning ? 'warning' : undefined} truncate>{line.text}</Text>
+      ))}
       {withLevel && row.level && row.kind !== 'group' ? <Cluster><Level level={row.level} /></Cluster> : null}
     </Column>
   );
@@ -99,7 +102,8 @@ function columnOf(c: Controller, view: SectionView, column: ColumnView, at: numb
         </Cluster>
       );
     } };
-    case 'cell': return { ...common, cell: (row) => <Text>{oneDate(row.cells[at] ?? '')}</Text> };
+    // A table laid out by its content gives a column of words the width of its longest one: «has own work» went onto three lines.
+    case 'cell': return { ...common, minWidth: CELL_MIN_WIDTH, cell: (row) => <Text>{oneDate(row.cells[at] ?? '')}</Text> };
     case 'count': return { ...common, align: 'end', cell: (row) => <Text>{row.cells[at] ?? ''}</Text> };
     case 'level': return { ...common, cell: (row) => (row.level && row.kind !== 'group' ? <Level level={row.level} /> : null) };
     case 'size': return {
