@@ -629,7 +629,7 @@ pub struct SentinelSettings {
 
 impl Default for SentinelSettings {
     fn default() -> Self {
-        Self { in_tray: true, start_with_windows: false, watch: false, record_installs: false }
+        Self { in_tray: true, start_with_windows: false, watch: false, record_installs: true }
     }
 }
 

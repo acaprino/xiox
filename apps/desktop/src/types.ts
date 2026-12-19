@@ -34,6 +34,7 @@ export interface RowView {
   explorable?: boolean;
   expanded?: boolean;
   storagePage?: boolean;
+  icon?: string;
   name: string; sub: string | null; level: LevelView | null; cells: string[];
   bytes: number | null; sizeText: string | null; muted: boolean; why: string | null;
   detail: [string, string][]; lines: string[];

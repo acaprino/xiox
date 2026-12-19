@@ -12,7 +12,10 @@ use crate::dev::{BUSY, DIALOG_OPEN, NOTHING_SELECTED, NO_DIALOG};
 use crate::notify::{Outbox, SectionId, SharedNotifier};
 use crate::sys::{fmt_count, fmt_size, plural};
 use crate::view::*;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
+use std::time::SystemTime;
 use xiox_uninstall::clean::{Cleaned, Removal};
 use xiox_uninstall::leftover::Group;
 use xiox_uninstall::monitor::InstallLog;
@@ -42,9 +45,11 @@ pub enum ProgMsg {
 #[derive(Clone, Debug)]
 pub struct Listed {
     pub desktop: Vec<Program>,
+    pub icons: HashMap<String, String>,
     /// The Store apps, or why Windows could not list them.
     pub store: Result<Vec<Program>, String>,
     pub logs: Vec<InstallLog>,
+    pub log_directory: Option<(PathBuf, Option<SystemTime>)>,
 }
 
 /// Leftovers to review: of a program just removed, or of a recorded installation.
@@ -79,8 +84,6 @@ pub struct Finished {
 /// A removal of a program, as its worker gets it.
 pub struct UninstallJob {
     pub program: Program,
-    /// The programs installed now (for the shared-folder rule).
-    pub all: Vec<Program>,
     pub force: bool,
     pub quiet: bool,
 }
@@ -162,9 +165,11 @@ pub struct ProgramsState {
     search: String,
     listed: bool,
     desktop: Vec<Program>,
+    icons: HashMap<String, String>,
     store: Vec<Program>,
     store_error: Option<String>,
     logs: Vec<InstallLog>,
+    log_directory: Option<(PathBuf, Option<SystemTime>)>,
     review: Option<Review>,
     report: Option<Finished>,
     dialog: Option<Dialog>,
@@ -173,6 +178,10 @@ pub struct ProgramsState {
     progress: f32,
     notice: Option<NoticeView>,
     workers: ProgramsWorkers,
+}
+
+fn modified(path: &Path) -> Option<SystemTime> {
+    path.metadata().and_then(|md| md.modified()).ok()
 }
 
 impl Default for ProgramsState {
@@ -189,9 +198,11 @@ impl ProgramsState {
             search: String::new(),
             listed: false,
             desktop: Vec::new(),
+            icons: HashMap::new(),
             store: Vec::new(),
             store_error: None,
             logs: Vec::new(),
+            log_directory: None,
             review: None,
             report: None,
             dialog: None,
@@ -237,6 +248,7 @@ impl ProgramsState {
 
     fn take_listed(&mut self, l: Listed) {
         self.desktop = l.desktop;
+        self.icons = l.icons;
         match l.store {
             Ok(store) => {
                 self.store = store;
@@ -248,6 +260,7 @@ impl ProgramsState {
             }
         }
         self.logs = l.logs;
+        self.log_directory = l.log_directory;
         self.listed = true;
     }
 
@@ -270,9 +283,17 @@ impl ProgramsState {
         self.start(Job::Listing, n, move |out| work(system, out));
     }
 
-    /// Lists the programs the first time the section is shown.
-    pub fn list_if_never(&mut self, n: SharedNotifier) {
-        if !self.listed && !self.busy() && self.review.is_none() && self.report.is_none() {
+    /// Sentinel can finish an install while this window is already open.
+    pub fn refresh_if_needed(&mut self, n: SharedNotifier) {
+        if self.in_list().is_err() {
+            return;
+        }
+        if !self.listed
+            || self
+                .log_directory
+                .as_ref()
+                .is_some_and(|(path, at)| modified(path) != *at)
+        {
             self.start_list(n);
         }
     }
@@ -325,8 +346,19 @@ impl ProgramsState {
                     });
                     done = true;
                 }
-                ProgMsg::Cleaned(f) => {
-                    self.review = None;
+                ProgMsg::Cleaned(mut f) => {
+                    if let Some(review) = self.review.take() {
+                        for l in review.items {
+                            let reason = if !l.checked {
+                                "Kept by choice"
+                            } else if f.refused.is_some() {
+                                "Backup failed. Nothing was removed."
+                            } else {
+                                continue;
+                            };
+                            f.cleaned.skipped.push((l, reason.into()));
+                        }
+                    }
                     self.report = Some(f);
                     done = true;
                 }
@@ -502,7 +534,11 @@ impl ProgramsState {
         if review.items.is_empty() {
             return Err(NOT_IN_REVIEW.into());
         }
-        review.items.iter_mut().for_each(|l| l.checked = on);
+        for l in &mut review.items {
+            if !on || !l.manual {
+                l.checked = on;
+            }
+        }
         Ok(())
     }
 
@@ -540,7 +576,6 @@ impl ProgramsState {
                 self.dialog = None;
                 let job = UninstallJob {
                     program,
-                    all: self.desktop.clone(),
                     force,
                     quiet: self.switches.quiet,
                 };
@@ -560,7 +595,10 @@ impl ProgramsState {
                     items,
                     backup: self.switches.backup,
                     recycle: self.switches.recycle,
-                    log: review.log.clone(),
+                    log: review
+                        .log
+                        .clone()
+                        .filter(|_| review.items.iter().all(|l| l.checked)),
                 };
                 self.dialog = None;
                 let work = self.workers.clean;
@@ -864,7 +902,14 @@ impl ProgramsState {
                 kind: ColumnKind::Size,
             },
         ];
-        v.rows = shown.iter().map(|p| program_row(p)).collect();
+        v.rows = shown
+            .iter()
+            .map(|p| {
+                let mut row = program_row(p);
+                row.icon = self.icons.get(&p.id()).cloned();
+                row
+            })
+            .collect();
         v.share_of = (total > 0).then_some(total);
         v.empty = (v.rows.is_empty() && !self.busy()).then(|| {
             if !self.listed {
@@ -953,7 +998,7 @@ impl ProgramsState {
             .collect();
         v.empty = (v.rows.is_empty() && !self.busy()).then(|| EmptyView {
             title: "No installs recorded".into(),
-            text: "Switch on “Record installations” in Settings → Sentinel: the tray then notes what each installation creates, so it can all be removed later.".into(),
+            text: "New installations appear here after Sentinel finishes comparing changes. Check Settings → Sentinel → Record installations.".into(),
         });
         v
     }
@@ -1028,8 +1073,8 @@ impl ProgramsState {
             })
             .collect();
         v.empty = (r.items.is_empty() && !self.busy()).then(|| EmptyView {
-            title: "Nothing was left behind".into(),
-            text: "No file, folder, key, service or task of it was found.".into(),
+            title: "No removable leftovers found".into(),
+            text: "Shared and protected locations are excluded from cleanup.".into(),
         });
         v.actions = vec![
             ActionView {
@@ -1060,9 +1105,31 @@ impl ProgramsState {
 
     fn report_view(&self, f: &Finished) -> SectionView {
         let mut v = self.base(f.title.clone(), String::new());
+        let c = &f.cleaned;
+        let how = if f.recycle {
+            Removal::RecycleBin
+        } else {
+            Removal::Permanent
+        };
+        let skipped = c.skipped.len() + f.unsaved.len();
+        let badge = if f.refused.is_some() {
+            "Stopped"
+        } else if !c.failed.is_empty() || !f.unsaved.is_empty() {
+            "Incomplete"
+        } else if !c.at_restart.is_empty() {
+            "Restart pending"
+        } else {
+            "Done"
+        };
         v.status = StatusView {
-            badge: self.badge(),
-            text: format!("{} freed", fmt_size(f.cleaned.freed())),
+            badge: badge.into(),
+            text: format!(
+                "{} removed · {} pending · {} skipped · {} failed",
+                fmt_count(c.removed.len() as u64),
+                fmt_count(c.at_restart.len() as u64),
+                fmt_count(skipped as u64),
+                fmt_count(c.failed.len() as u64)
+            ),
         };
         let mut notes = Vec::new();
         if let Some(why) = &f.refused {
@@ -1076,16 +1143,16 @@ impl ProgramsState {
             notes.push(NoticeView {
                 tone: Tone::Info,
                 text: format!(
-                    "{} in use: Windows removes them at the next restart.",
+                    "{} scheduled for removal at the next restart. These bytes are still on disk.",
                     plural(f.cleaned.at_restart.len(), "item is", "items are")
                 ),
-                more: f.cleaned.at_restart.iter().map(Leftover::display).collect(),
+                more: Vec::new(),
             });
         }
         if let Some(b) = &f.backup {
             notes.push(NoticeView {
                 tone: Tone::Ok,
-                text: "A backup of what was removed is kept.".into(),
+                text: "Backup location. Copies kept here still use disk space.".into(),
                 more: vec![b.clone()],
             });
         }
@@ -1093,74 +1160,78 @@ impl ProgramsState {
             notes.push(NoticeView {
                 tone: Tone::Warn,
                 text: format!(
-                    "{} not removed: some need administrator rights.",
+                    "{} not removed. See the reason for each failure below.",
                     plural(f.cleaned.failed.len(), "item was", "items were")
                 ),
                 more: Vec::new(),
             });
         }
-        let done: Vec<&Leftover> = f
-            .cleaned
-            .removed
-            .iter()
-            .chain(&f.cleaned.at_restart)
-            .collect();
-        let mut by_category = Vec::new();
         let mut items = Vec::new();
-        for group in Group::ALL {
-            let removed: Vec<&&Leftover> =
-                done.iter().filter(|l| l.kind.group() == group).collect();
-            let left = f
-                .cleaned
-                .failed
-                .iter()
-                .filter(|(l, _)| l.kind.group() == group)
-                .count();
-            if removed.is_empty() && left == 0 {
-                continue;
+        for (entries, pending) in [(&c.removed, false), (&c.at_restart, true)] {
+            for group in Group::ALL {
+                let targets: Vec<_> = entries.iter().filter(|l| l.kind.group() == group).collect();
+                if targets.is_empty() {
+                    continue;
+                }
+                let recycled = !pending && f.recycle && group == Group::Files;
+                let outcome = if pending {
+                    "Pending restart"
+                } else if recycled {
+                    "Sent to the Recycle Bin"
+                } else {
+                    "Deleted"
+                };
+                let bytes: u64 = targets.iter().map(|l| l.size).sum();
+                let n = targets.len() as u64;
+                items.push(ReportItem {
+                    name: group.name().into(),
+                    freed_bytes: if pending || recycled { 0 } else { bytes },
+                    removed: if pending { 0 } else { n },
+                    left: if pending { n } else { 0 },
+                    note: Some(if bytes > 0 {
+                        format!("{outcome} · {}", fmt_size(bytes))
+                    } else {
+                        outcome.into()
+                    }),
+                    lines: targets
+                        .iter()
+                        .map(|l| {
+                            if l.size > 0 {
+                                format!("{} · {}", l.display(), fmt_size(l.size))
+                            } else {
+                                l.display()
+                            }
+                        })
+                        .collect(),
+                });
             }
-            let freed: u64 = removed.iter().map(|l| l.size).sum();
-            by_category.push((group.name().to_string(), freed));
-            items.push(ReportItem {
-                name: group.name().into(),
-                freed_bytes: freed,
-                removed: removed.len() as u64,
-                left: left as u64,
-                note: None,
-                lines: removed.iter().map(|l| l.display()).collect(),
-            });
         }
         let line = |l: &Leftover, why: &str| ReportLine {
             item: l.display(),
             why: why.to_string(),
-            path: l.path.clone(),
+            path: String::new(),
         };
-        let files = done.iter().filter(|l| l.kind == Kind::File).count() as u64;
-        let dirs = done.iter().filter(|l| l.kind == Kind::Folder).count() as u64;
-        let recycled = if f.refused.is_none() && f.recycle {
-            f.cleaned
-                .removed
+        let deleted = |kind| {
+            c.removed
                 .iter()
-                .filter(|l| matches!(l.kind, Kind::File | Kind::Folder))
-                .map(|l| l.size)
-                .sum()
-        } else {
-            0
+                .filter(|l| !f.recycle && l.kind == kind)
+                .count() as u64
         };
         v.report = Some(ReportView {
             title: f.title.clone(),
-            freed_bytes: f.cleaned.freed(),
-            recycled_bytes: recycled,
-            files,
-            dirs,
+            freed_bytes: c.freed(how),
+            recycled_bytes: if f.recycle { c.removed_bytes() } else { 0 },
+            files: deleted(Kind::File),
+            dirs: deleted(Kind::Folder),
             elapsed_ms: f.elapsed_ms,
             cancelled: false,
             notes,
-            by_category,
+            by_category: Vec::new(),
             skipped: f
                 .unsaved
                 .iter()
-                .map(|l| line(l, "no copy could be saved in the backup"))
+                .map(|l| line(l, "Could not back up this item. Kept in place."))
+                .chain(c.skipped.iter().map(|(l, reason)| line(l, reason)))
                 .collect(),
             failed: f
                 .cleaned
@@ -1271,6 +1342,21 @@ impl ProgramsState {
                     ],
                 );
                 d.summary = vec![format!("{items} · {}", fmt_size(bytes))];
+                d.rows = ticked
+                    .iter()
+                    .map(|l| {
+                        let how = match l.kind {
+                            Kind::File | Kind::Folder if self.switches.recycle => "Recycle Bin",
+                            _ => "Delete",
+                        };
+                        let size = if l.size > 0 {
+                            fmt_size(l.size)
+                        } else {
+                            String::new()
+                        };
+                        (format!("{}\n{} · {how}", l.display(), l.note), size)
+                    })
+                    .collect();
                 d.permanent = !self.switches.recycle && !self.switches.backup;
                 let logged: Vec<&Leftover> = ticked.iter().filter(|l| l.logged).collect();
                 if !logged.is_empty() {
@@ -1354,10 +1440,10 @@ fn leftover_row(i: usize, l: &Leftover, frozen: bool) -> RowView {
         name: l.display(),
         cells: vec![l.note.clone()],
         bytes: (l.size > 0).then_some(l.size),
-        level: Some(if l.checked {
-            LevelView::Recommended
+        level: Some(if l.manual {
+            LevelView::Caution
         } else {
-            LevelView::Optional
+            LevelView::Recommended
         }),
         detail: vec![
             ("item".into(), l.display()),
@@ -1373,8 +1459,8 @@ mod real {
     use xiox_uninstall::clean::{add_history, clean as remove_items, make_backup, HistoryEntry};
     use xiox_uninstall::monitor::{delete_log, installed, load_logs, logged_for};
     use xiox_uninstall::names::{path_names_any, search_names};
-    use xiox_uninstall::program::desktop_programs;
-    use xiox_uninstall::scan::{exists, fingerprint, scan, Context};
+    use xiox_uninstall::program::{desktop_programs, registrations};
+    use xiox_uninstall::scan::{fingerprint, recorded, scan, Context, Shared};
     use xiox_uninstall::{registry, store, uninstaller, Places};
 
     pub fn forget(id: &str) -> Result<(), String> {
@@ -1384,6 +1470,8 @@ mod real {
     pub fn list(system: bool, out: Outbox<ProgMsg>) {
         let places = Places::from_env();
         let reg = registry::system();
+        let dir = xiox_uninstall::monitor::logs_dir(&places);
+        let at = modified(&dir);
         out.send(ProgMsg::Progress(
             "Reading the installed programs…".into(),
             0.1,
@@ -1394,9 +1482,17 @@ mod real {
             0.4,
         ));
         let store = store::store_programs(reg, system);
+        out.send(ProgMsg::Progress("Reading program icons…".into(), 0.8));
+        let icons = desktop
+            .iter()
+            .chain(store.iter().flatten())
+            .filter_map(|p| xiox_uninstall::icons::image(p).map(|icon| (p.id(), icon)))
+            .collect();
         out.send(ProgMsg::Listed(Listed {
             desktop,
+            icons,
             store,
+            log_directory: Some((dir, at)),
             logs: load_logs(&places),
         }));
     }
@@ -1413,7 +1509,8 @@ mod real {
             format!("Reading what {name} installed…"),
             0.02,
         ));
-        let fp = fingerprint(ctx, &job.program, &job.all);
+        // Include components hidden by the list filter in the shared-folder check.
+        let fp = fingerprint(ctx, &job.program, &registrations(reg, true));
         if !job.force {
             let step = &mut |t: &str| out.send(ProgMsg::Progress(t.to_string(), 0.1));
             if let Err(why) = uninstaller::run(&job.program, job.quiet, step) {
@@ -1434,7 +1531,7 @@ mod real {
                 }
             }
         }
-        let now = desktop_programs(reg, true);
+        let now = registrations(reg, true);
         let logged = logged_for(&places, &job.program);
         let found = scan(ctx, &fp, &now, &logged, job.force, &mut |t, f| {
             out.send(ProgMsg::Progress(t.to_string(), 0.3 + 0.7 * f));
@@ -1476,17 +1573,14 @@ mod real {
             return;
         }
         let names = search_names(log.programs.iter().map(|p| p.name.as_str()));
-        let items: Vec<Leftover> = log
+        let shared = Shared::new(&registrations(reg, true), None);
+        let mut items: Vec<Leftover> = log
             .items
             .iter()
-            .filter(|l| exists(ctx, l))
-            .map(|l| Leftover {
-                checked: path_names_any(&l.path, &names) || path_names_any(&l.value, &names),
-                logged: true,
-                ..l.clone()
-            })
+            .filter_map(|l| recorded(ctx, &shared, l, |path| path_names_any(path, &names)))
             .collect();
-        let notes = vec!["Everything here was created while the installation ran; other programs may have created some of it in those minutes. Only what carries the program's name is ticked.".to_string()];
+        xiox_uninstall::leftover::collapse(&mut items);
+        let notes = vec!["Sentinel found these changes between scans. Other apps may have made some of them. Only items bearing the program's name are selected.".to_string()];
         out.send(ProgMsg::Review(Review {
             title: format!("What {} created", log.title()),
             program: None,
@@ -1499,10 +1593,32 @@ mod real {
     pub fn clean(job: CleanJob, out: Outbox<ProgMsg>) {
         let started = std::time::Instant::now();
         let places = Places::from_env();
-        let mut items = job.items.clone();
+        let mut skipped = Vec::new();
+        let mut items = job.items;
+        let mut check_targets = |items: &mut Vec<Leftover>| {
+            let shared = Shared::new(
+                &registrations(registry::system(), true),
+                job.program.as_ref(),
+            );
+            items.retain(|l| {
+                let why = if shared.protects(l) {
+                    "Shared with an installed program"
+                } else if matches!(l.kind, Kind::File | Kind::Folder)
+                    && std::fs::symlink_metadata(&l.path)
+                        .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+                {
+                    "Already absent before cleanup"
+                } else {
+                    return true;
+                };
+                skipped.push((l.clone(), why.to_string()));
+                false
+            });
+        };
+        check_targets(&mut items);
         let mut backup = None;
         let mut unsaved = Vec::new();
-        if job.backup {
+        if job.backup && !items.is_empty() {
             out.send(ProgMsg::Progress("Saving the backup…".into(), 0.0));
             match make_backup(&places, &job.title, &items, &mut |t, f| {
                 out.send(ProgMsg::Progress(t.to_string(), 0.4 * f))
@@ -1510,6 +1626,8 @@ mod real {
                 Ok(b) => {
                     unsaved = b.unsaved();
                     items.retain(|l| !unsaved.iter().any(|u| u.same(l)));
+                    // A long backup leaves time for another installation to claim a folder.
+                    check_targets(&mut items);
                     backup = Some(
                         xiox_uninstall::clean::backups_dir(&places)
                             .join(&b.id)
@@ -1535,9 +1653,10 @@ mod real {
             Removal::Permanent
         };
         let base = if job.backup { 0.4 } else { 0.0 };
-        let cleaned = remove_items(&places, &items, how, &mut |t, f| {
+        let mut cleaned = remove_items(&places, &items, how, &mut |t, f| {
             out.send(ProgMsg::Progress(t.to_string(), base + (1.0 - base) * f))
         });
+        cleaned.skipped.extend(skipped);
         if let Some(p) = &job.program {
             let _ = add_history(
                 &places,
@@ -1550,19 +1669,23 @@ mod real {
                     removed: cleaned.removed.len(),
                     at_restart: cleaned.at_restart.len(),
                     failed: cleaned.failed.len(),
-                    freed: cleaned.freed(),
+                    freed: cleaned.freed(how),
                     backup: backup.clone(),
                 },
             );
         }
         if let Some(id) = &job.log {
-            if cleaned.failed.is_empty() && unsaved.is_empty() {
+            if cleaned.failed.is_empty()
+                && cleaned.at_restart.is_empty()
+                && cleaned.skipped.is_empty()
+                && unsaved.is_empty()
+            {
                 let _ = delete_log(&places, id);
             }
         }
         let title = match &job.program {
-            Some(p) => format!("{} removed", p.name),
-            None => "Installation cleaned up".to_string(),
+            Some(p) => format!("{} · Leftover cleanup", p.name),
+            None => "Recorded installation · Cleanup results".to_string(),
         };
         let elapsed_ms = started.elapsed().as_millis() as u64;
         out.send(ProgMsg::Cleaned(Finished {

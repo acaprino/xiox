@@ -5,7 +5,7 @@
 // Right to fold); the page takes only Space (tick) and Enter (the primary action).
 import { useEffect, useMemo, useRef } from 'react';
 import { DataTable, type DataColumn, type DataSelection, type DataSort } from '@acaprino/sigrid/table';
-import { Badge, Button, Cell, Cluster, Column, Spacer, Text } from '@acaprino/sigrid/primitives';
+import { Avatar, Badge, Button, Cell, Cluster, Column, Icon, Spacer, Text } from '@acaprino/sigrid/primitives';
 import { listKey } from '../commands.ts';
 import type { Controller } from '../controller.ts';
 import { formatBytes, oneDate, oneWord } from '../format.ts';
@@ -87,7 +87,18 @@ function columnsOf(c: Controller, view: SectionView, room: ListRoom): DataColumn
 function columnOf(c: Controller, view: SectionView, column: ColumnView, at: number, narrow: boolean): DataColumn<RowView> {
   const common = { id: column.title, header: column.title, label: column.title, sortValue: () => null };
   switch (column.kind) {
-    case 'name': return { ...common, grow: true, cell: (row) => <Name c={c} row={row} withLevel={narrow} busy={view.job !== null} /> };
+    case 'name': return { ...common, grow: true, cell: (row) => {
+      const label = <Name c={c} row={row} withLevel={narrow} busy={view.job !== null} />;
+      if (view.section !== 'programs' || !row.id.startsWith('p:')) return label;
+      return (
+        <Cluster wrap={false} gap="sm">
+          <Avatar name={row.name} decorative size="sm" src={row.icon?.startsWith('data:image/png;base64,') ? row.icon : undefined}>
+            <Icon name="package" />
+          </Avatar>
+          <Cell grow>{label}</Cell>
+        </Cluster>
+      );
+    } };
     case 'cell': return { ...common, cell: (row) => <Text>{oneDate(row.cells[at] ?? '')}</Text> };
     case 'count': return { ...common, align: 'end', cell: (row) => <Text>{row.cells[at] ?? ''}</Text> };
     case 'level': return { ...common, cell: (row) => (row.level && row.kind !== 'group' ? <Level level={row.level} /> : null) };

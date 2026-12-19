@@ -53,9 +53,9 @@ impl Verified {
         keys
     }
 
-    pub(crate) fn delete_file(&self, index: usize, path: &Path, guard: &Guard) -> Result<(), String> {
+    pub(crate) fn delete_file(&self, index: usize, path: &Path, guard: &Guard, patient: bool) -> Result<(), String> {
         let key = self.files.get(index).ok_or("Missing file preview")?;
-        safedelete::delete_idle_previewed_file(path, guard, key).map(|_| ())
+        safedelete::delete_idle_with_retry(path, guard, key, patient).map(|_| ())
     }
 
     pub(crate) fn delete_directory(&self, index: usize, path: &Path, guard: &Guard) -> bool {

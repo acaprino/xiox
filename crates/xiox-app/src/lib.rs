@@ -12,6 +12,7 @@
 //! hours old.
 
 pub use xiox_cleaner::{Cancel, Tick};
+pub use xiox_engine::whole_worktree_repo;
 use xiox_model::{
     APP_DIR, Agent, AnalysisResult, CleanPlan, CleanReport, CleanResult, DEFAULT_INACTIVE_DAYS, DirIndex, EngineConfig, ItemOutcome,
     Level, Loaded, PlanAction, PlanItem, ProjectCandidate, ProjectLayout, ProjectReport, ProjectScanner, RemoveMode, ScanOptions,
@@ -584,11 +585,16 @@ fn selectable_reports(scan: &DevScan) -> Vec<ProjectReport> {
 /// Whether [`selection_for_projects`] gives this report at least one item: the whole agent
 /// worktree, or one of its `Recommended` artifacts. Status and blocks are not looked at.
 pub fn plans_something(report: &ProjectReport) -> bool {
-    xiox_engine::whole_worktree_repo(report).is_some()
-        || report.artifacts.iter().any(|a| a.level == Level::Recommended)
+    whole_worktree_repo(report).is_some() || recommended_folders(report).next().is_some()
 }
 
-/// The per-project tick of the Developers list as the engine's selection (used by `xiox_core::dev`).
+/// Folders that a worktree checkbox can clean when Git must keep the worktree.
+pub fn recommended_folders(report: &ProjectReport) -> impl Iterator<Item = &xiox_model::Artifact> {
+    report.artifacts.iter().filter(|a| a.level == Level::Recommended)
+}
+
+/// Report-level selection, used by the desktop for worktrees. The Projects list picks
+/// individual artifact ids, including reinstallable dependencies, directly.
 ///
 /// Report ids (one checkbox per project/worktree) -> the engine's [`Selection`]: an agent
 /// worktree removed whole goes in `worktrees`; any other report gives only its `Recommended`
@@ -600,10 +606,8 @@ pub fn selection_for_projects(scan: &DevScan, project_ids: &[String]) -> Selecti
     for id in project_ids {
         match selectable(scan).find(|r| &r.id == id) {
             None => sel.artifacts.push(id.clone()),
-            Some(r) if xiox_engine::whole_worktree_repo(r).is_some() => sel.worktrees.push(id.clone()),
-            Some(r) => sel
-                .artifacts
-                .extend(r.artifacts.iter().filter(|a| a.level == Level::Recommended).map(|a| a.id.clone())),
+            Some(r) if whole_worktree_repo(r).is_some() => sel.worktrees.push(id.clone()),
+            Some(r) => sel.artifacts.extend(recommended_folders(r).map(|a| a.id.clone())),
         }
     }
     sel
@@ -612,7 +616,31 @@ pub fn selection_for_projects(scan: &DevScan, project_ids: &[String]) -> Selecti
 /// [`xiox_engine::build_plan`] over the projects and agent worktrees of `scan`: the user picks
 /// folders by [`Artifact::id`] (any level) and agent worktrees to remove whole by project id.
 pub fn build_plan(scan: &DevScan, sel: &Selection, mode: RemoveMode) -> Result<CleanPlan, String> {
-    xiox_engine::build_plan(&selectable_reports(scan), sel, mode).map_err(|e| e.to_string())
+    let plan = xiox_engine::build_plan(&selectable_reports(scan), sel, mode).map_err(|e| e.to_string())?;
+    check_project_boundaries(scan, &plan)?;
+    Ok(plan)
+}
+
+/// A recursive folder cleanup must never swallow a known project or repository.
+/// Check the same boundary in the preview and when rebuilding the plan for execution.
+fn check_project_boundaries(scan: &DevScan, plan: &CleanPlan) -> Result<(), String> {
+    let folders: HashSet<_> = plan.items.iter()
+        .filter(|item| matches!(item.action, PlanAction::RemoveDir))
+        .map(|item| path_key(&item.path))
+        .collect();
+    if folders.is_empty() {
+        return Ok(());
+    }
+    let roots = selectable(scan).chain(&scan.other_worktrees).map(|r| &r.root).chain(&scan.repo_roots);
+    for root in roots {
+        if let Some(folder) = root.ancestors().find(|p| folders.contains(&path_key(p))) {
+            return Err(format!(
+                "Uncheck {} to keep the project at {}.",
+                folder.display(), root.display()
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// Runs the plan for real (no dry run) with [`xiox_cleaner::ParallelRemover`] and

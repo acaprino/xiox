@@ -3,6 +3,15 @@
 One section per release, newest first: `## <version>` and what changed for whoever uses the app. The section of the
 version the files hold is the release's notes on GitHub; the pull request into main is refused without it.
 
+## 0.10.0
+
+- **Programs** shows each desktop program or Store app with its own icon when available. A package icon fills in when Windows has no usable image.
+- **Uninstalling** now finds more app data, settings, caches and crash dumps. Xiox selects data it can match to the app, excludes shared folders and leaves uncertain items for you to select individually. The confirmation lists every selected path.
+- **Cleanup results in Programs** separate permanent deletions, files sent to the Recycle Bin and removals waiting for a restart. Expand a group to see the paths. Skipped items and failures each include a reason.
+- **Sentinel** watches for installers while it scans and checks Windows for newly registered programs. Recording is on by default while Xiox is in the tray. Your saved choice is preserved. Turn it off in **Settings → Sentinel → Record installations**. Review changes in **Programs → Recorded installs**. Other apps can create files between scans, especially during simultaneous installations.
+- **Developers** starts with nothing selected. Selecting a project includes its reinstallable dependencies and leaves nested projects independent. The confirmation shows the exact paths you chose.
+- **Registry** rechecks entries before applying repairs, keeps uncertain associations and verifies backup exports. **Cleanup** finds more caches and rotated logs across drives and retries files that were briefly locked.
+
 ## 0.9.0
 
 - **Only the list over the list.** The notes a section showed above its list (warnings, limits, timings) are now in a panel at the side: **Notices** in the header says how many there are and opens them (key `n`). In Cleanup they no longer take half of the window.

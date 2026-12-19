@@ -59,6 +59,8 @@ fn log(id: &str, program: &str) -> InstallLog {
 
 fn listed() -> Listed {
     Listed {
+        icons: HashMap::new(),
+        log_directory: None,
         desktop: vec![
             desktop("Zapper", "Acme Software", 4096),
             desktop("Paintbox", "Colours Ltd", 0),
@@ -120,11 +122,8 @@ fn list_dies(_: bool, _: Outbox<ProgMsg>) {}
 
 fn uninstall_review(job: UninstallJob, out: Outbox<ProgMsg>) {
     let title = format!(
-        "{} force={} quiet={} all={}",
-        job.program.name,
-        job.force,
-        job.quiet,
-        job.all.len()
+        "{} force={} quiet={}",
+        job.program.name, job.force, job.quiet
     );
     out.send(ProgMsg::Review(Review {
         title,
@@ -162,6 +161,7 @@ fn clean_echo(job: CleanJob, out: Outbox<ProgMsg>) {
         removed: job.items,
         at_restart: Vec::new(),
         failed: Vec::new(),
+        skipped: Vec::new(),
     };
     out.send(ProgMsg::Cleaned(Finished {
         title,
@@ -212,12 +212,16 @@ fn the_first_show_lists_once() {
     let v = s.view();
     assert_eq!(v.status.text, "Not read yet");
     assert!(v.empty.is_some());
-    s.list_if_never(notifier());
+    s.refresh_if_needed(notifier());
     assert!(s.busy());
     settle(&mut s);
     assert_eq!(s.view().rows.len(), 2);
-    s.list_if_never(notifier());
+    s.refresh_if_needed(notifier());
     assert!(!s.busy(), "a second show does not read the lists again");
+    s.log_directory = Some((PathBuf::from(env!("CARGO_MANIFEST_DIR")), None));
+    s.refresh_if_needed(notifier());
+    assert!(s.busy(), "a new recording triggers a refresh");
+    settle(&mut s);
 }
 
 #[test]
@@ -395,7 +399,7 @@ fn an_uninstall_leads_to_the_review_of_what_it_left() {
     assert_eq!(err(s.select(ProgramsCategory::Store)), BUSY);
     settle(&mut s);
     let v = s.view();
-    assert_eq!(v.title, "Zapper force=true quiet=true all=2");
+    assert_eq!(v.title, "Zapper force=true quiet=true");
     assert_eq!(v.status.badge, "Review");
     assert_eq!(v.notices[0].text, "a note");
     // Groups: Files (1), Registry (2), with their boxes.
@@ -460,6 +464,40 @@ fn ticking_follows_the_items_and_the_group_boxes() {
 }
 
 #[test]
+fn uncertain_items_are_individual_choices_and_confirmation_lists_every_target() {
+    let mut s = state().with_review(review());
+    s.select_all(false).unwrap();
+    s.toggle("g:1").unwrap();
+    assert_eq!(s.ticked().len(), 1);
+    s.select_all(true).unwrap();
+    assert_eq!(s.ticked().len(), 2);
+    assert_eq!(row(&s.view(), "x:2").check, Check::Off);
+    s.toggle("x:2").unwrap();
+    assert_eq!(row(&s.view(), "x:2").level, Some(LevelView::Caution));
+    s.open_remove().unwrap();
+    let d = s.view().dialog.unwrap();
+    assert_eq!(d.rows.len(), 3);
+    for (l, (label, _)) in s.ticked().iter().zip(d.rows) {
+        assert!(label.starts_with(&l.display()));
+    }
+}
+
+#[test]
+fn an_icon_follows_its_program_through_filtering() {
+    let mut snapshot = listed();
+    let id = zapper_row();
+    snapshot
+        .icons
+        .insert(id[2..].into(), "data:image/png;base64,abc".into());
+    let mut s = state().with_listed(snapshot);
+    s.set_search("Zapper").unwrap();
+    assert_eq!(
+        row(&s.view(), &id).icon.as_deref(),
+        Some("data:image/png;base64,abc")
+    );
+}
+
+#[test]
 fn review_intents_are_refused_outside_a_review() {
     let mut s = state();
     assert_eq!(err(s.toggle("x:0")), NOT_IN_REVIEW);
@@ -517,6 +555,8 @@ fn removing_the_leftovers_ends_on_the_report_and_closing_reads_the_lists_again()
     assert_eq!(report.freed_bytes, 2048);
     assert_eq!(report.recycled_bytes, 0);
     assert_eq!(report.dirs, 1);
+    assert_eq!(report.skipped.len(), 1);
+    assert_eq!(report.skipped[0].why, "Kept by choice");
     let names: Vec<&str> = report.items.iter().map(|i| i.name.as_str()).collect();
     assert_eq!(names, vec![Group::Files.name(), Group::Registry.name()]);
     assert_eq!(v.status.badge, "Done");
@@ -530,11 +570,12 @@ fn removing_the_leftovers_ends_on_the_report_and_closing_reads_the_lists_again()
 fn a_report_says_what_waits_for_a_restart_failed_or_was_refused() {
     let lo = leftovers();
     let f = Finished {
-        title: "Zapper removed".into(),
+        title: "Zapper · Leftover cleanup".into(),
         cleaned: Cleaned {
             removed: vec![lo[0].clone()],
             at_restart: vec![lo[1].clone()],
             failed: vec![(lo[2].clone(), "access denied".into())],
+            skipped: Vec::new(),
         },
         backup: Some(r"C:\Users\me\AppData\Local\Xiox\uninstall\backups\1".into()),
         recycle: true,
@@ -547,6 +588,9 @@ fn a_report_says_what_waits_for_a_restart_failed_or_was_refused() {
     assert_eq!(r.failed.len(), 1);
     assert_eq!(r.failed[0].why, "access denied");
     assert_eq!(r.recycled_bytes, 2048);
+    assert_eq!((r.freed_bytes, r.files, r.dirs), (0, 0, 0));
+    assert_eq!(r.items.iter().map(|i| i.removed).sum::<u64>(), 1);
+    assert_eq!(r.items.iter().map(|i| i.left).sum::<u64>(), 1);
     let refused = Finished {
         title: "x".into(),
         refused: Some("disk full".into()),
@@ -688,6 +732,8 @@ fn showcase() -> Listed {
     let mut runtime = desktop("Visual C++ 2015-2022 Redistributable (x64)", "Microsoft Corporation", 20_971_520);
     runtime.system = true;
     Listed {
+        icons: HashMap::new(),
+        log_directory: None,
         desktop: vec![
             desktop("Zapper", "Acme Software", 187_695_104),
             msi,
@@ -770,8 +816,13 @@ fn fixture_states() -> Vec<(&'static str, SectionView)> {
     let ticked: Vec<Leftover> = r.items.iter().filter(|l| l.checked).cloned().collect();
     let (waiting, removed) = ticked.split_at(1);
     let report = Finished {
-        title: "Zapper removed".into(),
-        cleaned: Cleaned { removed: removed.to_vec(), at_restart: waiting.to_vec(), failed: Vec::new() },
+        title: "Zapper · Leftover cleanup".into(),
+        cleaned: Cleaned {
+            removed: removed.to_vec(),
+            at_restart: waiting.to_vec(),
+            failed: Vec::new(),
+            skipped: Vec::new(),
+        },
         backup: Some(r"C:\Users\Ada\AppData\Local\Xiox\uninstall\backups\20261210-143000".into()),
         refused: None,
         unsaved: Vec::new(),

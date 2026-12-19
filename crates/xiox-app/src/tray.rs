@@ -122,7 +122,7 @@ mod tests {
     #[test]
     fn defaults_keep_the_tray_and_do_not_start_with_windows() {
         let dir = tempfile::tempdir().unwrap();
-        assert_eq!(load(&store(&dir)), SentinelSettings { in_tray: true, start_with_windows: false, watch: false, record_installs: false });
+        assert_eq!(load(&store(&dir)), SentinelSettings { in_tray: true, start_with_windows: false, watch: false, record_installs: true });
     }
 
     #[test]
@@ -151,13 +151,19 @@ mod tests {
     }
 
     #[test]
-    fn watching_and_recording_are_off_by_default_and_need_the_tray() {
+    fn recording_defaults_on_and_respects_the_switch_and_the_tray() {
         assert!(!SentinelSettings::default().watch);
         assert!(!SentinelSettings { in_tray: false, start_with_windows: false, watch: true, record_installs: false }.watches());
         assert!(SentinelSettings { watch: true, ..Default::default() }.watches());
         assert!(!SentinelSettings { in_tray: false, record_installs: true, ..Default::default() }.records_installs());
         assert!(SentinelSettings { record_installs: true, ..Default::default() }.records_installs());
-        assert!(!SentinelSettings::default().records_installs(), "recording is asked for, never on by itself");
+        assert!(SentinelSettings::default().records_installs());
+        let dir = tempfile::tempdir().unwrap();
+        let store = store(&dir);
+        store.write(SENTINEL, &serde_json::json!({"inTray": true})).unwrap();
+        assert!(load(&store).records_installs());
+        save(&store, SentinelSettings { record_installs: false, ..Default::default() }).unwrap();
+        assert!(!load(&store).records_installs());
     }
 
     #[test]

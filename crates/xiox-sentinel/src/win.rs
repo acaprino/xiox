@@ -304,7 +304,8 @@ impl Tray {
 
     fn menu(&self, window: HWND) {
         let (open, pause, quit) = (wide("Open Xiox"), wide("Pause watching"), wide("Quit"));
-        let watching = load(&Store::beside_exe()).watches();
+        let settings = load(&Store::beside_exe());
+        let watching = settings.watches() || settings.records_installs();
         let checked = if self.paused.load(Ordering::SeqCst) { MF_CHECKED } else { 0 };
         // SAFETY: the menu is made, shown and destroyed here; the strings outlive it.
         let choice = unsafe {

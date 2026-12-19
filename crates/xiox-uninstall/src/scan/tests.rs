@@ -177,7 +177,7 @@ fn the_deep_scan_finds_what_the_program_left_and_nothing_else() {
         (r"HKCU\Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\MuiCache → \Program Files\Zapper\zapper.exe.FriendlyAppName".into(), true),
         (r"HKCU\Software\Zapper".into(), true),
         (r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run → Zapper".into(), true),
-        (r"HKLM\SOFTWARE\Acme".into(), true),
+        (r"HKLM\SOFTWARE\Acme\Zapper".into(), true),
         (r"HKLM\SOFTWARE\Classes\CLSID\{F00}".into(), true),
         (r"HKLM\SOFTWARE\Microsoft\Tracing\zapperhelper_RASAPI32".into(), true),
         (format!(r"HKLM\{cv}\App Paths\zapper.exe"), true),
@@ -189,7 +189,7 @@ fn the_deep_scan_finds_what_the_program_left_and_nothing_else() {
         (r"\Program Files\Zapper".into(), true),
         (r"\ProgramData\Acme\Zapper".into(), true),
         (r"\Users\me\.zapper".into(), true),
-        (r"\Users\me\AppData\Local\Acme".into(), true),
+        (r"\Users\me\AppData\Local\Acme\Zapper".into(), true),
         (r"\Users\me\AppData\Local\Temp\Zapper".into(), false),
         (r"\Users\me\AppData\Roaming\Zapper".into(), true),
         (r"\Users\me\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Zapper".into(), true),
@@ -281,4 +281,96 @@ fn recorded_items_that_remain_are_ticked_only_when_they_are_the_programs() {
         !f.leftovers.iter().any(|l| l.path == r"Software\Gone"),
         "only what is still there"
     );
+}
+
+#[test]
+fn app_data_is_selected_but_shared_containers_and_unrelated_lookalikes_stay() {
+    let pc = pc();
+    let reg = registry(&pc.folder);
+    let places = &pc.places;
+    for i in 0..110 {
+        write(
+            &places.app_data.join("Zapper").join(format!("{i}.bin")),
+            b"a",
+        );
+    }
+    let cfg = places.user_profile.join(".config").join("Zapper");
+    write(&cfg.join("settings.json"), b"cfg");
+    let dump = places.local_app_data.join("CrashDumps/zapper.exe.73.dmp");
+    write(&dump, b"dump");
+    write(
+        &places
+            .local_app_data
+            .join("CrashDumps/notzapper.exe.73.dmp"),
+        b"x",
+    );
+    write(&places.local_app_data.join("Zapper.log"), b"log");
+    write(&places.local_app_data.join("Zapper2.log"), b"log");
+    let company = places.program_data.join("Acme");
+    let other = desktop("Bar", "Acme Software GmbH", &text(&company.join("Bar")));
+    let logged = vec![
+        Leftover::file(Kind::Folder, &text(&company), "publisher"),
+        Leftover::file(Kind::Folder, &text(&company.join("Bar")), "different app"),
+    ];
+    let without_sibling = found(&pc, &reg, &[], &logged[..1], false);
+    assert!(
+        !without_sibling
+            .leftovers
+            .iter()
+            .any(|l| l.path == text(&company))
+    );
+    let f = found(&pc, &reg, &[other], &logged, false);
+    let picked = |p: &Path| f.leftovers.iter().any(|l| l.path == text(p) && l.checked);
+    assert!(picked(&cfg));
+    assert!(picked(&places.app_data.join("Zapper")));
+    assert!(picked(&company.join("Zapper")));
+    assert!(
+        !f.leftovers
+            .iter()
+            .any(|l| l.path == text(&company) || l.path == text(&company.join("Bar")))
+    );
+    assert!(
+        !f.leftovers
+            .iter()
+            .any(|l| l.path.contains("notzapper") || l.path.contains("Zapper2"))
+    );
+    for file in [dump, places.local_app_data.join("Zapper.log")] {
+        assert!(
+            f.leftovers
+                .iter()
+                .any(|l| l.path == text(&file) && !l.checked && l.manual)
+        );
+    }
+}
+
+#[test]
+fn a_monitor_record_never_overrides_an_installation_shared_by_two_programs() {
+    let pc = pc();
+    let other = desktop("Second tool", "Acme", &pc.folder);
+    let recorded = Leftover::file(Kind::Folder, &pc.folder, "recorded");
+    let f = found(&pc, &registry(&pc.folder), &[other], &[recorded], false);
+    assert!(f.leftovers.is_empty());
+    assert!(!f.notes.is_empty());
+}
+
+#[test]
+fn recorded_sizes_are_refreshed_and_changed_types_are_ignored() {
+    let pc = pc();
+    let reg = registry(&pc.folder);
+    let ctx = Context {
+        reg: &reg,
+        places: &pc.places,
+    };
+    let shared = Shared::new(&[], None);
+    let path = pc.places.local_app_data.join("Zapper").join("local.bin");
+    write(&path, b"new data");
+    let file = Leftover::file(Kind::File, &text(&path), "Recorded");
+    let current = recorded(ctx, &shared, &file, |_| true).unwrap();
+    assert_eq!(current.size, 8);
+    assert!(current.checked && current.logged);
+    let old = Leftover {
+        kind: Kind::Folder,
+        ..file
+    };
+    assert!(recorded(ctx, &shared, &old, |_| true).is_none());
 }

@@ -129,6 +129,13 @@ impl Places {
             up.join("Documents"),
             up.join("Downloads"),
             up.join("AppData"),
+            up.join(".config"),
+            up.join(".cache"),
+            up.join(".local"),
+            up.join(".local").join("share"),
+            la.join("CrashDumps"),
+            la.join("Xiox"),
+            self.data_dir(),
             self.local_low(),
             la.join("Programs"),
             la.join("Temp"),
@@ -162,6 +169,20 @@ impl Places {
         if n.len() <= 3 || !n.contains('\\') {
             return true;
         }
+        // A single package can create these shared components for many applications.
+        // Exclude the entire subtree even when a log contains an individual file there.
+        if self.program_files.iter().any(|root| {
+            let path = text(root);
+            let common = crate::paths::last_name(&path).eq_ignore_ascii_case("Common Files");
+            (common && is_inside(&n, &path))
+                || is_inside(&n, &text(&root.join("Common Files")))
+                || is_inside(&n, &text(&root.join("WindowsApps")))
+        }) || [&self.program_data, &self.local_app_data]
+            .iter()
+            .any(|base| is_inside(&n, &text(&base.join("Package Cache"))))
+        {
+            return true;
+        }
         let in_windows = is_inside(&n, &text(&self.system_root));
         let windows_file = [self.prefetch_dir(), self.tasks_dir()]
             .iter()
@@ -180,7 +201,11 @@ pub(crate) mod testing {
     /// A folder for a made-up PC, under the workspace's `target` (not under the system's temporary
     /// folder, which the install monitor leaves out as noise).
     pub fn root() -> tempfile::TempDir {
-        let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/test-pcs");
+        let base = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .ancestors()
+            .nth(2)
+            .unwrap()
+            .join("target/test-pcs");
         std::fs::create_dir_all(&base).unwrap();
         tempfile::tempdir_in(base).unwrap()
     }
@@ -223,6 +248,11 @@ mod tests {
             (r"C:\Windows\System32\Tasks\Foo Updater", false),
             (r"C:\Program Files", true),
             (r"C:\Program Files\Foo", false),
+            (r"C:\Program Files\Common Files\Foo\foo.dll", true),
+            (r"C:\Program Files (x86)\Common Files\Foo", true),
+            (r"C:\Program Files\WindowsApps\Foo", true),
+            (r"C:\ProgramData\Package Cache\Foo", true),
+            (r"C:\Program Files\Common Files Extra\Foo", false),
             (r"C:\Users\me\AppData\Roaming", true),
             (r"C:\Users\me\AppData\Roaming\Foo", false),
             (r"C:\Users\me\Desktop", true),

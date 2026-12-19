@@ -14,7 +14,7 @@ use crate::view::{Check, LevelView, RowKind, RowView};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use xiox_rules::safedelete::delete_idle_previewed_file;
+use xiox_rules::safedelete::delete_idle_with_retry;
 use xiox_rules::{Env, Guard};
 
 pub(crate) use hints::Hints;
@@ -77,6 +77,16 @@ pub(crate) fn guard() -> Guard {
     Guard::new(&env)
 }
 
+fn delete_file(file: &scan::File, guard: &Guard, patient: bool) -> Result<u64, String> {
+    if file.path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("pyc"))
+        && (!super::cache_files::local_metadata(&file.path).is_some_and(|md| md.is_file())
+            || !super::python_bytecode::bytecode_with_source(&file.path))
+    {
+        return Err("Python source is no longer available. Bytecode kept.".into());
+    }
+    delete_idle_with_retry(&file.path, guard, &file.identity, patient)
+}
+
 pub(crate) fn clean_selected(
     groups: &[CleanGroup],
     cancel: &AtomicBool,
@@ -101,7 +111,7 @@ pub(crate) fn clean_selected(
             if cancel.load(Ordering::Relaxed) {
                 break;
             }
-            match delete_idle_previewed_file(&file.path, &guard, &file.identity) {
+            match delete_file(file, &guard, out.failed.is_empty()) {
                 Ok(size) => {
                     group_removed += 1;
                     group_freed = group_freed.saturating_add(size);
@@ -233,8 +243,13 @@ pub(crate) fn row(id: String, group: &Group, selected: bool, available: bool) ->
         explorable: false,
         expanded: None,
         storage_page: false,
+        icon: None,
         name: group.folder.display().to_string(),
-        sub: Some(group.kind.label().into()),
+        sub: Some(if in_preview && group.files.len() as u64 != group.count {
+            format!("{} · {} of {} removable", group.kind.label(), fmt_count(group.files.len() as u64), fmt_count(group.count))
+        } else {
+            group.kind.label().into()
+        }),
         level: in_preview.then_some(LevelView::Caution),
         cells: vec![fmt_count(group.count)],
         bytes: Some(group.bytes),

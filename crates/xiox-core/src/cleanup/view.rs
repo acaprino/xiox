@@ -402,7 +402,10 @@ impl CleanupState {
                             .to_string_lossy()
                             .to_lowercase()
                             .contains(&query)
-                        || group.kind.matches(&query))
+                        || group.kind.matches(&query)
+                        || group.files.iter().any(|file| {
+                            file.path.to_string_lossy().to_lowercase().contains(&query)
+                        }))
             })
             .collect()
     }

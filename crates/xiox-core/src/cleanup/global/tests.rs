@@ -634,7 +634,7 @@ fn selected_drive_rows_beyond_200_cap_stay_visible_and_clear_on_select_all_false
             .map(|i| {
                 let bytes = (total_groups - i) as u64 * 10;
                 let folder = PathBuf::from(format!(r"D:\Folders\dir_{i:03}"));
-                let path = folder.join("a.tmp");
+                let path = folder.join(format!("leftover-{i}.tmp"));
                 Group {
                     folder,
                     kind: Kind::Temporary,
@@ -657,6 +657,8 @@ fn selected_drive_rows_beyond_200_cap_stay_visible_and_clear_on_select_all_false
     // Search for the smallest folder (ranked beyond 200), tick it, then clear Search.
     let target_index = total_groups - 1;
     let target_id = format!("drive:1:{target_index}");
+    state.set_search(&format!("LEFTOVER-{target_index}.tmp"));
+    assert!(state.view(false).rows.iter().any(|r| r.id == target_id));
     state.set_search(&format!("dir_{target_index:03}"));
     assert!(state.view(false).rows.iter().any(|r| r.id == target_id));
     state.toggle(&target_id).unwrap();
@@ -1094,4 +1096,83 @@ fn a_long_analysis_says_where_its_time_went() {
     state.analyze(Arc::new(NoNotifier)).unwrap();
     wait_idle(&mut state);
     assert_ne!(state.analysis_timing.map(|timing| timing.total()), Some(long.total()));
+}
+
+#[test]
+fn enabled_types_reach_files_inside_other_scopes_and_keep_unknown_files_out_of_totals() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write_tree(
+        root,
+        &[
+            ("app/Temp/rotate.log.2.gz", b"xx"),
+            ("app/Cache/config.json", b"personal data"),
+            ("app/Cache/old.log-20260322", b"abc"),
+            ("app/Cache/history/events.log.1", b"history"),
+            ("app/Temp/GPUCache/index", b"cache"),
+            ("repo/.mypy_cache/3.12/one.data.json", b"data"),
+            ("repo/.ruff_cache/0.8.5/9876543210", b"cache"),
+            ("repo/.ruff_cache/0.8.5/readme", b"readme"),
+            ("db/data.ldb", b"db"),
+            ("db/data.log.2.gz", b"journal"),
+        ],
+    );
+    let scan = |logs, caches| {
+        scan_filtered(
+            &[root.to_path_buf()],
+            &Guard::new(&Env::default()),
+            &AtomicBool::new(false),
+            Limits::DEFAULT,
+            DriveScanPrefs { temporary: false, logs, caches, ..DriveScanPrefs::default() },
+            &CoveredPaths::default(),
+            |_, _| {},
+        )
+    };
+    let only_logs = scan(true, false);
+    assert_eq!(admitted(&only_logs), ["old.log-20260322", "rotate.log.2.gz"]);
+    let only_cache = scan(false, true);
+    assert_eq!(admitted(&only_cache), ["9876543210", "index", "one.data.json"]);
+    let all = scan(true, true);
+    assert_eq!(all.groups.iter().map(|g| g.count).sum::<u64>(), 5);
+    assert_eq!(all.groups.iter().map(|g| g.bytes).sum::<u64>(), 19);
+}
+
+#[test]
+fn drive_bytecode_needs_source_during_both_scan_and_cleanup() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = xiox_model::normalize_path(&dir.path().canonicalize().unwrap());
+    write_tree(
+        &root,
+        &[
+            ("pkg/one.py", b"source"),
+            ("pkg/two.py", b"source"),
+            ("pkg/__pycache__/one.cpython-312.pyc", b"one"),
+            ("pkg/__pycache__/two.cpython-312.opt-1.pyc", b"two"),
+            ("pkg/__pycache__/only.cpython-312.pyc", b"no source"),
+            ("pkg/__pycache__/notes.txt", b"not bytecode"),
+        ],
+    );
+    let found = scan_filtered(
+        std::slice::from_ref(&root),
+        &Guard::new(&Env::default()),
+        &AtomicBool::new(false),
+        Limits::DEFAULT,
+        DriveScanPrefs::default(),
+        &CoveredPaths::default(),
+        |_, _| {},
+    );
+    assert_eq!(admitted(&found), ["one.cpython-312.pyc", "two.cpython-312.opt-1.pyc"]);
+    fs::remove_file(root.join("pkg/two.py")).unwrap();
+    let groups = found
+        .groups
+        .into_iter()
+        .map(|g| super::CleanGroup { folder: g.folder, kind_label: g.kind.label(), files: g.files })
+        .collect::<Vec<_>>();
+    let result = clean_selected(&groups, &AtomicBool::new(false), |_, _| {});
+    assert_eq!((result.removed, result.freed, result.failed.len()), (1, 3, 1));
+    let cache = root.join("pkg/__pycache__");
+    assert!(!cache.join("one.cpython-312.pyc").exists());
+    for name in ["two.cpython-312.opt-1.pyc", "only.cpython-312.pyc", "notes.txt"] {
+        assert!(cache.join(name).exists(), "{name}");
+    }
 }

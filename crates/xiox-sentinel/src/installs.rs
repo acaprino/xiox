@@ -14,7 +14,7 @@ pub fn alert(log: &InstallLog, at_ms: i64) -> Alert {
         at_ms,
         title: "Installation recorded".into(),
         text: format!(
-            "{} created {items}. To remove all of it later, open Xiox: Programs, Recorded installs.",
+            "{} · {items} found. Review the changes in Programs, Recorded installs.",
             log.title()
         ),
     }
@@ -39,9 +39,9 @@ mod tests {
     #[test]
     fn the_notice_names_the_installation_and_where_to_remove_it() {
         let cases = [
-            (log(&["Zapper"], 1), "Zapper created 1 item."),
-            (log(&["Zapper", "Zapper Helper"], 12), "Zapper (+1 more) created 12 items."),
-            (log(&[], 3), "setup.exe created 3 items."),
+            (log(&["Zapper"], 1), "Zapper · 1 item found."),
+            (log(&["Zapper", "Zapper Helper"], 12), "Zapper (+1 more) · 12 items found."),
+            (log(&[], 3), "setup.exe · 3 items found."),
         ];
         for (log, start) in cases {
             let a = alert(&log, 7);

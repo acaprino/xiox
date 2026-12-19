@@ -311,7 +311,7 @@ pub fn clean(index: usize, found: &Found, guard: &Guard, tick: &(dyn Fn(Tick) + 
 fn clean_files(found: &Found, guard: &Guard, tick: &(dyn Fn(Tick) + Sync), cancel: &Cancel) -> Cleaned {
     let files = remove_files_with(
         &found.files, worker_count(), Some(tick), cancel.flag(), usize::MAX,
-        &|i, path, _| found.verified.delete_file(i, path, guard).map(|()| true),
+        &|i, path, patient| found.verified.delete_file(i, path, guard, patient).map(|()| true),
     );
     let mut r = Cleaned {
         freed: files.bytes, removed: files.removed, failed: files.failed, failures: files.failures,

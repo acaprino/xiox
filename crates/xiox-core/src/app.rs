@@ -180,7 +180,7 @@ impl Core {
         }
         if s == SectionId::Programs {
             self.poll(SectionId::Programs);
-            self.programs.list_if_never(self.notifier.clone());
+            self.programs.refresh_if_needed(self.notifier.clone());
         }
         self.view(s)
     }
@@ -446,7 +446,11 @@ impl Core {
         let n = self.notifier.clone();
         let st = &mut self.programs;
         match i {
-            ProgramsIntent::Select { category } => st.select(category),
+            ProgramsIntent::Select { category } => {
+                st.select(category)?;
+                st.refresh_if_needed(n);
+                Ok(())
+            }
             ProgramsIntent::Analyze => st.analyze(n),
             ProgramsIntent::Search { text } => st.set_search(&text),
             ProgramsIntent::SetShowSystem { on } => st.set_show_system(on, n),
@@ -765,6 +769,7 @@ mod tests {
         c.dev.persist = true; // `set_scan` empties a scan when it does not persist; the state stops saving after
         c.dev.set_scan(scan);
         c.dev.persist = false;
+        c.dev.toggle("p:a").unwrap();
         // The dialog opened when the analysis was fresh and has been left open since.
         c.dev.open_confirm_with(analysed_at + 1000, |_| Vec::new());
         assert!(c.dev.confirm.is_some(), "the dialog is open");
@@ -1087,6 +1092,10 @@ version = \"0.1.0\"
             c.dev.persist = true;
             c.dev.set_scan(scan);
             c.dev.persist = false;
+            c.dev.toggle("p:a").unwrap();
+            if both {
+                c.dev.toggle("p:b").unwrap();
+            }
         };
 
         // First run (Recycle Bin, project `a` only): opens dialog, remember, confirm.
@@ -1179,6 +1188,7 @@ version = \"0.1.0\"
         c.dev.persist = true;
         c.dev.set_scan(scan);
         c.dev.persist = false;
+        c.dev.toggle("p:a").unwrap();
         c.dev
             .open_confirm_with(xiox_app::now_ms(), |_| vec![('C', 100, 10)]);
         let v = c.view(SectionId::Developers);

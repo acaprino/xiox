@@ -207,7 +207,7 @@ impl DevState {
                     .worktrees
                     .iter()
                     .filter(|r| self.drive.includes(&r.root))
-                    .map(|r| r.reclaimable_bytes)
+                    .map(worktree_bytes)
                     .sum(),
                 Section::Sessions => scan
                     .archived
@@ -314,8 +314,8 @@ impl DevState {
             return String::new();
         }
         match self.section {
-            Section::Projects => "Each folder has its own box: “Recommended” is suggested for inactive projects, the others are up to you.",
-            Section::Worktrees => "Worktrees are removed with git and always permanently; those with unsaved changes stay.",
+            Section::Projects => "Checking a project selects its recommended folders and reinstallable dependencies. Expand it to adjust the selection. Choose subprojects and Caution folders separately.",
+            Section::Worktrees => "Git removes whole worktrees permanently. For rows marked “Recommended folders only”, the worktree stays.",
             Section::Sessions => "",
             Section::Copies => "Other copies of your repositories: clones, and folders without git that hold the same files. Look only: they are not cleaned from here yet.",
         }
@@ -422,7 +422,7 @@ impl DevState {
     }
 
     /// A project's row, its folders to clean under it, then the projects inside it (`inside[i]`), each named after its
-    /// path below this one. Its size is what it and the projects inside it free; its box is about its own folders.
+    /// path below this one. A project and its checkbox cover only its own folders in both layouts.
     fn push_project(
         &self,
         rows: &mut Vec<RowView>,
@@ -433,13 +433,22 @@ impl DevState {
         name: String,
     ) {
         let r = &scan.projects[i];
-        let total = freed_with_inside(&scan.projects, inside, i);
         let mode = self.mode_text();
         let free = status_allows(r);
         let locked = (!free).then(|| locked_why(r));
-        let only_caution =
-            !r.artifacts.is_empty() && r.artifacts.iter().all(|a| a.level == Level::Caution);
-        let check = if r.artifacts.is_empty() || only_caution {
+        let picked = r
+            .artifacts
+            .iter()
+            .filter(|a| self.sel_artifacts.contains(&a.id));
+        let selected = picked.clone().count();
+        let selected_bytes =
+            picked.fold(0u64, |sum, a| sum.saturating_add(a.size.effective_bytes()));
+        let manual = r
+            .artifacts
+            .iter()
+            .filter(|a| a.level == Level::Caution)
+            .count();
+        let check = if r.artifacts.len() == manual {
             Check::None
         } else {
             match tri_state(r, &self.sel_artifacts) {
@@ -455,8 +464,17 @@ impl DevState {
             ("last use".to_string(), date.clone()),
             ("size".to_string(), sys::fmt_size(r.reclaimable_bytes)),
         ];
+        let summary = format!(
+            "{} · {}",
+            selected_text(Section::Projects, selected),
+            sys::fmt_size(selected_bytes)
+        );
+        detail.push(("selection".into(), summary.clone()));
         if !inside[i].is_empty() {
-            detail.push(("with sub-projects".into(), sys::fmt_size(total)));
+            detail.push((
+                "subprojects".into(),
+                "Choose each subproject separately.".into(),
+            ));
         }
         if let Some(why) = locked
             .clone()
@@ -466,19 +484,31 @@ impl DevState {
         }
         let id = format!("p:{}", r.id);
         let flat = self.settings.layout == ProjectLayout::Flat;
+        let context = if flat {
+            Some(r.root.display().to_string())
+        } else {
+            (!r.reason.is_empty()).then(|| r.reason.clone())
+        };
+        let note = if selected > 0 {
+            Some(summary)
+        } else if free && manual > 0 {
+            Some(format!(
+                "{} to review individually",
+                plural(manual, "folder", "folders")
+            ))
+        } else {
+            None
+        };
         rows.push(RowView {
             check,
             enabled: free,
             name,
-            // Flat: the full path says where the project is (inside which other one), also on a row that cannot be ticked;
-            // the reason, and why it cannot be ticked, stay in the details.
-            sub: if flat {
-                Some(r.root.display().to_string())
-            } else {
-                (!r.reason.is_empty()).then(|| r.reason.clone())
+            sub: match (note, context) {
+                (Some(note), Some(context)) => Some(format!("{note} · {context}")),
+                (note, context) => note.or(context),
             },
             cells: vec![date],
-            bytes: Some(total),
+            bytes: Some(r.reclaimable_bytes),
             muted: !free,
             why: if flat { None } else { locked.clone() },
             detail,
@@ -647,12 +677,26 @@ impl DevState {
             // Why the box is off: nothing to take out, or the worktree is in use / blocked.
             let blocked =
                 (!on).then(|| nothing.map(str::to_string).unwrap_or_else(|| locked_why(r)));
+            let whole = xiox_app::whole_worktree_repo(r).is_some();
+            let bytes = worktree_bytes(r);
+            let mode = if whole {
+                "permanently (git)"
+            } else {
+                self.mode_text()
+            };
             let mut detail = vec![
                 ("item".to_string(), r.name.clone()),
                 ("folder".to_string(), r.root.display().to_string()),
-                ("size".to_string(), sys::fmt_size(r.reclaimable_bytes)),
-                ("mode".to_string(), "permanently (git)".to_string()),
+                ("size".to_string(), sys::fmt_size(bytes)),
             ];
+            if on {
+                detail.push(("mode".into(), mode.into()));
+                if !whole {
+                    for folder in xiox_app::recommended_folders(r) {
+                        detail.push(("clean".into(), folder.path.display().to_string()));
+                    }
+                }
+            }
             if let Some(why) = blocked
                 .clone()
                 .or_else(|| (!r.reason.is_empty()).then(|| r.reason.clone()))
@@ -669,12 +713,16 @@ impl DevState {
                     },
                     enabled: on,
                     name: r.name.clone(),
-                    sub: Some(r.root.display().to_string()),
+                    sub: Some(if on && !whole {
+                        format!("Recommended folders only · {}", r.root.display())
+                    } else {
+                        r.root.display().to_string()
+                    }),
                     cells: vec![
                         repo(r),
                         nothing.map_or_else(|| r.reason.clone(), str::to_string),
                     ],
-                    bytes: Some(r.reclaimable_bytes),
+                    bytes: Some(bytes),
                     muted: !on,
                     why: blocked,
                     detail,
@@ -882,7 +930,7 @@ impl DevState {
         if self.section != Section::Copies {
             v.push(ActionView {
                 id: "clean".into(),
-                label: clean_button(self.section, selected),
+                label: self.cleanup_label(selected),
                 key: Some("Enter".into()),
                 enabled: unlocked && self.can_clean(),
                 primary: true,
@@ -891,10 +939,41 @@ impl DevState {
         v
     }
 
+    fn cleanup_label(&self, selected: usize) -> String {
+        if let (Section::Worktrees, Some(scan)) = (self.section, &self.scan) {
+            let mut whole = 0;
+            let mut folders = 0;
+            for r in chosen_reports(&scan.worktrees, &self.sel_worktrees, self.drive) {
+                if xiox_app::whole_worktree_repo(r).is_some() {
+                    whole += 1;
+                } else {
+                    folders += xiox_app::recommended_folders(r).count();
+                }
+            }
+            return worktree_button(whole, folders);
+        }
+        clean_button(self.section, selected)
+    }
+
     fn dialog_view(&self) -> Option<DialogView> {
         let c = self.confirm.as_ref()?;
         let ready = confirm_ready(c);
-        let mut text = vec![confirm_text(c.section, shown_mode(c)).to_string()];
+        let folders_only = c.section == Section::Worktrees && c.sel.worktrees.is_empty();
+        let mixed = !c.sel.worktrees.is_empty() && !c.sel.artifacts.is_empty();
+        let target = if folders_only {
+            Section::Projects
+        } else {
+            c.section
+        };
+        let title = if mixed {
+            "Remove worktrees and clean folders?"
+        } else {
+            confirm_title(target)
+        };
+        let mut text = vec![confirm_text(target, shown_mode(c)).to_string()];
+        if folders_only {
+            text.push("The worktrees stay. Only the listed folders will be cleaned.".into());
+        }
         text.extend(c.others.clone());
         if !c.shortfall.is_empty() {
             text.push(shortfall_text(&c.shortfall));
@@ -920,11 +999,11 @@ impl DevState {
         buttons.push(button("cancel", "Cancel".into(), true, false));
         Some(DialogView {
             id: "confirm".into(),
-            title: confirm_title(c.section).into(),
+            title: title.into(),
             text,
             summary: c.summary.clone(),
             // Git removes a worktree for good whatever the mode says (confirm_text says so), so its button is a permanent one.
-            permanent: shown_mode(c) == RemoveMode::Permanent || c.section == Section::Worktrees,
+            permanent: shown_mode(c) == RemoveMode::Permanent || !c.sel.worktrees.is_empty(),
             rows: c.rows.clone(),
             warnings_title: None,
             warnings: Vec::new(),
@@ -1180,15 +1259,6 @@ fn nearest_parents(projects: &[ProjectReport]) -> Vec<Option<usize>> {
                 .find_map(|a| roots.get(&path_key(a)).copied())
         })
         .collect()
-}
-
-/// What a project and every project inside it free (each counted once: a project has one parent).
-fn freed_with_inside(projects: &[ProjectReport], inside: &[Vec<usize>], i: usize) -> u64 {
-    projects[i].reclaimable_bytes
-        + inside[i]
-            .iter()
-            .map(|&k| freed_with_inside(projects, inside, k))
-            .sum::<u64>()
 }
 
 /// `root` as the path below `up`, an ancestor of it in any spelling (`admin-ui`, `tools\ext`); the whole path if it is not.

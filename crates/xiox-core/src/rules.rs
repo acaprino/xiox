@@ -670,11 +670,11 @@ pub fn clean_option(
     if !found.files.is_empty() {
         let files = xiox_cleaner::remove_files_with(
             &found.files, xiox_cleaner::worker_count(), None, cancel, MAX_NOTES,
-            &|i, path, _| {
+            &|i, path, patient| {
                 if !under_any(path, &bases) {
                     return Err("Not touched, outside the rule's folders".into());
                 }
-                found.verified.delete_file(i, path, guard).map(|()| true)
+                found.verified.delete_file(i, path, guard, patient).map(|()| true)
             },
         );
         out.freed = files.bytes;
@@ -1038,7 +1038,7 @@ pub fn enum_verdict(rc: u32) -> Option<bool> {
     }
 }
 
-pub(crate) use win::{same_user, user_sid};
+pub(crate) use win::{checked_key, same_user, user_sid};
 
 mod win {
     use std::path::Path;
@@ -1238,6 +1238,14 @@ mod win {
             cur = Some(key);
         }
         Ok(cur)
+    }
+
+    /// Share the same 64-bit, link-checked path walk with the Registry section.
+    pub(crate) fn checked_key(root: RegRoot, path: &str, access: u32) -> Result<Option<winreg::RegKey>, String> {
+        Ok(open_chain(root, path, access)?.map(|key| {
+            // RegKey now owns this handle and closes it on drop.
+            winreg::RegKey::predef(std::mem::ManuallyDrop::new(key).0)
+        }))
     }
 
     #[cfg(test)]

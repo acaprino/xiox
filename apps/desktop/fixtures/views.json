@@ -16,7 +16,7 @@
     "inTray": true,
     "startWithWindows": false,
     "watch": false,
-    "recordInstalls": false,
+    "recordInstalls": true,
     "alerts": [
       {
         "atMs": 1795942800000,
@@ -30026,7 +30026,7 @@
         "notices": [
           {
             "tone": "warn",
-            "text": "Fixed 1 issue. 1 not fixed (administrator rights are needed).",
+            "text": "Fixed 1 issue. 1 not fixed. Scan again to check what remains.",
             "more": [
               "Backup saved in: C:\\Users\\<you>\\Documents\\Xiox\\registry-backup-20261114_103000.reg"
             ]
@@ -30526,7 +30526,7 @@
           }
         ],
         "title": "Projects",
-        "subtitle": "Each folder has its own box: “Recommended” is suggested for inactive projects, the others are up to you.",
+        "subtitle": "Checking a project selects its recommended folders and reinstallable dependencies. Expand it to adjust the selection. Choose subprojects and Caution folders separately.",
         "columns": [
           {
             "title": "Project · folder",
@@ -30587,7 +30587,7 @@
             "check": "mixed",
             "enabled": true,
             "name": "acme-api",
-            "sub": "Inactive for 61 days",
+            "sub": "2 folders selected · 6.80 GB · Inactive for 61 days",
             "level": null,
             "cells": [
               "2026-09-14"
@@ -30612,6 +30612,10 @@
               [
                 "size",
                 "7.10 GB"
+              ],
+              [
+                "selection",
+                "2 folders selected · 6.80 GB"
               ],
               [
                 "why",
@@ -30670,7 +30674,7 @@
             "enabled": true,
             "name": "node_modules",
             "sub": "Restored by npm install.",
-            "level": "recommended",
+            "level": "optional",
             "cells": [],
             "bytes": 322122547,
             "sizeText": null,
@@ -30691,7 +30695,7 @@
               ],
               [
                 "level",
-                "recommended"
+                "optional"
               ],
               [
                 "mode",
@@ -30794,7 +30798,7 @@
             "enabled": true,
             "name": "node_modules",
             "sub": "Restored by npm install.",
-            "level": "recommended",
+            "level": "optional",
             "cells": [],
             "bytes": 1503238554,
             "sizeText": null,
@@ -30815,7 +30819,7 @@
               ],
               [
                 "level",
-                "recommended"
+                "optional"
               ],
               [
                 "mode",
@@ -31088,7 +31092,7 @@
           }
         ],
         "title": "Worktrees",
-        "subtitle": "Worktrees are removed with git and always permanently; those with unsaved changes stay.",
+        "subtitle": "Git removes whole worktrees permanently. For rows marked “Recommended folders only”, the worktree stays.",
         "columns": [
           {
             "title": "Worktree",
@@ -32336,7 +32340,7 @@
           }
         ],
         "title": "Projects",
-        "subtitle": "Each folder has its own box: “Recommended” is suggested for inactive projects, the others are up to you.",
+        "subtitle": "Checking a project selects its recommended folders and reinstallable dependencies. Expand it to adjust the selection. Choose subprojects and Caution folders separately.",
         "columns": [
           {
             "title": "Project · folder",
@@ -32397,7 +32401,7 @@
             "check": "mixed",
             "enabled": true,
             "name": "acme-api",
-            "sub": "Inactive for 61 days",
+            "sub": "2 folders selected · 6.80 GB · Inactive for 61 days",
             "level": null,
             "cells": [
               "2026-09-14"
@@ -32422,6 +32426,10 @@
               [
                 "size",
                 "7.10 GB"
+              ],
+              [
+                "selection",
+                "2 folders selected · 6.80 GB"
               ],
               [
                 "why",
@@ -32480,7 +32488,7 @@
             "enabled": true,
             "name": "node_modules",
             "sub": "Restored by npm install.",
-            "level": "recommended",
+            "level": "optional",
             "cells": [],
             "bytes": 322122547,
             "sizeText": null,
@@ -32501,7 +32509,7 @@
               ],
               [
                 "level",
-                "recommended"
+                "optional"
               ],
               [
                 "mode",
@@ -32604,7 +32612,7 @@
             "enabled": true,
             "name": "node_modules",
             "sub": "Restored by npm install.",
-            "level": "recommended",
+            "level": "optional",
             "cells": [],
             "bytes": 1503238554,
             "sizeText": null,
@@ -32625,7 +32633,7 @@
               ],
               [
                 "level",
-                "recommended"
+                "optional"
               ],
               [
                 "mode",
@@ -32776,11 +32784,11 @@
           "permanent": false,
           "rows": [
             [
-              "acme-api · target",
+              "acme-api · target\nD:\\Projects\\acme-api\\target",
               "5.80 GB"
             ],
             [
-              "acme-api · .venv",
+              "acme-api · .venv\nD:\\Projects\\acme-api\\.venv",
               "1.00 GB"
             ]
           ],
@@ -32789,12 +32797,12 @@
           "cautionTitle": "1 folder at the Caution level:",
           "cautions": [
             [
-              "acme-api · .venv",
+              "acme-api · .venv\nD:\\Projects\\acme-api\\.venv",
               "Rebuilding it needs network access."
             ]
           ],
           "ack": false,
-          "remember": false,
+          "remember": null,
           "error": null,
           "buttons": [
             {
@@ -32945,7 +32953,7 @@
           }
         ],
         "title": "Projects",
-        "subtitle": "Each folder has its own box: “Recommended” is suggested for inactive projects, the others are up to you.",
+        "subtitle": "Checking a project selects its recommended folders and reinstallable dependencies. Expand it to adjust the selection. Choose subprojects and Caution folders separately.",
         "columns": [
           {
             "title": "Project · folder",
@@ -33006,7 +33014,7 @@
             "check": "mixed",
             "enabled": true,
             "name": "acme-api",
-            "sub": "Inactive for 61 days",
+            "sub": "2 folders selected · 6.80 GB · Inactive for 61 days",
             "level": null,
             "cells": [
               "2026-09-14"
@@ -33031,6 +33039,10 @@
               [
                 "size",
                 "7.10 GB"
+              ],
+              [
+                "selection",
+                "2 folders selected · 6.80 GB"
               ],
               [
                 "why",
@@ -33089,7 +33101,7 @@
             "enabled": true,
             "name": "node_modules",
             "sub": "Restored by npm install.",
-            "level": "recommended",
+            "level": "optional",
             "cells": [],
             "bytes": 322122547,
             "sizeText": null,
@@ -33110,7 +33122,7 @@
               ],
               [
                 "level",
-                "recommended"
+                "optional"
               ],
               [
                 "mode",
@@ -33213,7 +33225,7 @@
             "enabled": true,
             "name": "node_modules",
             "sub": "Restored by npm install.",
-            "level": "recommended",
+            "level": "optional",
             "cells": [],
             "bytes": 1503238554,
             "sizeText": null,
@@ -33234,7 +33246,7 @@
               ],
               [
                 "level",
-                "recommended"
+                "optional"
               ],
               [
                 "mode",
@@ -33386,11 +33398,11 @@
           "permanent": true,
           "rows": [
             [
-              "acme-api · target",
+              "acme-api · target\nD:\\Projects\\acme-api\\target",
               "5.80 GB"
             ],
             [
-              "acme-api · .venv",
+              "acme-api · .venv\nD:\\Projects\\acme-api\\.venv",
               "1.00 GB"
             ]
           ],
@@ -33399,7 +33411,7 @@
           "cautionTitle": "1 folder at the Caution level:",
           "cautions": [
             [
-              "acme-api · .venv",
+              "acme-api · .venv\nD:\\Projects\\acme-api\\.venv",
               "Rebuilding it needs network access."
             ]
           ],
@@ -37126,7 +37138,7 @@
             "id": "g:1",
             "kind": "header",
             "parent": null,
-            "check": "mixed",
+            "check": "on",
             "enabled": true,
             "name": "Registry (2)",
             "sub": null,
@@ -37175,7 +37187,7 @@
             "enabled": true,
             "name": "HKCU\\SOFTWARE\\Classes\\Zapper.Document",
             "sub": null,
-            "level": "optional",
+            "level": "caution",
             "cells": [
               "a file type"
             ],
@@ -37497,7 +37509,7 @@
             "enabled": false,
             "name": "HKCU\\SOFTWARE\\Classes\\Zapper.Document",
             "sub": null,
-            "level": "optional",
+            "level": "caution",
             "cells": [
               "a file type"
             ],
@@ -37640,7 +37652,28 @@
             "5 items · 3 KB"
           ],
           "permanent": false,
-          "rows": [],
+          "rows": [
+            [
+              "C:\\ProgramData\\Zapper\nthe program's data · Delete",
+              "2 KB"
+            ],
+            [
+              "HKCU\\SOFTWARE\\Acme\\Zapper\nthe program's settings · Delete",
+              ""
+            ],
+            [
+              "C:\\Users\\Public\\Desktop\\Zapper.lnk\na shortcut to it · Delete",
+              "1 KB"
+            ],
+            [
+              "Service ZapperUpdate\na service that runs it · Delete",
+              ""
+            ],
+            [
+              "Task \\Acme\\Zapper Update\na task that runs it · Delete",
+              ""
+            ]
+          ],
           "warningsTitle": null,
           "warnings": [],
           "cautionTitle": null,
@@ -37856,7 +37889,7 @@
             "enabled": false,
             "name": "HKCU\\SOFTWARE\\Classes\\Zapper.Document",
             "sub": null,
-            "level": "optional",
+            "level": "caution",
             "cells": [
               "a file type"
             ],
@@ -37997,8 +38030,8 @@
         "rev": 1,
         "job": null,
         "status": {
-          "badge": "Done",
-          "text": "3 KB freed"
+          "badge": "Restart pending",
+          "text": "4 removed · 1 pending · 0 skipped · 0 failed"
         },
         "nav": [],
         "options": [
@@ -38035,7 +38068,7 @@
             "hint": null
           }
         ],
-        "title": "Zapper removed",
+        "title": "Zapper · Leftover cleanup",
         "subtitle": "",
         "columns": [],
         "rows": [],
@@ -38047,59 +38080,39 @@
         "search": null,
         "dialog": null,
         "report": {
-          "title": "Zapper removed",
-          "freedBytes": 3398,
+          "title": "Zapper · Leftover cleanup",
+          "freedBytes": 0,
           "recycledBytes": 1350,
-          "files": 1,
-          "dirs": 1,
+          "files": 0,
+          "dirs": 0,
           "elapsedMs": 1840,
           "cancelled": false,
           "notes": [
             {
               "tone": "info",
-              "text": "1 item is in use: Windows removes them at the next restart.",
-              "more": [
-                "C:\\ProgramData\\Zapper"
-              ]
+              "text": "1 item is scheduled for removal at the next restart. These bytes are still on disk.",
+              "more": []
             },
             {
               "tone": "ok",
-              "text": "A backup of what was removed is kept.",
+              "text": "Backup location. Copies kept here still use disk space.",
               "more": [
                 "C:\\Users\\Ada\\AppData\\Local\\Xiox\\uninstall\\backups\\20261210-143000"
               ]
             }
           ],
-          "byCategory": [
-            [
-              "Files and folders",
-              3398
-            ],
-            [
-              "Registry",
-              0
-            ],
-            [
-              "Services",
-              0
-            ],
-            [
-              "Scheduled tasks",
-              0
-            ]
-          ],
+          "byCategory": [],
           "skipped": [],
           "failed": [],
           "items": [
             {
               "name": "Files and folders",
-              "freedBytes": 3398,
-              "removed": 2,
+              "freedBytes": 0,
+              "removed": 1,
               "left": 0,
-              "note": null,
+              "note": "Sent to the Recycle Bin · 1 KB",
               "lines": [
-                "C:\\Users\\Public\\Desktop\\Zapper.lnk",
-                "C:\\ProgramData\\Zapper"
+                "C:\\Users\\Public\\Desktop\\Zapper.lnk · 1 KB"
               ]
             },
             {
@@ -38107,7 +38120,7 @@
               "freedBytes": 0,
               "removed": 1,
               "left": 0,
-              "note": null,
+              "note": "Deleted",
               "lines": [
                 "HKCU\\SOFTWARE\\Acme\\Zapper"
               ]
@@ -38117,7 +38130,7 @@
               "freedBytes": 0,
               "removed": 1,
               "left": 0,
-              "note": null,
+              "note": "Deleted",
               "lines": [
                 "Service ZapperUpdate"
               ]
@@ -38127,9 +38140,19 @@
               "freedBytes": 0,
               "removed": 1,
               "left": 0,
-              "note": null,
+              "note": "Deleted",
               "lines": [
                 "Task \\Acme\\Zapper Update"
+              ]
+            },
+            {
+              "name": "Files and folders",
+              "freedBytes": 0,
+              "removed": 0,
+              "left": 1,
+              "note": "Pending restart · 2 KB",
+              "lines": [
+                "C:\\ProgramData\\Zapper · 2 KB"
               ]
             }
           ],

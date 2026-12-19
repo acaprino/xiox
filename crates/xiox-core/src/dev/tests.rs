@@ -146,7 +146,6 @@ fn a_worktree_with_nothing_to_remove_is_greyed_out_with_the_reason() {
     assert_eq!(nothing_to_remove(&busy), None);
 
     let rs = vec![dirty, unknown, clean];
-    assert_eq!(preselect_reports(&rs), vec![false, false, true]);
     let mut sel = vec![false; 3];
     select_reports(&rs, &mut sel, true, ALL_DRIVES);
     assert_eq!(sel, vec![false, false, true]);
@@ -170,15 +169,22 @@ fn dc_engine_plan_len(r: &ProjectReport) -> usize {
 }
 
 #[test]
-fn preselection_follows_the_engine_but_never_a_blocked_row() {
-    let mut odd = report("c", ProjectStatus::Blocked, true, 5);
-    odd.preselected = true;
-    let rs = vec![
-        report("a", ProjectStatus::Inactive, true, 1),
-        report("b", ProjectStatus::Recent, false, 2),
-        odd,
-    ];
-    assert_eq!(preselect_reports(&rs), vec![true, false, false]);
+fn every_scan_starts_with_empty_choices_even_when_the_engine_has_suggestions() {
+    let mut st = state();
+    let mut scan = three_sections();
+    scan.worktrees[0].preselected = true;
+    scan.worktrees[0].artifacts[0].preselected = true;
+    for _ in 0..2 {
+        st.set_scan(scan.clone());
+        for section in [Section::Projects, Section::Worktrees, Section::Sessions] {
+            st.set_section(section);
+            assert!(!st.can_clean());
+            assert_eq!(st.request_clean(), Err(NOTHING_SELECTED.into()));
+            assert!(st.confirm.is_none());
+            st.select_all(true).unwrap();
+            assert!(st.can_clean());
+        }
+    }
 }
 
 #[test]
@@ -259,6 +265,7 @@ fn an_old_analysis_does_not_clean_projects_or_worktrees() {
         scanned_at_ms: at,
         ..three_sections()
     });
+    st.toggle("p:a").unwrap();
     st.sel_worktrees = vec![true];
     let late = at + xiox_app::MAX_SCAN_AGE_MS + 1;
     for section in [Section::Projects, Section::Worktrees] {
@@ -305,6 +312,7 @@ fn a_dialog_left_open_past_half_an_hour_does_not_clean() {
         scanned_at_ms: t,
         ..three_sections()
     });
+    st.toggle("p:a").unwrap();
     st.sel_worktrees = vec![true];
     for section in [Section::Projects, Section::Worktrees] {
         st.set_section(section);
@@ -404,6 +412,7 @@ fn the_action_list_holds_only_the_visible_section() {
 fn the_confirmation_names_the_section_and_lists_only_its_items() {
     let mut st = state();
     st.set_scan(three_sections());
+    st.toggle("p:a").unwrap();
     assert_eq!(
         (&st.sel_artifacts, &st.sel_worktrees, &st.sel_sessions),
         (&ids(&["a"]), &vec![false], &vec![false, false])
@@ -474,7 +483,7 @@ fn confirmation_texts_follow_section_and_mode() {
     );
     assert_eq!(
         confirm_text(Section::Worktrees, RemoveMode::Recycle),
-        "Worktrees are removed permanently with git, even with “To the Recycle Bin”; the build folders inside a worktree go to the Recycle Bin."
+        "Git permanently removes each whole worktree, including its contents. Only folders listed separately go to the Recycle Bin."
     );
     assert_eq!(
         confirm_text(Section::Worktrees, RemoveMode::Permanent),
@@ -539,6 +548,7 @@ fn selected_text_and_clean_button_name_the_section() {
 fn the_confirmation_says_what_it_leaves_out() {
     let mut st = state();
     st.set_scan(three_sections());
+    st.toggle("p:a").unwrap();
     st.sel_worktrees = vec![true];
     assert_eq!(
         (st.sel_artifacts.len(), st.sel_sessions.clone()),
@@ -583,7 +593,7 @@ fn the_confirmation_says_what_it_leaves_out() {
         c.others.as_deref(),
         Some("Does not touch the other sections: 1 folder selected.")
     );
-    assert_eq!(confirm_button(&c), "Remove 1 worktree");
+    assert_eq!(confirm_button(&c), "Clean 1 folder");
 
     // Le altre sezioni vuote: nessuna nota.
     st.sel_artifacts.clear();
@@ -682,7 +692,7 @@ fn state() -> DevState {
 }
 
 #[test]
-fn scan_result_preselects_and_release_frees_it() {
+fn scan_result_waits_for_a_choice_and_release_frees_it() {
     let mut st = state();
     let (tx, rx) = channel();
     st.job = Some(rx);
@@ -711,7 +721,9 @@ fn scan_result_preselects_and_release_frees_it() {
     st.poll();
     assert!(!st.busy());
     assert_eq!(st.view, View::Scanned);
-    assert_eq!(st.sel_artifacts, ids(&["a"]));
+    assert!(st.sel_artifacts.is_empty());
+    assert_eq!(st.selection(), (0, 2, 0));
+    st.toggle("p:a").unwrap();
     assert_eq!(
         st.sel_sessions,
         vec![false, false],
@@ -744,6 +756,7 @@ fn a_dead_job_is_reported_not_left_spinning() {
 fn a_dead_cleanup_discards_the_scan_and_disables_the_button() {
     let mut st = state();
     st.set_scan(three_sections());
+    st.toggle("p:a").unwrap();
     assert!(st.can_clean());
     // Come dopo «Continua»: vista dell'esito, lavoro in corso, poi il thread muore senza esito.
     st.view = View::Cleaned;
@@ -796,6 +809,7 @@ fn a_panic_keeps_the_outcomes_collected_so_far() {
 fn the_confirmation_uses_the_chosen_mode_and_keeps_its_scan() {
     let mut st = state();
     st.set_scan(three_sections());
+    st.toggle("p:a").unwrap();
     for mode in [RemoveMode::Permanent, RemoveMode::Recycle] {
         st.settings.remove_mode = mode;
         st.open_confirm();
@@ -895,10 +909,87 @@ fn levels_project() -> ProjectReport {
 }
 
 #[test]
+fn checking_one_project_removes_only_its_build_and_reinstallable_dependencies() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = xiox_model::normalize_path(tmp.path()).join("web");
+    let mut web = levels_project();
+    web.root = root.clone();
+    web.id = path_key(&root);
+    for (a, name) in web
+        .artifacts
+        .iter_mut()
+        .zip(["target", "node_modules", "dist"])
+    {
+        a.path = root.join(name);
+        a.id = path_key(&a.path);
+        std::fs::create_dir_all(&a.path).unwrap();
+        std::fs::write(a.path.join("data"), b"keep or remove").unwrap();
+    }
+    let mut nested = web.clone();
+    nested.root = root.join("packages").join("web");
+    nested.id = path_key(&nested.root);
+    for a in &mut nested.artifacts {
+        a.path = nested.root.join(a.path.file_name().unwrap());
+        a.id = path_key(&a.path);
+        std::fs::create_dir_all(&a.path).unwrap();
+        std::fs::write(a.path.join("data"), b"nested").unwrap();
+    }
+    std::fs::write(root.join("source.js"), b"source").unwrap();
+    let mut st = state();
+    st.settings.remove_mode = RemoveMode::Permanent;
+    let row = format!("p:{}", web.id);
+    st.set_scan(DevScan {
+        projects: vec![web, nested.clone()],
+        scanned_at_ms: xiox_app::now_ms(),
+        ..Default::default()
+    });
+    assert_eq!(st.selection(), (0, 6, 0));
+    st.toggle(&row).unwrap();
+    assert_eq!(st.selection(), (2, 6, 150));
+    st.open_confirm_with(xiox_app::now_ms(), |_| vec![]);
+    let c = st.confirm.take().unwrap();
+    let plan = c.plan.unwrap();
+    assert_eq!(plan.expected_bytes, 150);
+    assert_eq!(
+        plan.items
+            .iter()
+            .map(|item| item.path.clone())
+            .collect::<Vec<_>>(),
+        [root.join("target"), root.join("node_modules")]
+    );
+    assert_eq!(c.rows.len(), 2);
+    for (item, (label, _)) in plan.items.iter().zip(&c.rows) {
+        assert!(label.ends_with(&item.path.display().to_string()));
+    }
+    assert!(c.cautions.is_empty());
+    // The production remover requires a Windows volume. Only this test's
+    // temporary project is ever passed to it.
+    #[cfg(windows)]
+    {
+        let result = xiox_app::execute_plan(&c.scan, &plan, &|_| {}, &Cancel::default()).unwrap();
+        assert!(
+            result
+                .items
+                .iter()
+                .all(|i| matches!(i.outcome, ItemOutcome::Removed { .. })),
+            "{result:?}"
+        );
+        for name in ["target", "node_modules"] {
+            assert!(!root.join(name).exists());
+        }
+        assert!(root.join("source.js").is_file());
+        assert!(root.join("dist/data").is_file());
+        assert!(nested
+            .artifacts
+            .iter()
+            .all(|a| a.path.join("data").is_file()));
+    }
+}
+
+#[test]
 fn the_project_checkbox_has_three_states() {
     let r = levels_project();
-    let mut sel = preselect_artifacts(std::slice::from_ref(&r));
-    assert_eq!(sel, ids(&["web"]), "solo target è preselezionato");
+    let mut sel = ids(&["web"]);
     assert_eq!(tri_state(&r, &sel), Tri::Some);
     // «alcune» → tutte le non-Caution (dist resta spento finché non lo si spunta uno a uno)
     toggle_project(&r, &mut sel);
@@ -920,14 +1011,13 @@ fn the_project_checkbox_has_three_states() {
     let mut none = HashSet::new();
     toggle_project(&busy, &mut none);
     assert!(none.is_empty());
-    assert!(preselect_artifacts(std::slice::from_ref(&busy)).is_empty());
     assert_eq!(artifact_stats(std::slice::from_ref(&busy), &sel, ALL_DRIVES), (0, 3, 0));
 }
 
 #[test]
 fn the_total_follows_each_folder() {
     let rs = vec![levels_project()];
-    let mut sel = preselect_artifacts(&rs);
+    let mut sel = ids(&["web"]);
     assert_eq!(artifact_stats(&rs, &sel, ALL_DRIVES), (1, 3, 100));
     set_artifact(&mut sel, &rs[0].artifacts[1], true);
     assert_eq!(artifact_stats(&rs, &sel, ALL_DRIVES), (2, 3, 150));
@@ -957,6 +1047,7 @@ fn levels_state() -> DevState {
         scanned_at_ms: xiox_app::now_ms(),
         ..Default::default()
     });
+    st.toggle(&format!("a:{}", tid("web"))).unwrap();
     st
 }
 
@@ -983,7 +1074,7 @@ fn a_caution_folder_needs_the_warnings_read() {
     assert_eq!(
         c.cautions,
         vec![(
-            "web · Build JavaScript (dist)".to_string(),
+            format!("web · Build JavaScript (dist)\n{}", r"D:\p\web\dist"),
             "May contain sources: git does not ignore it".to_string()
         )]
     );

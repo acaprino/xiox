@@ -20,7 +20,7 @@ pub enum RegMsg {
     /// `refused`: backup chiesto e non riuscito (il motivo); allora nessuna riparazione.
     Fixed {
         ok: usize,
-        failed: usize,
+        failed: Vec<(usize, String)>,
         backup: Option<String>,
         refused: Option<String>,
     },
@@ -188,19 +188,28 @@ impl RegistryState {
                     refused: None,
                 } => {
                     self.msg = format!("Fixed {}.", plural(ok, "issue", "issues"));
-                    if failed > 0 {
-                        self.msg.push_str(&format!(
-                            " {} not fixed (administrator rights are needed).",
-                            fmt_count(failed as u64)
-                        ));
+                    if !failed.is_empty() {
+                        self.msg.push_str(&format!(" {} not fixed. Scan again to check what remains.", fmt_count(failed.len() as u64)));
                     }
                     if let Some(b) = backup {
                         self.msg.push_str(&format!("\nBackup saved in: {b}"));
                     }
-                    if failed == 0 {
-                        self.issues.retain(|i| !i.selected);
+                    for (_, reason) in failed.iter().take(10) {
+                        self.msg.push_str(&format!("\n{reason}"));
                     }
-                    self.msg_tone = if failed > 0 { Tone::Warn } else { Tone::Ok };
+                    // Failure indices refer to the chosen subset, in order, not to all rows.
+                    let mut failures = failed.iter().peekable();
+                    let mut chosen = 0;
+                    self.issues.retain_mut(|issue| {
+                        if !issue.selected {
+                            return true;
+                        }
+                        let keep = failures.next_if(|(i, _)| *i == chosen).is_some();
+                        chosen += 1;
+                        issue.selected = false;
+                        keep
+                    });
+                    self.msg_tone = if failed.is_empty() { Tone::Ok } else { Tone::Warn };
                     done = true;
                 }
             }
@@ -455,7 +464,7 @@ impl RegistryState {
                 cells: vec![it.fix.key_text()],
                 detail: vec![
                     ("item".into(), it.problem.clone()),
-                    ("key".into(), it.fix.key_text()),
+                    ("key".into(), it.fix.target_text()),
                     ("data".into(), it.data.clone()),
                 ],
                 ..blank_row(format!("i:{i}"), RowKind::Item)
@@ -564,11 +573,9 @@ pub fn real_fix(chosen: Vec<registry::Issue>, with_backup: bool, out: Outbox<Reg
         out.send(RegMsg::Progress("Saving the backup…".into(), 0.0));
     }
     let total = chosen.len().max(1) as f32;
-    let res = registry::fix_all(
+    let res = registry::repair(
         &chosen,
         with_backup,
-        &registry::backup,
-        &mut registry::apply,
         &mut |k| {
             if k % 20 == 0 {
                 out.send(RegMsg::Progress("Fixing…".into(), k as f32 / total));
@@ -603,6 +610,7 @@ mod tests {
                 value: format!("v{n}"),
             },
             selected,
+            evidence: None,
         }
     }
 
@@ -728,7 +736,7 @@ mod tests {
             .extend(chosen.iter().map(|i| i.problem.clone()));
         out.send(RegMsg::Fixed {
             ok: chosen.len(),
-            failed: 0,
+            failed: vec![],
             backup: None,
             refused: None,
         });
@@ -779,7 +787,7 @@ mod tests {
         NOBACKUP.store(if with_backup { 2 } else { 1 }, SeqCst);
         out.send(RegMsg::Fixed {
             ok: chosen.len(),
-            failed: 0,
+            failed: vec![],
             backup: None,
             refused: None,
         });
@@ -800,7 +808,7 @@ mod tests {
     fn refusing_fix(_: Vec<registry::Issue>, _: bool, out: Outbox<RegMsg>) {
         out.send(RegMsg::Fixed {
             ok: 0,
-            failed: 0,
+            failed: vec![],
             backup: None,
             refused: Some("disk full".into()),
         });
@@ -882,7 +890,7 @@ mod tests {
     fn fixed_one(_: Vec<registry::Issue>, _: bool, out: Outbox<RegMsg>) {
         out.send(RegMsg::Fixed {
             ok: 1,
-            failed: 0,
+            failed: vec![],
             backup: None,
             refused: None,
         });
@@ -890,7 +898,7 @@ mod tests {
     fn fixed_some(_: Vec<registry::Issue>, _: bool, out: Outbox<RegMsg>) {
         out.send(RegMsg::Fixed {
             ok: 1234,
-            failed: 1,
+            failed: vec![(1, "The entry changed.".into())],
             backup: Some(r"C:\Users\u\Documents\Xiox\registry-backup-1.reg".into()),
             refused: None,
         });
@@ -920,18 +928,21 @@ mod tests {
         let n = st.view().notices.remove(0);
         assert_eq!(
             n.text,
-            "Fixed 1,234 issues. 1 not fixed (administrator rights are needed)."
+            "Fixed 1,234 issues. 1 not fixed. Scan again to check what remains."
         );
         assert_eq!(n.tone, Tone::Warn, "some failed: not green");
         assert_eq!(
             n.more,
-            vec![r"Backup saved in: C:\Users\u\Documents\Xiox\registry-backup-1.reg".to_string()]
+            vec![r"Backup saved in: C:\Users\u\Documents\Xiox\registry-backup-1.reg".to_string(), "The entry changed.".into()]
         );
         assert_eq!(
             st.issues.len(),
-            3,
-            "a failure keeps the list: the user sees what is left"
+            2,
+            "only failed and unticked issues remain"
         );
+        assert_eq!(st.issues[0].problem, "Missing shared DLL 1");
+        assert_eq!(st.issues[1].problem, "Missing shared DLL 2");
+        assert_eq!(st.selected(), 0, "a failed repair needs a fresh choice");
         // A new scan or fix starts from ok again.
         st.start_scan(notifier());
         assert_eq!(st.msg_tone, Tone::Ok);
@@ -1153,7 +1164,7 @@ mod tests {
         }
         out.send(RegMsg::Fixed {
             ok: 0,
-            failed: 0,
+            failed: vec![],
             backup: None,
             refused: None,
         });
@@ -1222,7 +1233,7 @@ mod tests {
     fn fix_one_failed(_: Vec<registry::Issue>, _: bool, out: Outbox<RegMsg>) {
         out.send(RegMsg::Fixed {
             ok: 1,
-            failed: 1,
+            failed: vec![(1, "The entry changed.".into())],
             backup: Some(
                 r"C:\Users\<you>\Documents\Xiox\registry-backup-20261114_103000.reg".into(),
             ),
@@ -1232,7 +1243,7 @@ mod tests {
     fn fix_all_fixed(_: Vec<registry::Issue>, _: bool, out: Outbox<RegMsg>) {
         out.send(RegMsg::Fixed {
             ok: 2,
-            failed: 0,
+            failed: vec![],
             backup: Some(
                 r"C:\Users\<you>\Documents\Xiox\registry-backup-20261114_103000.reg".into(),
             ),
@@ -1330,7 +1341,7 @@ mod tests {
         }
         out.send(RegMsg::Fixed {
             ok: chosen.len(),
-            failed: 0,
+            failed: vec![],
             backup: None,
             refused: None,
         });

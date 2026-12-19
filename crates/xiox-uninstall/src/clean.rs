@@ -62,12 +62,28 @@ pub fn stamp() -> String {
     )
 }
 
+fn unsafe_path(places: &Places, path: &str) -> bool {
+    let p = Path::new(path);
+    let own = places.data_dir();
+    !p.is_absolute()
+        || p.components()
+            .any(|c| matches!(c, std::path::Component::ParentDir))
+        || crate::paths::is_inside(path, &text(&own))
+        || crate::paths::is_inside(&text(&own), path)
+        || crate::system::on_removable_drive(path)
+        || p.ancestors()
+            .any(|dir| std::fs::symlink_metadata(dir).is_ok_and(|m| is_link(&m)))
+}
+
 /// Why an item may not be removed, checked again right before it goes: a protected folder, a key
 /// at the top of a hive or named like Windows' own, a task or service with no name.
 pub fn refusal(places: &Places, l: &Leftover) -> Option<&'static str> {
     match l.kind {
         Kind::File | Kind::Folder if places.is_protected(&l.path) => {
             Some("a folder of Windows or of the profile")
+        }
+        Kind::File | Kind::Folder if unsafe_path(places, &l.path) => {
+            Some("protected, relative or linked path")
         }
         Kind::RegKey if !l.path.contains('\\') || protected(last_name(&l.path)) => {
             Some("a key of Windows")
@@ -87,16 +103,26 @@ pub struct Cleaned {
     /// Files in use: Windows deletes them at the next restart.
     pub at_restart: Vec<Leftover>,
     pub failed: Vec<(Leftover, String)>,
+    #[serde(default)]
+    pub skipped: Vec<(Leftover, String)>,
 }
 
 impl Cleaned {
-    /// Bytes freed (or to be freed at the restart).
-    pub fn freed(&self) -> u64 {
+    /// Logical bytes actually removed from the original location. Reboot work is pending.
+    pub fn removed_bytes(&self) -> u64 {
         self.removed
             .iter()
-            .chain(&self.at_restart)
+            .filter(|l| matches!(l.kind, Kind::File | Kind::Folder))
             .map(|l| l.size)
             .sum()
+    }
+
+    pub fn freed(&self, how: Removal) -> u64 {
+        if how == Removal::Permanent {
+            self.removed_bytes()
+        } else {
+            0
+        }
     }
 }
 
@@ -119,55 +145,92 @@ pub fn clean(
     let mut ordered: Vec<&Leftover> = items.iter().collect();
     ordered.sort_by_key(|l| l.kind.removal_order());
     let total = ordered.len().max(1) as f32;
-    for (i, it) in ordered.into_iter().enumerate() {
+    for (i, item) in ordered.into_iter().enumerate() {
+        let mut it = item.clone();
         step(&format!("Removing {}", it.display()), i as f32 / total);
-        match remove(places, it, how) {
-            Ok(true) => r.removed.push(it.clone()),
-            Ok(false) => r.at_restart.push(it.clone()),
-            Err(e) => r.failed.push((it.clone(), e)),
+        match remove(places, &mut it, how) {
+            Ok(Outcome::Removed) => r.removed.push(it),
+            Ok(Outcome::Scheduled) => r.at_restart.push(it),
+            Ok(Outcome::Missing) => r.skipped.push((it, "Already absent before cleanup".into())),
+            Err(e) => r.failed.push((it, e)),
         }
     }
     r
 }
 
-/// Removes one item: `Ok(true)` gone now, `Ok(false)` gone at the next restart.
-pub fn remove(places: &Places, it: &Leftover, how: Removal) -> Result<bool, String> {
+enum Outcome {
+    Removed,
+    Scheduled,
+    Missing,
+}
+
+fn remove(places: &Places, it: &mut Leftover, how: Removal) -> Result<Outcome, String> {
     if let Some(why) = refusal(places, it) {
         return Err(format!("never removed: {why}"));
     }
     match it.kind {
         Kind::File | Kind::Folder => {
             let p = Path::new(&it.path);
-            if std::fs::symlink_metadata(p).is_err() {
-                return Ok(true);
+            let md = match std::fs::symlink_metadata(p) {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Outcome::Missing),
+                result => result.map_err(|e| e.to_string())?,
+            };
+            if is_link(&md) || md.is_dir() != (it.kind == Kind::Folder) {
+                return Err("The file type changed or the path is a link. Scan again.".into());
             }
+            it.size = if md.is_dir() {
+                tree_size(p).0
+            } else {
+                md.len()
+            };
             let res = match how {
                 Removal::RecycleBin => trash::delete(p).map_err(|e| e.to_string()),
-                Removal::Permanent if p.is_dir() && !p.is_symlink() => {
-                    std::fs::remove_dir_all(p).map_err(|e| e.to_string())
-                }
-                Removal::Permanent => std::fs::remove_file(p).map_err(|e| e.to_string()),
-            };
-            match res {
-                Ok(()) if std::fs::symlink_metadata(p).is_err() => Ok(true),
-                other => {
-                    if crate::system::delete_at_restart(p) {
-                        Ok(false)
+                Removal::Permanent => {
+                    let result = if md.is_dir() {
+                        std::fs::remove_dir_all(p)
                     } else {
-                        Err(other.err().unwrap_or_else(|| "in use".into()))
+                        std::fs::remove_file(p)
+                    };
+                    match result {
+                        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                            return Ok(Outcome::Missing);
+                        }
+                        // A permanent restart operation is never a fallback for recycling.
+                        Err(e)
+                            if matches!(e.raw_os_error(), Some(32 | 33))
+                                && crate::system::delete_at_restart(p) =>
+                        {
+                            return Ok(Outcome::Scheduled);
+                        }
+                        other => other.map_err(|e| e.to_string()),
                     }
                 }
+            };
+            res?;
+            match std::fs::symlink_metadata(p) {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Outcome::Removed),
+                Err(e) => Err(format!("Cannot verify removal: {e}")),
+                Ok(_) => Err("Still present after removal".into()),
             }
         }
-        Kind::RegKey => reg::delete_key(it.hive.unwrap_or(Hive::Hklm), &it.path).map(|()| true),
-        Kind::RegValue => {
-            reg::delete_value(it.hive.unwrap_or(Hive::Hklm), &it.path, &it.value).map(|()| true)
+        Kind::RegKey | Kind::RegValue => {
+            let hive = it.hive.unwrap_or(Hive::Hklm);
+            let result = if it.kind == Kind::RegKey {
+                reg::delete_key(hive, &it.path)
+            } else {
+                reg::delete_value(hive, &it.path, &it.value)
+            };
+            match result {
+                Ok(()) => Ok(Outcome::Removed),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Outcome::Missing),
+                Err(e) => Err(e.to_string()),
+            }
         }
         Kind::Task => {
             let (ok, out) =
                 crate::system::run_quiet("schtasks", &["/Delete", "/TN", &it.path, "/F"]);
             if ok {
-                Ok(true)
+                Ok(Outcome::Removed)
             } else {
                 Err(out.trim().to_string())
             }
@@ -176,7 +239,7 @@ pub fn remove(places: &Places, it: &Leftover, how: Removal) -> Result<bool, Stri
             let _ = crate::system::run_quiet("sc", &["stop", &it.path]);
             let (ok, out) = crate::system::run_quiet("sc", &["delete", &it.path]);
             if ok {
-                Ok(true)
+                Ok(Outcome::Removed)
             } else {
                 Err(out.trim().to_string())
             }
@@ -237,13 +300,13 @@ fn safe(s: &str) -> String {
 /// Copies a file or a folder tree; the first file that cannot be copied fails the whole copy.
 pub fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
     let md = std::fs::symlink_metadata(from)?;
+    if is_link(&md) {
+        return Err(std::io::Error::other("A link cannot be backed up safely"));
+    }
     if md.is_dir() {
         std::fs::create_dir_all(to)?;
         for e in std::fs::read_dir(from)? {
             let e = e?;
-            if is_link(&std::fs::symlink_metadata(e.path())?) {
-                continue;
-            }
             copy_tree(&e.path(), &to.join(e.file_name()))?;
         }
         Ok(())
@@ -275,6 +338,10 @@ pub fn make_backup(
             reg_type: 0,
             reg_bytes: Vec::new(),
         };
+        if refusal(places, it).is_some() {
+            saved.push(b);
+            continue;
+        }
         let hive = it.hive.unwrap_or(Hive::Hklm);
         match it.kind {
             Kind::RegKey | Kind::Service => {
@@ -403,28 +470,23 @@ mod reg {
     use crate::registry::Hive;
 
     #[cfg(windows)]
-    pub fn delete_key(hive: Hive, path: &str) -> Result<(), String> {
+    pub fn delete_key(hive: Hive, path: &str) -> std::io::Result<()> {
         use winreg::enums::*;
-        let (parent, child) = path.rsplit_once('\\').ok_or("not a key path")?;
-        let k = crate::registry::win::root(hive)
-            .open_subkey_with_flags(parent, KEY_ALL_ACCESS | KEY_WOW64_64KEY)
-            .map_err(|e| e.to_string())?;
-        match k.delete_subkey_all(child) {
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            other => other.map_err(|e| e.to_string()),
-        }
+        let (parent, child) = path
+            .rsplit_once('\\')
+            .ok_or(std::io::ErrorKind::InvalidInput)?;
+        let access =
+            DELETE | KEY_ENUMERATE_SUB_KEYS | KEY_QUERY_VALUE | KEY_SET_VALUE | KEY_WOW64_64KEY;
+        let k = crate::registry::win::root(hive).open_subkey_with_flags(parent, access)?;
+        k.delete_subkey_all(child)
     }
 
     #[cfg(windows)]
-    pub fn delete_value(hive: Hive, path: &str, name: &str) -> Result<(), String> {
+    pub fn delete_value(hive: Hive, path: &str, name: &str) -> std::io::Result<()> {
         use winreg::enums::*;
         let k = crate::registry::win::root(hive)
-            .open_subkey_with_flags(path, KEY_SET_VALUE | KEY_WOW64_64KEY)
-            .map_err(|e| e.to_string())?;
-        match k.delete_value(name) {
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            other => other.map_err(|e| e.to_string()),
-        }
+            .open_subkey_with_flags(path, KEY_SET_VALUE | KEY_WOW64_64KEY)?;
+        k.delete_value(name)
     }
 
     #[cfg(windows)]
@@ -473,13 +535,13 @@ mod reg {
     const NO: &str = "the registry is on Windows only";
 
     #[cfg(not(windows))]
-    pub fn delete_key(_: Hive, _: &str) -> Result<(), String> {
-        Err(NO.into())
+    pub fn delete_key(_: Hive, _: &str) -> std::io::Result<()> {
+        Err(std::io::Error::other(NO))
     }
 
     #[cfg(not(windows))]
-    pub fn delete_value(_: Hive, _: &str, _: &str) -> Result<(), String> {
-        Err(NO.into())
+    pub fn delete_value(_: Hive, _: &str, _: &str) -> std::io::Result<()> {
+        Err(std::io::Error::other(NO))
     }
 
     #[cfg(not(windows))]
@@ -587,7 +649,8 @@ mod tests {
         let done = clean(&places, &items, Removal::Permanent, &mut |_, _| {});
         assert_eq!(done.removed.len(), 2);
         assert_eq!(done.failed.len(), 1, "the profile's AppData stays");
-        assert_eq!(done.freed(), 5);
+        assert_eq!(done.freed(Removal::Permanent), 8);
+        assert_eq!(done.freed(Removal::RecycleBin), 0);
         assert!(!data.exists() && !shortcut.exists() && places.app_data.exists());
         assert_eq!(list_backups(&places), std::slice::from_ref(&backup));
         let (ok, errors) = restore(&places, &backup);
@@ -599,6 +662,28 @@ mod tests {
         assert!(list_backups(&places)[0].restored);
         delete_backup(&places, &backup).unwrap();
         assert!(list_backups(&places).is_empty());
+    }
+
+    #[test]
+    fn missing_and_replaced_files_do_not_count_as_success() {
+        let root = crate::places::testing::root();
+        let places = under(root.path());
+        let target = places.app_data.join("Reader");
+        std::fs::create_dir_all(&target).unwrap();
+        let mut gone = Leftover::file(Kind::File, &text(&target.join("gone")), "test");
+        gone.size = 999;
+        let wrong_type = Leftover::file(Kind::File, &text(&target), "test");
+        let done = clean(
+            &places,
+            &[gone, wrong_type],
+            Removal::Permanent,
+            &mut |_, _| {},
+        );
+        assert_eq!(done.skipped.len(), 1);
+        assert_eq!(done.failed.len(), 1);
+        assert!(done.removed.is_empty() && done.at_restart.is_empty());
+        assert_eq!(done.freed(Removal::Permanent), 0);
+        assert!(target.is_dir());
     }
 
     #[test]

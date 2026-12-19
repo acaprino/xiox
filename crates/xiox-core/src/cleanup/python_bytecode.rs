@@ -45,7 +45,7 @@ fn roots(env: &Env) -> Vec<PathBuf> {
     roots
 }
 
-fn bytecode_with_source(path: &Path) -> bool {
+pub(super) fn bytecode_with_source(path: &Path) -> bool {
     let Some(cache) = path.parent() else {
         return false;
     };

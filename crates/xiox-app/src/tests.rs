@@ -154,6 +154,33 @@ impl Remover for CountingRemover {
 }
 
 #[test]
+fn recursive_cleanup_never_crosses_a_known_project_boundary() {
+    let (mut scan, project, _) = canonical_scan();
+    let sel = selection_for_projects(&scan, &[path_key(&project)]);
+    let target = project.join("target");
+    scan.repo_roots.push(project.join("target-old"));
+    let plan = build_plan(&scan, &sel, RemoveMode::Recycle).unwrap();
+    assert_eq!(plan.items[0].path, target);
+    let nested = target.join("tools").join("editor");
+    let child = report(nested.to_str().unwrap(), false, false);
+    let remover = CountingRemover::default();
+    for kind in ["project", "worktree", "manual", "repository", "root"] {
+        let mut current = scan.clone();
+        match kind {
+            "project" => current.projects.push(child.clone()),
+            "worktree" => current.worktrees.push(child.clone()),
+            "manual" => current.other_worktrees.push(child.clone()),
+            "repository" => current.repo_roots.push(nested.clone()),
+            _ => current.repo_roots.push(target.clone()),
+        }
+        let reason = build_plan(&current, &sel, RemoveMode::Permanent).unwrap_err();
+        assert!(reason.contains(&target.display().to_string()), "{kind}: {reason}");
+        assert!(execute_plan_with(&current, &plan, now_ms(), &remover).is_err());
+    }
+    assert_eq!(*remover.runs.lock().unwrap(), 0);
+}
+
+#[test]
 fn a_plan_from_an_old_analysis_is_refused_before_anything_runs() {
     let (mut scan, proj, _) = canonical_scan();
     let t = 1_800_000_000_000;

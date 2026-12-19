@@ -57,7 +57,7 @@ function Sentinel({ sentinel, onChange, onAutoClean }: { sentinel: SentinelView;
       />
       <SettingRow
         label="Record installations"
-        description="Notes what each installation creates, so that Programs can remove all of it later, even what its uninstaller leaves."
+        description="Lists new files and registry entries in Programs → Recorded installs. You choose what to remove."
         control={<Switch aria-label="Record installations" checked={inTray && recordInstalls} disabled={!inTray} onCheckedChange={(on) => change({ recordInstalls: on })} />}
       />
       <Automatic sentinel={sentinel} onChange={onAutoClean} />

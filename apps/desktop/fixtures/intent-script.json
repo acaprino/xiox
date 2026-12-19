@@ -2047,7 +2047,7 @@
    }
   },
   {
-   "note": "select all ticks every leftover",
+   "note": "select all leaves uncertain leftovers for individual review",
    "op": "intent",
    "section": "programs",
    "intent": {
@@ -2058,7 +2058,7 @@
     "state": "review",
     "checks": {
      "x:0": "on",
-     "x:2": "on",
+     "x:2": "off",
      "g:0": "on",
      "g:1": "on"
     }

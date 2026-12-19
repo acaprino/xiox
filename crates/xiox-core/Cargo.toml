@@ -1,6 +1,6 @@
 [package]
 name = "xiox-core"
-version = "0.9.0"
+version = "0.10.0"
 edition = "2021"
 license = "Apache-2.0"
 
@@ -17,7 +17,7 @@ xiox-uninstall = { path = "../xiox-uninstall" }
 serde = { version = "1", features = ["derive"] }
 # Same version and features as xiox-mukade: local dates in the Developers tables.
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
-winreg = "0.56"
+winreg = { version = "0.56", features = ["transactions"] }
 # Same version and features as xiox-mukade: browser databases (cookies, VACUUM, Firefox history).
 rusqlite = { version = "=0.40.2", features = ["bundled"] }
 # Already in the build: browser `Preferences`. `float_roundtrip` and `preserve_order` keep numbers and key order

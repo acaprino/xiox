@@ -86,13 +86,37 @@ fn export_all(
         let full = format!("{}\\{path}", root_name(*root));
         export(*root, path, &tmp).map_err(|e| format!("{full} not exported: {e}"))?;
         let bytes = std::fs::read(&tmp).map_err(|e| format!("{full}: {e}"))?;
-        let words: Vec<u16> = bytes.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect();
-        let s = String::from_utf16_lossy(&words);
-        let s = s.trim_start_matches('\u{feff}');
-        let body = s.split_once('\n').map(|x| x.1).unwrap_or("");
-        text.push_str(body);
+        let body = export_body(*root, path, &bytes).ok_or_else(|| format!("{full}: invalid registry export"))?;
+        text.push_str(&body);
     }
     Ok(text)
+}
+
+/// A successful exit alone is not a backup. Require an intact UTF-16LE export
+/// with the requested key as the first section before publishing the combined file.
+fn export_body(root: RegRoot, path: &str, bytes: &[u8]) -> Option<String> {
+    let (pairs, tail) = bytes.strip_prefix(&[0xff, 0xfe])?.as_chunks::<2>();
+    if !tail.is_empty() {
+        return None;
+    }
+    let words: Vec<_> = pairs.iter().map(|w| u16::from_le_bytes(*w)).collect();
+    let text = String::from_utf16(&words).ok()?;
+    let (header, body) = text.split_once('\n')?;
+    if header.trim_end_matches('\r') != "Windows Registry Editor Version 5.00"
+        || !body.ends_with('\n')
+        || body.contains('\0')
+    {
+        return None;
+    }
+    let hive = match root {
+        RegRoot::Hkcu => "HKEY_CURRENT_USER",
+        RegRoot::Hklm => "HKEY_LOCAL_MACHINE",
+    };
+    let section = body.lines().find(|line| !line.is_empty())?;
+    [hive, root_name(root)]
+        .iter()
+        .any(|name| section.eq_ignore_ascii_case(&format!("[{name}\\{path}]")))
+        .then(|| body.to_string())
 }
 
 /// `Ok` se `dir` è una cartella vera (non un collegamento né una giunzione).
@@ -277,6 +301,22 @@ fn random_name() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn empty_wrong_and_truncated_exports_cannot_authorize_repairs() {
+        let data = |section: &str| {
+            let text = format!("\u{feff}Windows Registry Editor Version 5.00\r\n\r\n{section}\r\n");
+            text.encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<_>>()
+        };
+        let check = |bytes: &[u8]| export_body(RegRoot::Hkcu, r"Software\Example", bytes).is_some();
+        let valid = data(r"[HKEY_CURRENT_USER\SOFTWARE\Example]");
+        assert!(check(&valid));
+        assert!(!check(&valid[..valid.len() - 1]));
+        assert!(!check(&valid[2..]));
+        assert!(!check(&data("")));
+        assert!(!check(&data(r"[HKEY_LOCAL_MACHINE\Software\Example]")));
+        assert!(!check(&data(r"[HKEY_CURRENT_USER\Software\Other]")));
+    }
 
     #[test]
     fn untrusted_app_folder_prevents_any_work_below_it() {

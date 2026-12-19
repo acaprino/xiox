@@ -20,10 +20,11 @@ use windows_sys::Win32::Storage::FileSystem::{
 use xiox_rules::{preview_regular_file, Guard};
 
 use super::super::cache_files::ordinary;
+use super::super::python_bytecode::bytecode_with_source;
 use crate::parallel::checked_in_order;
 use super::hints::Hints;
 use super::names::{
-    database_marker, dump_name, file_kind, folder_scope, is_crash_dump, journal_name, name,
+    cache_artifact, database_marker, dump_name, file_kind, folder_scope, is_crash_dump, journal_name, name,
     skip_directory, Scope,
 };
 pub(crate) use super::names::{Kind, KIND_ORDER};
@@ -246,6 +247,13 @@ fn local_entry(metadata: &fs::Metadata) -> bool {
         && metadata.file_attributes()
             & (FILE_ATTRIBUTE_OFFLINE | RECALL_ON_OPEN | RECALL_ON_DATA_ACCESS)
             == 0
+}
+
+fn removable_cache_file(path: &Path, leaf: &str, generated: bool) -> bool {
+    if leaf.ends_with(".pyc") {
+        return bytecode_with_source(path);
+    }
+    leaf != "cachedir.tag" && (generated || cache_artifact(path, leaf))
 }
 
 /// Holding each ancestor without FILE_SHARE_DELETE keeps the path used by read_dir from
@@ -505,7 +513,8 @@ impl Search<'_> {
                 }
                 continue;
             }
-            if journal_name(&leaf) {
+            let extension_kind = file_kind(&leaf);
+            if extension_kind == Some(Kind::Logs) && journal_name(&leaf) {
                 if dir.database.is_none() {
                     dir.database = Some(dir.has_database(self.cancel).unwrap_or_else(|_| {
                         result.unreadable += 1;
@@ -516,12 +525,12 @@ impl Search<'_> {
                     continue;
                 }
             }
-            let extension_kind = file_kind(&leaf);
             let classification = dir
                 .scope
                 .as_ref()
                 .filter(|scope| {
-                    extension_kind != Some(Kind::Backup) || scope.kind.review_only().is_some()
+                    scope.kind.review_only().is_some()
+                        || (self.prefs.includes(scope.kind) && extension_kind != Some(Kind::Backup))
                 })
                 .map(|scope| (&scope.folder, scope.kind))
                 .or_else(|| extension_kind.map(|kind| (&dir.path, kind)));
@@ -557,6 +566,11 @@ impl Search<'_> {
             if !generated && dump_name(&leaf) && !starts_as_crash_dump(&path) {
                 continue;
             }
+            let removable_name = extension_kind.is_some()
+                || (kind == Kind::Cache && removable_cache_file(&path, &leaf, generated));
+            if !removable_name && !self.prefs.review_only {
+                continue;
+            }
             let group = groups
                 .entry((group_folder.clone(), kind))
                 .or_insert_with(|| Group {
@@ -571,7 +585,6 @@ impl Search<'_> {
                 });
             group.count += 1;
             group.bytes = group.bytes.saturating_add(metadata.len());
-            let removable_name = extension_kind.is_some() || (leaf != "cachedir.tag" && generated);
             if removable_name && kind.review_only().is_none() {
                 if xiox_cleaner::guard::in_system_area(&path) {
                     group.system_area = true;
