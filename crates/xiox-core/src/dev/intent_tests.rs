@@ -2471,6 +2471,10 @@ fn removing_a_copy_asks_to_read_its_warning_then_hands_the_engine_choice_to_the_
         st.cleaned.as_ref().unwrap().report.skipped,
         [(PathBuf::from(key), "Recycle".to_string())]
     );
+    assert!(
+        st.relations.is_none() && st.sel_copies.is_empty(),
+        "after a cleanup the copies are listed again only by a new analysis"
+    );
 }
 
 #[test]

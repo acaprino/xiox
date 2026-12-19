@@ -212,6 +212,7 @@ impl DevState {
             &self.sel_artifacts,
             &self.sel_worktrees,
             &self.sel_sessions,
+            selected,
         );
         self.confirm = Some(Confirm {
             scan,

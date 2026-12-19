@@ -630,6 +630,7 @@ impl DevState {
             &self.sel_artifacts,
             &self.sel_worktrees,
             &self.sel_sessions,
+            self.copy_stats().0,
         );
         self.confirm = Some(Confirm {
             scan,
@@ -1644,27 +1645,38 @@ pub fn clean_button(section: Section, n: usize) -> String {
 }
 
 /// La riga del dialogo che dice cosa resta fuori: le righe scelte nelle altre sezioni.
+/// `copies`: le copie spuntate (`DevState::copy_stats`), che non sono nell'analisi.
 pub fn others_note(
     scan: &DevScan,
     section: Section,
     sa: &HashSet<String>,
     sw: &[bool],
     ss: &[bool],
+    copies: usize,
 ) -> Option<String> {
-    let parts: Vec<String> = [Section::Projects, Section::Worktrees, Section::Sessions]
-        .into_iter()
-        .filter(|s| *s != section)
-        .filter_map(|s| {
-            let n = section_stats(scan, s, sa, sw, ss, DriveFilter::default()).0;
-            (n > 0).then(|| selected_text(s, n))
-        })
-        .collect();
-    match parts.as_slice() {
-        [] => None,
-        [a] => Some(format!("Does not touch the other sections: {a}.")),
-        [a, b] => Some(format!("Does not touch the other sections: {a} and {b}.")),
-        _ => None,
-    }
+    let parts: Vec<String> = [
+        Section::Projects,
+        Section::Worktrees,
+        Section::Copies,
+        Section::Sessions,
+    ]
+    .into_iter()
+    .filter(|s| *s != section)
+    .filter_map(|s| {
+        let n = match s {
+            Section::Copies => copies,
+            _ => section_stats(scan, s, sa, sw, ss, DriveFilter::default()).0,
+        };
+        (n > 0).then(|| selected_text(s, n))
+    })
+    .collect();
+    let (last, rest) = parts.split_last()?;
+    let listed = if rest.is_empty() {
+        last.clone()
+    } else {
+        format!("{} and {last}", rest.join(", "))
+    };
+    Some(format!("Does not touch the other sections: {listed}."))
 }
 
 // ---------- cartelle dei progetti ----------

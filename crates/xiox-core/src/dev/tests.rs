@@ -575,6 +575,21 @@ fn the_confirmation_says_what_it_leaves_out() {
     );
     assert!(c.sessions.is_empty());
 
+    // Con una copia spuntata le altre sezioni sono tre, nell'ordine della barra.
+    let scan = st.scan.clone().unwrap();
+    assert_eq!(
+        others_note(
+            &scan,
+            Section::Projects,
+            &st.sel_artifacts,
+            &st.sel_worktrees,
+            &st.sel_sessions,
+            1
+        )
+        .as_deref(),
+        Some("Does not touch the other sections: 1 worktree selected, 1 copy selected and 2 sessions selected.")
+    );
+
     // Sessioni: Progetti e Worktree, nell'ordine.
     st.set_section(Section::Sessions);
     st.open_confirm();
