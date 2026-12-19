@@ -39,7 +39,7 @@ pub fn delete_checked(path: &Path, env: &Env) -> Result<u64, String> {
 /// Come [`delete_checked`], con un `Guard` costruito una volta per pulizia.
 #[cfg(windows)]
 pub fn delete_checked_with(path: &Path, guard: &Guard) -> Result<u64, String> {
-    win::delete_checked(path, guard, None, false)
+    win::delete_checked(path, guard, None, false, false)
 }
 
 /// Read the identity and size of an ordinary file for a cleanup preview.
@@ -63,13 +63,20 @@ pub fn delete_previewed_directory(path: &Path, guard: &Guard, expected: (u64, [u
 /// Verify the preview identity on the same handle used to delete the file.
 #[cfg(windows)]
 pub fn delete_previewed_file(path: &Path, guard: &Guard, expected: &str) -> Result<u64, String> {
-    win::delete_checked(path, guard, Some(expected), false)
+    win::delete_checked(path, guard, Some(expected), false, false)
 }
 
 /// Delete a previewed file only when it can be opened without sharing writes or deletes.
 #[cfg(windows)]
 pub fn delete_idle_previewed_file(path: &Path, guard: &Guard, expected: &str) -> Result<u64, String> {
-    win::delete_checked(path, guard, Some(expected), true)
+    delete_idle_with_retry(path, guard, expected, false)
+}
+
+/// A short wait can outlast an indexer's sharing lock. The caller stops waiting after
+/// the first persistent failure in a batch. No attempt ever shares writes or deletes.
+#[cfg(windows)]
+pub fn delete_idle_with_retry(path: &Path, guard: &Guard, expected: &str, patient: bool) -> Result<u64, String> {
+    win::delete_checked(path, guard, Some(expected), true, patient)
 }
 
 /// Deletes an ordinary file only if both its timestamps on the deleting handle
@@ -130,7 +137,8 @@ mod win {
     use std::path::{Path, PathBuf};
 
     use windows_sys::Win32::Foundation::{
-        CloseHandle, ERROR_DIR_NOT_EMPTY, GetLastError, HANDLE, INVALID_HANDLE_VALUE,
+        CloseHandle, ERROR_ACCESS_DENIED, ERROR_DIR_NOT_EMPTY, ERROR_LOCK_VIOLATION, ERROR_SHARING_VIOLATION,
+        GetLastError, HANDLE, INVALID_HANDLE_VALUE,
     };
     use windows_sys::Win32::Storage::FileSystem::{
         CreateFileW, DELETE, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_NORMAL,
@@ -161,7 +169,37 @@ mod win {
         }
     }
 
-    fn checked_handle(path: &Path, guard: &Guard, access: u32, share: u32) -> Result<(Handle, TagInfo), String> {
+    fn try_open<T>(
+        mut access: u32,
+        patient: bool,
+        mut attempt: impl FnMut(u32) -> std::io::Result<T>,
+        mut wait: impl FnMut(u64),
+    ) -> std::io::Result<T> {
+        let mut delays = [20, 60].into_iter();
+        loop {
+            let error = match attempt(access) {
+                Ok(handle) => return Ok(handle),
+                Err(error) => error,
+            };
+            match error.raw_os_error().map(|code| code as u32) {
+                // WRITE_ATTRIBUTES is only needed by the legacy read-only fallback.
+                Some(ERROR_ACCESS_DENIED) if access == DELETE_ACCESS => access &= !FILE_WRITE_ATTRIBUTES,
+                Some(ERROR_SHARING_VIOLATION | ERROR_LOCK_VIOLATION) if patient => {
+                    let Some(delay) = delays.next() else { return Err(error) };
+                    wait(delay);
+                }
+                _ => return Err(error),
+            }
+        }
+    }
+
+    fn checked_handle(
+        path: &Path,
+        guard: &Guard,
+        access: u32,
+        share: u32,
+        patient: bool,
+    ) -> Result<(Handle, TagInfo), String> {
         let shown = path.display();
         if let Some(why) = prot(path, guard, false) {
             return Err(format!("protected path: {shown} ({why})"));
@@ -170,20 +208,54 @@ mod win {
         if super::comparable(text).is_none() {
             return Err(format!("path not absolute or not valid: {shown}"));
         }
-        let handle = open(path, access, share).map_err(|e| format!("cannot open {shown}: {e}"))?;
+        let handle = try_open(
+            access,
+            patient,
+            |rights| open(path, rights, share),
+            |ms| {
+                std::thread::sleep(std::time::Duration::from_millis(ms));
+            },
+        )
+        .map_err(|e| format!("cannot open {shown}: {e}"))?;
         let tag = attribute_tag(&handle).map_err(|e| format!("attributes of {shown}: {e}"))?;
         let is_dir = tag.attributes & FILE_ATTRIBUTE_DIRECTORY != 0;
         let actual = final_path(&handle).map_err(|e| format!("real path of {shown}: {e}"))?;
         if !actual.to_str().is_some_and(|resolved| same_path(text, resolved)) {
-            return Err(format!(
-                "link not followed: {shown} leads to {}",
-                actual.display()
-            ));
+            return Err(format!("link not followed: {shown} leads to {}", actual.display()));
         }
         if let Some(why) = prot(&actual, guard, is_dir) {
             return Err(format!("protected path: {shown} ({why})"));
         }
         Ok((handle, tag))
+    }
+
+    #[test]
+    fn opening_retries_only_transient_locks_and_never_drops_delete_or_read_access() {
+        for (errors, patient, waits, rights, success) in [
+            (vec![ERROR_ACCESS_DENIED], true, vec![], DELETE | FILE_READ_ATTRIBUTES, true),
+            (vec![ERROR_ACCESS_DENIED; 2], true, vec![], DELETE | FILE_READ_ATTRIBUTES, false),
+            (vec![ERROR_SHARING_VIOLATION], true, vec![20], DELETE_ACCESS, true),
+            (vec![ERROR_LOCK_VIOLATION; 3], true, vec![20, 60], DELETE_ACCESS, false),
+            (vec![ERROR_SHARING_VIOLATION], false, vec![], DELETE_ACCESS, false),
+            (vec![2], true, vec![], DELETE_ACCESS, false),
+        ] {
+            let mut errors = errors.into_iter();
+            let mut last = 0;
+            let mut slept = Vec::new();
+            let result = try_open(
+                DELETE_ACCESS,
+                patient,
+                |access| {
+                    last = access;
+                    match errors.next() {
+                        Some(code) => Err(std::io::Error::from_raw_os_error(code as i32)),
+                        None => Ok(()),
+                    }
+                },
+                |ms| slept.push(ms),
+            );
+            assert_eq!((slept, last, result.is_ok()), (waits, rights, success));
+        }
     }
 
     fn ordinary_file_key(path: &Path, handle: &Handle, tag: &TagInfo) -> Result<(String, u64), String> {
@@ -207,7 +279,7 @@ mod win {
 
     pub(super) fn directory(path: &Path, guard: &Guard, expected: Option<(u64, [u8; 16])>) -> Result<(u64, [u8; 16]), String> {
         let access = if expected.is_some() { DELETE_ACCESS } else { FILE_READ_ATTRIBUTES };
-        let (handle, tag) = checked_handle(path, guard, access, SHARE_ALL)?;
+        let (handle, tag) = checked_handle(path, guard, access, SHARE_ALL, false)?;
         if tag.attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT) != FILE_ATTRIBUTE_DIRECTORY {
             return Err(format!("Not an ordinary directory: {}", path.display()));
         }
@@ -223,14 +295,14 @@ mod win {
     }
 
     pub(super) fn preview_regular_file(path: &Path, guard: &Guard) -> Result<(String, u64), String> {
-        let (handle, tag) = checked_handle(path, guard, FILE_READ_ATTRIBUTES, SHARE_ALL)?;
+        let (handle, tag) = checked_handle(path, guard, FILE_READ_ATTRIBUTES, SHARE_ALL, false)?;
         ordinary_file_key(path, &handle, &tag)
     }
 
-    pub(super) fn delete_checked(path: &Path, guard: &Guard, expected: Option<&str>, idle: bool) -> Result<u64, String> {
+    pub(super) fn delete_checked(path: &Path, guard: &Guard, expected: Option<&str>, idle: bool, patient: bool) -> Result<u64, String> {
         let shown = path.display();
         let share = if idle { FILE_SHARE_READ } else { SHARE_ALL };
-        let (handle, tag) = checked_handle(path, guard, DELETE_ACCESS, share)?;
+        let (handle, tag) = checked_handle(path, guard, DELETE_ACCESS, share, patient)?;
         let size = if let Some(expected) = expected {
             let (key, bytes) = ordinary_file_key(path, &handle, &tag)?;
             if key != expected {
@@ -251,7 +323,7 @@ mod win {
     pub(super) fn delete_old_file(path: &Path, guard: &Guard, cutoff: i64) -> Result<Option<u64>, String> {
         // Deny shared data writes and delete access while reading the
         // timestamps and scheduling disposal.
-        let (handle, tag) = checked_handle(path, guard, DELETE_ACCESS, FILE_SHARE_READ)?;
+        let (handle, tag) = checked_handle(path, guard, DELETE_ACCESS, FILE_SHARE_READ, false)?;
         if tag.attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
             return Ok(None);
         }

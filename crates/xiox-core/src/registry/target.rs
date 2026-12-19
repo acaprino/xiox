@@ -88,6 +88,12 @@ impl Judge<'_> {
     /// The verdict on a value that names a file: a path or a command line, variables expanded.
     pub fn file(&self, text: &str) -> Verdict {
         let text = self.plain(text);
+        // A cut at a space may leave a perfectly valid prefix of an undecidable path.
+        // Never diagnose that prefix alone (e.g. C:\Program in C:\Program Files\%UNKNOWN%).
+        let program = shown(&text);
+        if program.contains('%') || (text.starts_with('"') && !text[1..].contains('"')) {
+            return Verdict::Unjudged;
+        }
         let readings = readings(&text);
         if !readings.first().is_some_and(|r| absolute(&r.path)) {
             return Verdict::Unjudged;
@@ -99,7 +105,7 @@ impl Judge<'_> {
         if paths.iter().any(|r| self.kept(&r.path, r.whole)) {
             Verdict::Kept
         } else {
-            Verdict::Gone(shown(&text))
+            Verdict::Gone(program)
         }
     }
 
@@ -300,6 +306,8 @@ mod tests {
             (r"@C:\Program Files\Gone\lib.dll,-100", Verdict::Unjudged),
             (r"%UnknownVar%\app.exe", Verdict::Unjudged),
             (r"C:\%UnknownVar%\app.exe /x", Verdict::Unjudged),
+            (r"C:\Program Files\%UnknownVar%\app.exe /x", Verdict::Unjudged),
+            (r#""C:\Apps\unterminated.exe"#, Verdict::Unjudged),
             (r"\\server\share\app.exe", Verdict::Unjudged),
             (r"C:/Program Files/Gone/app.exe", Verdict::Unjudged),
         ] {

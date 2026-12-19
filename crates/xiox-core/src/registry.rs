@@ -5,7 +5,12 @@
 //! program would look, outside Windows' own folder and the packaged apps. A COM class or a type
 //! library is listed only when none of its files is left.
 
+mod entry;
 mod target;
+#[cfg(test)]
+mod tests;
+
+use entry::Evidence;
 
 use crate::{regbackup, sys, sysclean};
 use std::path::{Path, PathBuf};
@@ -32,12 +37,6 @@ impl Root {
             Root::Hklm => xiox_rules::RegRoot::Hklm,
         }
     }
-    fn key(self) -> RegKey {
-        RegKey::predef(match self {
-            Root::Hkcu => HKEY_CURRENT_USER,
-            Root::Hklm => HKEY_LOCAL_MACHINE,
-        })
-    }
 }
 
 #[derive(Clone, Debug)]
@@ -49,9 +48,20 @@ pub enum Fix {
 impl Fix {
     pub fn key_text(&self) -> String {
         match self {
-            Fix::DeleteValue { root, path, .. } | Fix::DeleteKey { root, path } => format!("{}\\{}", root.short(), path),
+            Fix::DeleteValue { root, path, .. } | Fix::DeleteKey { root, path } => {
+                format!("{}\\{}", root.short(), path)
+            }
         }
     }
+    pub(crate) fn target_text(&self) -> String {
+        match self {
+            Fix::DeleteValue { value, .. } => {
+                format!("{} · {}", self.key_text(), if value.is_empty() { "(Default)" } else { value })
+            }
+            Fix::DeleteKey { .. } => self.key_text(),
+        }
+    }
+
     fn export_key(&self) -> (Root, String) {
         match self {
             Fix::DeleteValue { root, path, .. } | Fix::DeleteKey { root, path } => (*root, path.clone()),
@@ -67,6 +77,7 @@ pub struct Issue {
     pub data: String,
     pub fix: Fix,
     pub selected: bool,
+    pub(crate) evidence: Option<Evidence>,
 }
 
 pub struct Category {
@@ -122,233 +133,264 @@ impl Disk for RealDisk {
     }
 }
 
-fn open(root: Root, path: &str) -> Option<RegKey> {
-    root.key().open_subkey_with_flags(path, KEY_READ).ok()
-}
-
-fn values(root: Root, path: &str) -> Vec<(String, String)> {
-    let Some(k) = open(root, path) else { return vec![] };
-    k.enum_values()
-        .flatten()
-        .map(|(n, v)| {
-            let text = match v.vtype {
-                REG_SZ | REG_EXPAND_SZ => {
-                    let words: Vec<u16> = v.bytes.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
-                    String::from_utf16_lossy(&words).trim_end_matches('\0').to_string()
-                }
-                _ => String::new(),
-            };
-            (n, text)
-        })
-        .collect()
-}
-
-fn subkeys(root: Root, path: &str) -> Vec<String> {
-    open(root, path).map(|k| k.enum_keys().flatten().collect()).unwrap_or_default()
-}
-
-fn default_value(root: Root, path: &str) -> Option<String> {
-    open(root, path).and_then(|k| k.get_value::<String, _>("").ok())
-}
-
-/// The default value of a key that exists: empty when it has none, so that the key still counts.
-fn default_or_empty(root: Root, path: &str) -> Option<String> {
-    open(root, path).map(|k| k.get_value::<String, _>("").unwrap_or_default())
-}
-
-/// The COM class `class` does not need its own server: another class stands in for it (`TreatAs`),
-/// or its application runs as a service or in a surrogate, and then Windows ignores `LocalServer32`.
-fn served_elsewhere(root: Root, class: &str) -> bool {
-    if ["TreatAs", "AutoTreatAs"].iter().any(|k| open(root, &format!("{class}\\{k}")).is_some()) {
-        return true;
+/// A lookup error (including access denied) never proves that an association is broken.
+fn progid_missing(progid: &str) -> bool {
+    if progid.is_empty() || progid != progid.trim() || progid.contains(['\\', '/', '%']) {
+        return false;
     }
-    let Some(appid) = open(root, class).and_then(|k| k.get_value::<String, _>("AppID").ok()) else { return false };
-    RegKey::predef(HKEY_CLASSES_ROOT)
-        .open_subkey_with_flags(format!("AppID\\{appid}"), KEY_READ)
-        .is_ok_and(|k| ["LocalService", "DllSurrogate"].iter().any(|v| k.get_raw_value(v).is_ok()))
+    let classes = RegKey::predef(HKEY_CLASSES_ROOT);
+    [KEY_WOW64_64KEY, KEY_WOW64_32KEY].into_iter().all(|view| {
+        classes.open_subkey_with_flags(progid, KEY_READ | view).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+    })
 }
 
-fn issue(category: usize, problem: &str, data: String, fix: Fix) -> Issue {
-    Issue { category, problem: problem.to_string(), data, fix, selected: true }
+/// The same decision runs during the scan and on the transaction's fresh data.
+fn diagnose(
+    category: usize,
+    fix: &Fix,
+    evidence: &Evidence,
+    judge: &Judge<'_>,
+    missing: &dyn Fn(&str) -> bool,
+) -> Option<(&'static str, String)> {
+    let file = |raw: &str| judge.file(&sys::expand_env(raw));
+    match (fix, evidence) {
+        (Fix::DeleteValue { root, path, value: name }, Evidence::Value(raw)) => {
+            if name.is_empty() && category != 1 {
+                return None;
+            }
+            match category {
+                0 => Some(("Missing shared DLL", file(name).gone()?)),
+                1 => {
+                    let ext = path.rsplit('\\').next()?;
+                    let progid = raw.text()?;
+                    if !ext.starts_with('.')
+                        || ext.len() < 2
+                        || *root != Root::Hkcu
+                        || !name.is_empty()
+                        || xiox_rules::reg_allowed(root.rule_root(), path, None).is_err()
+                        || !missing(&progid)
+                    {
+                        return None;
+                    }
+                    Some(("Unused file extension", format!("{ext} → {progid}")))
+                }
+                4 => {
+                    let data = raw.text()?;
+                    file(&data).gone()?;
+                    Some(("Missing font", format!("{name}: {data}")))
+                }
+                6 => {
+                    let folder = raw.text()?;
+                    if folder.is_empty() || name.contains(['\\', '/', ':']) {
+                        return None;
+                    }
+                    let full = format!("{}\\{name}", sys::expand_env(&folder).trim_end_matches('\\'));
+                    Some(("Missing help file", judge.file(&full).gone()?))
+                }
+                7 => Some(("Missing installer folder", judge.folder(name).gone()?)),
+                9 => {
+                    let p = file(&raw.text()?).gone()?;
+                    Some(("Missing startup program", format!("{name}: {p}")))
+                }
+                10 => {
+                    let (program, _) = name.rsplit_once('.').filter(|(_, tag)| MUI_TAGS.contains(tag))?;
+                    Some(("Invalid MUI entry", file(program).gone()?))
+                }
+                _ => None,
+            }
+        }
+        (Fix::DeleteKey { path, .. }, Evidence::Key(key)) => match category {
+            2 => {
+                // AppID can redirect activation to a service or surrogate. Saved classes with
+                // another activation mechanism cannot be diagnosed from a missing DLL alone.
+                if key.value("AppID").is_some()
+                    || ["TreatAs", "AutoTreatAs", "InprocServer", "LocalServer", "InprocHandler", "InprocHandler32"]
+                        .iter()
+                        .any(|name| key.child(name).is_some())
+                {
+                    return None;
+                }
+                let servers = SERVERS.iter().filter_map(|s| key.child(s));
+                let mut files = Vec::new();
+                for server in servers {
+                    if !server.children.is_empty() || server.value("ServerExecutable").is_some() {
+                        return None;
+                    }
+                    files.push(file(&server.text("")?));
+                }
+                Some(("ActiveX/COM class with a missing file", Verdict::all_gone(files)?))
+            }
+            3 => {
+                let mut files = Vec::new();
+                for language in key.children.values() {
+                    for (platform, registration) in &language.children {
+                        if !["win32", "win64"].iter().any(|p| platform.eq_ignore_ascii_case(p)) {
+                            return None;
+                        }
+                        files.push(file(&registration.text("")?));
+                    }
+                }
+                Some(("Missing type library", Verdict::all_gone(files)?))
+            }
+            5 => {
+                if !key.children.is_empty() || key.value("DropTarget").is_some() {
+                    return None;
+                }
+                Some(("Invalid application path", file(&key.text("")?).gone()?))
+            }
+            8 => {
+                if !key.children.is_empty()
+                    || ["WindowsInstaller", "SystemComponent", "NoRemove"]
+                        .iter()
+                        .any(|name| key.value(name).is_some_and(|v| !v.zero_dword()))
+                {
+                    return None;
+                }
+                // A lost uninstaller alone is not evidence that the program is gone.
+                for field in ["InstallLocation", "QuietUninstallString", "DisplayIcon", "ModifyPath"] {
+                    if let Some(value) = key.value(field) {
+                        let text = value.text()?;
+                        if !text.trim().is_empty() {
+                            file(&text).gone()?;
+                        }
+                    }
+                }
+                let cmd = key.text("UninstallString")?;
+                if cmd.to_lowercase().contains("msiexec") {
+                    return None;
+                }
+                let p = file(&cmd).gone()?;
+                let name = key.text("DisplayName").unwrap_or_else(|| path.rsplit('\\').next().unwrap_or(path).into());
+                Some(("Obsolete software", format!("{name} ({p})")))
+            }
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+fn candidates(category: usize, progress: &dyn Fn(&str), mut visit: impl FnMut(Fix, Evidence)) {
+    use Root::{Hkcu, Hklm};
+    let paths: &[(Root, &str)] = match category {
+        0 => &[
+            (Hklm, r"SOFTWARE\Microsoft\Windows\CurrentVersion\SharedDlls"),
+            (Hklm, r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\SharedDlls"),
+        ],
+        1 => &[(Hkcu, r"Software\Classes")],
+        2 => &[(Hkcu, r"Software\Classes\CLSID"), (Hklm, r"SOFTWARE\Classes\CLSID")],
+        3 => &[(Hklm, r"SOFTWARE\Classes\TypeLib")],
+        4 => &[
+            (Hklm, r"Software\Microsoft\Windows NT\CurrentVersion\Fonts"),
+            (Hkcu, r"Software\Microsoft\Windows NT\CurrentVersion\Fonts"),
+        ],
+        5 => &[
+            (Hklm, r"Software\Microsoft\Windows\CurrentVersion\App Paths"),
+            (Hkcu, r"Software\Microsoft\Windows\CurrentVersion\App Paths"),
+        ],
+        6 => &[
+            (Hklm, r"Software\Microsoft\Windows\Help"),
+            (Hklm, r"Software\Microsoft\Windows\HTML Help"),
+            (Hkcu, r"Software\Microsoft\Windows\Help"),
+            (Hkcu, r"Software\Microsoft\Windows\HTML Help"),
+        ],
+        7 => &[(Hklm, r"SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\Folders")],
+        8 => &[
+            (Hklm, r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"),
+            (Hklm, r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"),
+            (Hkcu, r"Software\Microsoft\Windows\CurrentVersion\Uninstall"),
+        ],
+        9 => &[
+            (Hkcu, r"Software\Microsoft\Windows\CurrentVersion\Run"),
+            (Hklm, r"SOFTWARE\Microsoft\Windows\CurrentVersion\Run"),
+            (Hklm, r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run"),
+        ],
+        10 => &[(Hkcu, r"Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\MuiCache")],
+        _ => &[],
+    };
+    for &(root, base) in paths {
+        progress(base);
+        let Ok(Some(key)) = entry::open(root, base) else { continue };
+        let Ok(info) = key.query_info() else { continue };
+        if !matches!(category, 1 | 2 | 3 | 5 | 8) {
+            if info.max_value_name_len >= 2048 {
+                continue;
+            }
+            for (value, raw) in key.enum_values().take(info.values as usize).flatten() {
+                visit(Fix::DeleteValue { root, path: base.into(), value }, Evidence::Value(raw.into()));
+            }
+            continue;
+        }
+        // A key can disappear during the scan. Bound enumeration even on persistent errors.
+        for name in key.enum_keys().take(info.sub_keys as usize).flatten() {
+            let path = format!("{base}\\{name}");
+            match category {
+                1 => {
+                    if !name.starts_with('.') {
+                        continue;
+                    }
+                    if let Some(raw) = entry::association(&key, &name) {
+                        // Only the association itself. Keep Content Type and every other named value.
+                        visit(Fix::DeleteValue { root, path, value: String::new() }, Evidence::Value(raw));
+                    }
+                }
+                3 => {
+                    let Ok(Some(guid)) = entry::open(root, &path) else { continue };
+                    let Ok(info) = guid.query_info() else { continue };
+                    for version in guid.enum_keys().take(info.sub_keys as usize).flatten() {
+                        if let Some(branch) = entry::scan_key(&guid, &version) {
+                            visit(Fix::DeleteKey { root, path: format!("{path}\\{version}") }, Evidence::Key(branch));
+                        }
+                    }
+                }
+                _ => {
+                    if let Some(branch) = entry::scan_key(&key, &name) {
+                        visit(Fix::DeleteKey { root, path }, Evidence::Key(branch));
+                    }
+                }
+            }
+        }
+    }
 }
 
 pub fn scan(category: usize, progress: &dyn Fn(&str)) -> Vec<Issue> {
-    // The folders come from Windows, not from the variables of the process (`Env::for_rules`).
-    // Without Windows' own folder nothing can be told apart from it: nothing is listed.
-    let env = xiox_rules::Env::for_rules();
-    let Some(windir) = env.get("windir").map(str::to_string) else { return Vec::new() };
-    let disk = RealDisk { env };
-    let judge = Judge { disk: &disk, windir: &windir };
-    let file = |raw: &str| judge.file(&sys::expand_env(raw));
-    let gone = |raw: &str| file(raw).gone();
+    let disk = RealDisk { env: xiox_rules::Env::for_rules() };
+    let Some(windir) = disk.env.get("windir") else { return Vec::new() };
+    let judge = Judge { disk: &disk, windir };
     let mut out = Vec::new();
-    let c = category;
-    match c {
-        0 => {
-            for path in [
-                "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\SharedDlls",
-                "SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\SharedDlls",
-            ] {
-                for (name, _) in values(Root::Hklm, path) {
-                    if gone(&name).is_some() {
-                        out.push(issue(c, "Missing shared DLL", name.clone(), Fix::DeleteValue { root: Root::Hklm, path: path.into(), value: name }));
-                    }
-                }
-            }
+    candidates(category, progress, |fix, evidence| {
+        if let Some((problem, data)) = diagnose(category, &fix, &evidence, &judge, &progid_missing) {
+            out.push(Issue {
+                category,
+                problem: problem.into(),
+                data,
+                fix,
+                evidence: Some(evidence),
+                // Whole registrations, startup, fonts, installer data and file associations need review.
+                selected: matches!(category, 0 | 6 | 10),
+            });
         }
-        1 => {
-            let base = "Software\\Classes";
-            for ext in subkeys(Root::Hkcu, base).into_iter().filter(|k| k.starts_with('.')) {
-                let kp = format!("{base}\\{ext}");
-                let Some(k) = open(Root::Hkcu, &kp) else { continue };
-                if k.enum_keys().flatten().next().is_some() {
-                    continue;
-                }
-                let Ok(progid) = k.get_value::<String, _>("") else { continue };
-                if progid.is_empty() {
-                    continue;
-                }
-                let exists = RegKey::predef(HKEY_CLASSES_ROOT).open_subkey_with_flags(&progid, KEY_READ).is_ok();
-                if !exists {
-                    out.push(issue(c, "Unused file extension", format!("{ext} → {progid}"), Fix::DeleteKey { root: Root::Hkcu, path: kp }));
-                }
-            }
-        }
-        2 => {
-            for (root, base) in [(Root::Hkcu, "Software\\Classes\\CLSID"), (Root::Hklm, "SOFTWARE\\Classes\\CLSID")] {
-                progress(base);
-                for clsid in subkeys(root, base) {
-                    let kp = format!("{base}\\{clsid}");
-                    // The class goes only when none of its servers is left: one that is there,
-                    // or that Windows finds its own way (`combase.dll`), keeps it.
-                    let servers = SERVERS.iter().filter_map(|s| default_or_empty(root, &format!("{kp}\\{s}")));
-                    let Some(p) = Verdict::all_gone(servers.map(|v| file(&v))) else { continue };
-                    if !served_elsewhere(root, &kp) {
-                        out.push(issue(c, "ActiveX/COM class with a missing file", p, Fix::DeleteKey { root, path: kp }));
-                    }
-                }
-            }
-        }
-        3 => {
-            let base = "SOFTWARE\\Classes\\TypeLib";
-            for guid in subkeys(Root::Hklm, base) {
-                for ver in subkeys(Root::Hklm, &format!("{base}\\{guid}")) {
-                    let vp = format!("{base}\\{guid}\\{ver}");
-                    let mut files = Vec::new();
-                    for lcid in subkeys(Root::Hklm, &vp) {
-                        for arch in ["win32", "win64"] {
-                            files.extend(default_or_empty(Root::Hklm, &format!("{vp}\\{lcid}\\{arch}")));
-                        }
-                    }
-                    if let Some(p) = Verdict::all_gone(files.iter().map(|v| file(v))) {
-                        out.push(issue(c, "Missing type library", p, Fix::DeleteKey { root: Root::Hklm, path: vp }));
-                    }
-                }
-            }
-        }
-        4 => {
-            // A font named without a folder is in Windows' own: only a font with its path is judged.
-            let path = "Software\\Microsoft\\Windows NT\\CurrentVersion\\Fonts";
-            for root in [Root::Hklm, Root::Hkcu] {
-                for (name, data) in values(root, path) {
-                    if gone(&data).is_some() {
-                        out.push(issue(c, "Missing font", format!("{name}: {data}"), Fix::DeleteValue { root, path: path.into(), value: name }));
-                    }
-                }
-            }
-        }
-        5 => {
-            let base = "Software\\Microsoft\\Windows\\CurrentVersion\\App Paths";
-            for root in [Root::Hklm, Root::Hkcu] {
-                for app in subkeys(root, base) {
-                    let kp = format!("{base}\\{app}");
-                    if let Some(p) = default_value(root, &kp).and_then(|v| gone(&v)) {
-                        out.push(issue(c, "Invalid application path", p, Fix::DeleteKey { root, path: kp }));
-                    }
-                }
-            }
-        }
-        6 => {
-            for root in [Root::Hklm, Root::Hkcu] {
-                for path in ["Software\\Microsoft\\Windows\\Help", "Software\\Microsoft\\Windows\\HTML Help"] {
-                    for (name, folder) in values(root, path) {
-                        if folder.is_empty() || name.is_empty() {
-                            continue;
-                        }
-                        let full = format!("{}\\{}", sys::expand_env(&folder).trim_end_matches('\\'), name);
-                        if gone(&full).is_some() {
-                            out.push(issue(c, "Missing help file", full, Fix::DeleteValue { root, path: path.into(), value: name }));
-                        }
-                    }
-                }
-            }
-        }
-        7 => {
-            let path = "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Installer\\Folders";
-            for (name, _) in values(Root::Hklm, path) {
-                if judge.folder(&name).gone().is_some() {
-                    out.push(issue(c, "Missing installer folder", name.clone(), Fix::DeleteValue { root: Root::Hklm, path: path.into(), value: name }));
-                }
-            }
-        }
-        8 => {
-            for (root, base) in [
-                (Root::Hklm, "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall"),
-                (Root::Hklm, "SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall"),
-                (Root::Hkcu, "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall"),
-            ] {
-                for app in subkeys(root, base) {
-                    let kp = format!("{base}\\{app}");
-                    let Some(k) = open(root, &kp) else { continue };
-                    if k.get_value::<u32, _>("WindowsInstaller").unwrap_or(0) == 1 {
-                        continue;
-                    }
-                    let Ok(cmd) = k.get_value::<String, _>("UninstallString") else { continue };
-                    if cmd.to_lowercase().contains("msiexec") {
-                        continue;
-                    }
-                    if let Some(p) = gone(&cmd) {
-                        let name = k.get_value::<String, _>("DisplayName").unwrap_or_else(|_| app.clone());
-                        out.push(issue(c, "Obsolete software", format!("{name} ({p})"), Fix::DeleteKey { root, path: kp }));
-                    }
-                }
-            }
-        }
-        9 => {
-            for (root, path) in [
-                (Root::Hkcu, "Software\\Microsoft\\Windows\\CurrentVersion\\Run"),
-                (Root::Hklm, "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run"),
-                (Root::Hklm, "SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Run"),
-            ] {
-                for (name, cmd) in values(root, path) {
-                    if let Some(p) = gone(&cmd) {
-                        out.push(issue(c, "Missing startup program", format!("{name}: {p}"), Fix::DeleteValue { root, path: path.into(), value: name }));
-                    }
-                }
-            }
-        }
-        10 => {
-            // A value is named `<program>.<tag>`.
-            let path = "Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\Shell\\MuiCache";
-            for (name, _) in values(Root::Hkcu, path) {
-                let Some((program, _)) = name.rsplit_once('.').filter(|(_, tag)| MUI_TAGS.contains(tag)) else { continue };
-                if let Some(p) = gone(program) {
-                    out.push(issue(c, "Invalid MUI entry", p, Fix::DeleteValue { root: Root::Hkcu, path: path.into(), value: name }));
-                }
-            }
-        }
-        _ => {}
-    }
+    });
     out
+}
+
+fn still_broken(issue: &Issue, current: &Evidence, judge: &Judge<'_>, missing: &dyn Fn(&str) -> bool) -> bool {
+    issue.evidence.as_ref() == Some(current)
+        && diagnose(issue.category, &issue.fix, current, judge, missing).is_some_and(|(_, data)| data == issue.data)
+}
+
+fn apply_checked(disk: &RealDisk, issue: &Issue) -> Result<(), String> {
+    let windir = disk.env.get("windir").ok_or("Windows folder unavailable")?;
+    let judge = Judge { disk, windir };
+    entry::repair(&issue.fix, |current| still_broken(issue, current, &judge, &progid_missing))
 }
 
 /// `.reg` backup of the keys the repairs touch, in `Documents\Xiox\registry-backup-<stamp>.reg`
 /// (`_2`, `_3`… if the name is taken), with the safe export of [`regbackup`]. The app never reads
-/// it back: the user double-clicks it. `Ok(None)` if no key exists any more. `Err` if even one
-/// existing key cannot be saved: then nothing is repaired (see [`fix_all`]).
+/// it back: the user double-clicks it. `Ok(None)` if no key was requested. `Err` if even one
+/// requested key cannot be saved: then nothing is repaired (see [`fix_all`]).
 pub fn backup(issues: &[&Issue]) -> Result<Option<PathBuf>, String> {
     let stem = format!("registry-backup-{}", sys::stamp());
-    backup_to(&sys::data_dir(), &stem, &regbackup::admin_work_dir, &key_exists, &regbackup::reg_exe_export, issues)
+    backup_to(&sys::data_dir(), &stem, &regbackup::work_dir, &key_exists, &regbackup::reg_exe_export, issues)
 }
 
 /// Come [`backup`], con cartelle, esistenza delle chiavi ed esportazione
@@ -363,8 +405,12 @@ pub fn backup_to(
     issues: &[&Issue],
 ) -> Result<Option<PathBuf>, String> {
     let mut keys = Vec::new();
+    let mut seen = std::collections::HashSet::new();
     for issue in issues {
         let (root, path) = issue.fix.export_key();
+        if !seen.insert((root, path.clone())) {
+            continue;
+        }
         let full = format!("{}\\{path}", root.short());
         if exists(root, &path).map_err(|e| format!("{full}: {e}"))? {
             keys.push((root.rule_root(), path));
@@ -373,14 +419,18 @@ pub fn backup_to(
     regbackup::write_backup(dest, stem, work, export, &keys)
 }
 
-/// Esistenza vera di una chiave (sola lettura, vista a 64 bit): `Err` se non
-/// si apre per un motivo diverso da «non trovata».
+/// A required backup key in the 64-bit view. `Err` if absent or unreadable.
 fn key_exists(root: Root, path: &str) -> Result<bool, String> {
-    match root.key().open_subkey_with_flags(path, KEY_READ | KEY_WOW64_64KEY) {
-        Ok(_) => Ok(true),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
-        Err(e) => Err(e.to_string()),
+    // A vanished key must not reappear after export and be repaired without a backup.
+    match entry::open(root, path)? {
+        Some(_) => Ok(true),
+        None => Err("Key no longer exists. Scan again.".into()),
     }
+}
+
+pub(crate) fn repair(chosen: &[Issue], with_backup: bool, progress: &mut dyn FnMut(usize)) -> FixOutcome {
+    let disk = RealDisk { env: xiox_rules::Env::for_rules() };
+    fix_all(chosen, with_backup, &backup, &mut |issue| apply_checked(&disk, issue), progress)
 }
 
 /// Backup delle chiavi di una riparazione (in produzione [`backup`]).
@@ -390,7 +440,7 @@ pub type BackupFn<'a> = dyn Fn(&[&Issue]) -> Result<Option<PathBuf>, String> + '
 #[derive(Debug, Default)]
 pub struct FixOutcome {
     pub ok: usize,
-    pub failed: usize,
+    pub failed: Vec<(usize, String)>,
     pub backup: Option<PathBuf>,
     /// Backup chiesto e non riuscito: il motivo. Allora non si è riparato nulla.
     pub refused: Option<String>,
@@ -402,14 +452,18 @@ pub fn fix_all(
     chosen: &[Issue],
     with_backup: bool,
     backup: &BackupFn,
-    apply: &mut dyn FnMut(&Fix) -> bool,
+    apply: &mut dyn FnMut(&Issue) -> Result<(), String>,
     progress: &mut dyn FnMut(usize),
 ) -> FixOutcome {
     let mut out = FixOutcome::default();
     if with_backup {
         let refs: Vec<&Issue> = chosen.iter().collect();
         match backup(&refs) {
-            Ok(path) => out.backup = path,
+            Ok(Some(path)) => out.backup = Some(path),
+            Ok(None) => {
+                out.refused = Some("No selected key could be backed up. Scan again.".into());
+                return out;
+            }
             Err(e) => {
                 out.refused = Some(e);
                 return out;
@@ -418,30 +472,12 @@ pub fn fix_all(
     }
     for (k, issue) in chosen.iter().enumerate() {
         progress(k);
-        if apply(&issue.fix) {
-            out.ok += 1;
-        } else {
-            out.failed += 1;
+        match apply(issue) {
+            Ok(()) => out.ok += 1,
+            Err(reason) => out.failed.push((k, format!("{} · {reason}", issue.fix.target_text()))),
         }
     }
     out
-}
-
-pub fn apply(fix: &Fix) -> bool {
-    match fix {
-        Fix::DeleteValue { root, path, value } => root
-            .key()
-            .open_subkey_with_flags(path, KEY_SET_VALUE)
-            .and_then(|k| k.delete_value(value))
-            .is_ok(),
-        Fix::DeleteKey { root, path } => {
-            let (parent, name) = path.rsplit_once('\\').unwrap_or(("", path));
-            root.key()
-                .open_subkey_with_flags(parent, KEY_ALL_ACCESS)
-                .and_then(|k| k.delete_subkey_all(name))
-                .is_ok()
-        }
-    }
 }
 
 /// Backup e riparazione con registro, esportazione e cartelle finti: nessun
@@ -458,7 +494,7 @@ mod backup_tests {
             Some(v) => Fix::DeleteValue { root, path: path.into(), value: v.into() },
             None => Fix::DeleteKey { root, path: path.into() },
         };
-        Issue { category: 0, problem: "p".into(), data: "d".into(), fix, selected: true }
+        Issue { category: 0, problem: "p".into(), data: "d".into(), fix, selected: true, evidence: None }
     }
 
     /// Esportazione finta: scrive un `.reg` UTF-16 come `reg.exe`.
@@ -609,13 +645,13 @@ mod backup_tests {
             true,
             &|_| Err("reg.exe ended with code 1".to_string()),
             &mut |f| {
-                applied.borrow_mut().push(f.key_text());
-                true
+                applied.borrow_mut().push(f.fix.key_text());
+                Ok(())
             },
             &mut |_| {},
         );
         assert!(applied.borrow().is_empty());
-        assert_eq!((out.ok, out.failed, out.backup.clone()), (0, 0, None));
+        assert_eq!((out.ok, out.failed.len(), out.backup.clone()), (0, 0, None));
         assert!(out.refused.as_deref().is_some_and(|r| r.contains("reg.exe ended with code 1")), "{:?}", out.refused);
     }
 
@@ -631,13 +667,26 @@ mod backup_tests {
             Ok(Some(PathBuf::from(r"C:\finto\registry-backup-x.reg")))
         };
         let mut n = 0;
-        let out = fix_all(&chosen, true, &backup, &mut |_| { n += 1; n == 1 }, &mut |_| {});
-        assert_eq!((out.ok, out.failed, out.refused.clone()), (1, 1, None));
+        let out = fix_all(
+            &chosen,
+            true,
+            &backup,
+            &mut |_| {
+                n += 1;
+                if n == 1 {
+                    Ok(())
+                } else {
+                    Err("changed".into())
+                }
+            },
+            &mut |_| {},
+        );
+        assert_eq!((out.ok, out.failed.len(), out.refused.clone()), (1, 1, None));
         assert_eq!(out.backup, Some(PathBuf::from(r"C:\finto\registry-backup-x.reg")));
         assert_eq!(backups.get(), 1);
         // Senza backup chiesto: non si chiama e si ripara come prima.
-        let out = fix_all(&chosen, false, &backup, &mut |_| true, &mut |_| {});
-        assert_eq!((out.ok, out.failed, out.backup, out.refused), (2, 0, None, None));
+        let out = fix_all(&chosen, false, &backup, &mut |_| Ok(()), &mut |_| {});
+        assert_eq!((out.ok, out.failed.len(), out.backup, out.refused), (2, 0, None, None));
         assert_eq!(backups.get(), 1);
     }
 }

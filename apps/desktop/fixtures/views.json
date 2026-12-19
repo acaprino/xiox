@@ -30026,7 +30026,7 @@
         "notices": [
           {
             "tone": "warn",
-            "text": "Fixed 1 issue. 1 not fixed (administrator rights are needed).",
+            "text": "Fixed 1 issue. 1 not fixed. Scan again to check what remains.",
             "more": [
               "Backup saved in: C:\\Users\\<you>\\Documents\\Xiox\\registry-backup-20261114_103000.reg"
             ]

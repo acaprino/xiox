@@ -49,7 +49,7 @@ impl Kind {
         let extensions = match self {
             Self::Logs => ".log .dmp .mdmp .hdmp .etl .stackdump .hprof",
             Self::Temporary => ".tmp .temp",
-            Self::Cache => ".cache",
+            Self::Cache => ".cache .pyc",
             Self::Downloads => ".crdownload .part .partial .opdownload",
             Self::AppData => "conversations brain",
             Self::History => "sessions conversations history",
@@ -114,7 +114,7 @@ fn teams_web_cache(path: &Path) -> bool {
     )
 }
 
-fn generated_cache(path: &Path, leaf: &str) -> bool {
+fn generated_leaf(leaf: &str) -> bool {
     matches!(
         leaf,
         "code cache"
@@ -127,9 +127,15 @@ fn generated_cache(path: &Path, leaf: &str) -> bool {
             | "dxcache"
             | "glcache"
             | "cacheddata"
-            | "_cacache"
+            | "graphitedawncache"
+            | "dawncache"
+            | "dawnshadercache"
             | ".pytest_cache"
-    ) || (leaf == "cachestorage" && teams_web_cache(path))
+    )
+}
+
+fn generated_cache(path: &Path, leaf: &str) -> bool {
+    generated_leaf(leaf) || (leaf == "cachestorage" && teams_web_cache(path))
         || path.parent().is_some_and(|p| {
             matches!(
                 (name(p).as_str(), leaf),
@@ -173,20 +179,11 @@ fn plain_leaf(leaf: &str) -> Option<Kind> {
             | ".cache"
             | "caches"
             | "cache2"
-            | "cacheddata"
-            | "code cache"
-            | "gpucache"
-            | "shadercache"
-            | "dawnwebgpucache"
-            | "dawngraphitecache"
             | "cachestorage"
             | "__pycache__"
-            | ".pytest_cache"
-            | "grshadercache"
-            | "d3dscache"
-            | "dxcache"
-            | "glcache"
-    ) || leaf.ends_with("-cache")
+            | "_cacache"
+    ) || generated_leaf(leaf)
+        || leaf.ends_with("-cache")
         || leaf.ends_with("_cache")
     {
         Some(Kind::Cache)
@@ -208,8 +205,11 @@ pub(crate) fn folder_scope(path: &Path, parent: Option<&Scope>) -> Option<Scope>
     } else {
         review_leaf(&leaf)
     };
+    // A recognized cache nested under a generic Temp folder still follows the cache preference.
+    let nested_cache = parent.is_some_and(|p| p.kind == Kind::Temporary)
+        && plain_leaf(&leaf) == Some(Kind::Cache);
     if let Some(parent) =
-        parent.filter(|parent| parent.kind.review_only().is_some() || explicit.is_none())
+        parent.filter(|parent| parent.kind.review_only().is_some() || (explicit.is_none() && !nested_cache))
     {
         let trusted = parent.generated_cache
             || (parent.kind.review_only().is_none() && generated_cache(path, &leaf));
@@ -245,17 +245,73 @@ pub(crate) fn scope_leaf(leaf: &str, includes: impl Fn(Kind) -> bool) -> bool {
     (review && includes(Kind::Backup)) || plain_leaf(leaf).is_some_and(includes)
 }
 
+fn digits(s: &str) -> bool {
+    !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// logrotate and TimedRotatingFileHandler keep the original extension, a counter or
+/// a date, and sometimes a compression suffix. Do not treat arbitrary archives as logs.
+fn rotated_log(file: &str) -> bool {
+    let Some((_, suffix)) = file.rsplit_once(".log") else { return false };
+    let rotation = [".gz", ".bz2", ".xz", ".zst"]
+        .iter().find_map(|ext| suffix.strip_suffix(ext)).unwrap_or(suffix);
+    if rotation.is_empty() {
+        return true;
+    }
+    let Some(id) = rotation.strip_prefix(['.', '-']) else { return false };
+    if digits(id) {
+        return rotation.starts_with('.') || id.len() == 8;
+    }
+    let mut parts = id.split('-');
+    [4, 2, 2].into_iter().all(|len| parts.next().is_some_and(|s| s.len() == len && digits(s)))
+        && parts.next().is_none()
+}
+
+/// Some tools keep arbitrary files beside the cache. Admit only the tool's own
+/// generated file layout, even inside a plain Cache or .cache folder.
+pub(crate) fn cache_artifact(path: &Path, leaf: &str) -> bool {
+    let hex = |s: &str, len: usize| s.len() == len && s.bytes().all(|b| b.is_ascii_hexdigit());
+    let Some(dir) = path.parent() else { return false };
+    if leaf.ends_with(".data.json") || leaf.ends_with(".meta.json") {
+        return dir.ancestors().any(|d| name(d) == ".mypy_cache");
+    }
+    if digits(leaf) {
+        return dir.parent().is_some_and(|root| name(root) == ".ruff_cache")
+            && name(dir).split('.').all(digits);
+    }
+    // npm _cacache/content-v2/sha512/aa/bb/<124 hex> and index-v5/aa/bb/<60 hex>.
+    if hex(leaf, 124) || hex(leaf, 60) {
+        let mut parts = dir.ancestors().map(name);
+        if !(parts.next().is_some_and(|s| hex(&s, 2)) && parts.next().is_some_and(|s| hex(&s, 2))) {
+            return false;
+        }
+        let tree = if leaf.len() == 124 {
+            parts.next().as_deref() == Some("sha512") && parts.next().as_deref() == Some("content-v2")
+        } else {
+            parts.next().as_deref() == Some("index-v5")
+        };
+        return tree && parts.next().as_deref() == Some("_cacache");
+    }
+    // pip HTTP cache. The first five hex digits also name the five parent folders.
+    let digest = leaf.strip_suffix(".body").unwrap_or(leaf);
+    if hex(digest, 56) {
+        let mut parts = dir.ancestors().map(name);
+        return digest[..5].chars().rev().all(|c| parts.next().is_some_and(|s| s == c.to_string()))
+            && matches!(parts.next().as_deref(), Some("http" | "http-v2"))
+            && parts.next().as_deref() == Some("cache")
+            && parts.next().as_deref() == Some("pip");
+    }
+    false
+}
+
 pub(crate) fn file_kind(file: &str) -> Option<Kind> {
     let ends = |suffixes: &[&str]| suffixes.iter().any(|&suffix| file.ends_with(suffix));
     if ends(&[".bak", ".backup", ".bkp", ".old"]) {
         Some(Kind::Backup)
-    } else if ends(&[".log", ".log.gz", ".dmp", ".mdmp", ".hdmp", ".etl", ".stackdump", ".hprof"])
-        || file
-            .rsplit_once(".log.")
-            .is_some_and(|(_, n)| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+    } else if ends(&[".dmp", ".mdmp", ".hdmp", ".etl", ".stackdump", ".hprof"]) || rotated_log(file)
     {
         Some(Kind::Logs)
-    } else if ends(&[".tmp", ".temp"]) {
+    } else if ends(&[".tmp", ".temp"]) || file.rsplit_once(".tmp.").is_some_and(|(_, n)| digits(n)) {
         Some(Kind::Temporary)
     } else if ends(&[".crdownload", ".part", ".partial", ".opdownload"]) {
         Some(Kind::Downloads)
@@ -290,7 +346,7 @@ pub(crate) fn database_marker(file: &str) -> bool {
 
 /// A journal file by its name, in a folder a [`database_marker`] was seen in.
 pub(crate) fn journal_name(file: &str) -> bool {
-    file.ends_with(".log")
+    rotated_log(file)
 }
 
 pub(crate) fn skip_directory(leaf: &str) -> bool {
@@ -326,6 +382,15 @@ mod tests {
             ("setup.log", Some(Kind::Logs)),
             ("events.log.12", Some(Kind::Logs)),
             ("events.log.gz", Some(Kind::Logs)),
+            ("events.log.3.gz", Some(Kind::Logs)),
+            ("events.log.2026-03-22.bz2", Some(Kind::Logs)),
+            ("events.log-20260322.xz", Some(Kind::Logs)),
+            ("events.log.latest.zst", None),
+            ("events.log.3.json", None),
+            ("events.log-archive", None),
+            ("events.log.3.bak", Some(Kind::Backup)),
+            ("work.tmp.1234", Some(Kind::Temporary)),
+            ("work.tmp.txt", None),
             ("crash.dmp", Some(Kind::Logs)),
             ("heap.hdmp", Some(Kind::Logs)),
             ("bash.exe.stackdump", Some(Kind::Logs)),
@@ -351,6 +416,45 @@ mod tests {
     }
 
     #[test]
+    fn only_a_recognized_cache_layout_qualifies() {
+        let npm = "a".repeat(124);
+        let index = "b".repeat(60);
+        let pip = "12345".to_string() + &"f".repeat(51);
+        for (path, accepted) in [
+            (format!("custom/_cacache/content-v2/sha512/ab/cd/{npm}"), true),
+            (format!("custom/_cacache/index-v5/ab/cd/{index}"), true),
+            (format!("custom/cache/index-v5/ab/cd/{index}"), false),
+            (format!("custom/_cacache/content-v2/sha512/ab/cd/{index}"), false),
+            (format!("pip/cache/http-v2/1/2/3/4/5/{pip}.body"), true),
+            (format!("pip/cache/http/1/2/3/4/5/{pip}"), true),
+            (format!("pip/cache/http-v2/1/2/3/4/6/{pip}.body"), false),
+            (format!("app/cache/http-v2/1/2/3/4/5/{pip}.body"), false),
+            (".mypy_cache/3.12/foo/bar.meta.json".into(), true),
+            (".mypy_cache/3.12/foo/bar.data.json".into(), true),
+            (".mypy_cache/settings.json".into(), false),
+            ("cache/bar.data.json".into(), false),
+            (".ruff_cache/0.8.4/12009876".into(), true),
+            (".ruff_cache/0.8.4/readme".into(), false),
+            ("cache/0.8.4/12009876".into(), false),
+            ("game/cache/big.pak".into(), false),
+        ] {
+            let path = Path::new(&path);
+            assert_eq!(cache_artifact(path, &name(path)), accepted, "{path:?}");
+        }
+    }
+
+    #[test]
+    fn a_cache_can_start_inside_temp_but_never_override_a_backup() {
+        for (parent, kind) in [("temp", Kind::Cache), ("backup", Kind::Backup)] {
+            let folder = Path::new(parent);
+            let scope = folder_scope(folder, None).unwrap();
+            let child = folder_scope(&folder.join("GPUCache"), Some(&scope)).unwrap();
+            assert_eq!(child.kind, kind);
+            assert_eq!(child.generated_cache, kind == Kind::Cache);
+        }
+    }
+
+    #[test]
     fn a_database_folder_is_told_by_its_files_and_its_journals_by_their_name() {
         for marker in [
             "current", "manifest-000004", "000012.ldb", "000007.sst", "windows.edb", "edb.chk", "edbres00001.jrs", "v01.chk",
@@ -362,7 +466,7 @@ mod tests {
             assert!(!database_marker(plain), "{plain}");
         }
         assert!(journal_name("000003.log") && journal_name("edb00012.log"));
-        assert!(!journal_name("log.old") && !journal_name("events.log.1"));
+        assert!(!journal_name("log.old") && journal_name("events.log.1"));
     }
 
     #[test]
@@ -411,13 +515,15 @@ mod tests {
             "c/py/__pycache__",
             "c/py/.mypy_cache",
             "c/npm/npm-cache",
+            "c/app/_cacache",
+            "c/chrome/graphitedawncache",
             "c/app/d3dscache",
         ] {
             let path = Path::new(path);
             assert!(folder_scope(path, None).is_some(), "{path:?} opens a scope");
             assert!(scope_leaf(&name(path), all), "{path:?} by its name");
         }
-        for path in ["c/users/me/documents", "c/app/brain", "c/app/_cacache", "c/app/caching", "c/app/logs"] {
+        for path in ["c/users/me/documents", "c/app/brain", "c/app/caching", "c/app/logs"] {
             let path = Path::new(path);
             assert!(folder_scope(path, None).is_none(), "{path:?}");
         }
