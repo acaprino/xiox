@@ -296,14 +296,10 @@ fn app_data_is_selected_but_shared_containers_and_unrelated_lookalikes_stay() {
     }
     let cfg = places.user_profile.join(".config").join("Zapper");
     write(&cfg.join("settings.json"), b"cfg");
-    let dump = places.local_app_data.join("CrashDumps/zapper.exe.73.dmp");
+    let dumps = places.local_app_data.join("CrashDumps");
+    let dump = dumps.join("zapper.exe.73.dmp");
     write(&dump, b"dump");
-    write(
-        &places
-            .local_app_data
-            .join("CrashDumps/notzapper.exe.73.dmp"),
-        b"x",
-    );
+    write(&dumps.join("notzapper.exe.73.dmp"), b"x");
     write(&places.local_app_data.join("Zapper.log"), b"log");
     write(&places.local_app_data.join("Zapper2.log"), b"log");
     let company = places.program_data.join("Acme");
@@ -338,7 +334,9 @@ fn app_data_is_selected_but_shared_containers_and_unrelated_lookalikes_stay() {
         assert!(
             f.leftovers
                 .iter()
-                .any(|l| l.path == text(&file) && !l.checked && l.manual)
+                .any(|l| l.path == text(&file) && !l.checked && l.manual),
+            "expected an unchecked manual item for {}",
+            file.display()
         );
     }
 }
