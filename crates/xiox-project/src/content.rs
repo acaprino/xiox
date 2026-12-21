@@ -37,7 +37,7 @@ pub struct ContentCopy {
 }
 
 #[derive(Default)]
-pub struct FolderEvidence {
+pub struct CopyEvidence {
     pub copies: Vec<ContentCopy>,
     pub signatures: Vec<(PathBuf, BTreeSet<String>)>,
     pub complete: bool,
@@ -51,9 +51,9 @@ struct Sample {
 
 /// Take one sample of each folder. Git and the local model use the same files, including
 /// small projects that have too few blobs to establish an exact match.
-pub fn folder_evidence(folders: &[PathBuf], repos: &[PathBuf], limit: Duration, cancel: &Cancel) -> FolderEvidence {
+pub fn folder_evidence(folders: &[PathBuf], repos: &[PathBuf], limit: Duration, cancel: &Cancel) -> CopyEvidence {
     let samples = each(folders, limit, cancel, |folder| sample(folder, true, &|| cancel.is_cancelled()));
-    let mut evidence = FolderEvidence { complete: samples.iter().all(Option::is_some), ..Default::default() };
+    let mut evidence = CopyEvidence { complete: samples.iter().all(Option::is_some), ..Default::default() };
     let mut comparable = Vec::new();
     for (folder, sample) in folders.iter().zip(samples) {
         let Some(sample) = sample else { continue };
