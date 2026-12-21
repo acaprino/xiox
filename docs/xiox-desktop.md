@@ -32,18 +32,18 @@ uses.
 
 ## Starting it
 
-Each release on GitHub has an installer, `Xiox-<version>-setup.exe`, and a portable zip,
-`Xiox-<version>-windows-x64.zip`. The installer puts Xiox in your account's programs folder
-(`%LOCALAPPDATA%\Programs\Xiox`) without asking for administrator rights, adds it to the Start menu and offers
-to start it. Its uninstaller removes the files it installed and the tray's start at sign-in; what Xiox wrote
-beside them (its settings) stays. From the zip you run `xiox-ui.exe`. Build instructions are in the
-[README](../README.md#build).
+**Portable ZIP.** Extract the whole Xiox folder from `Xiox-<version>-windows-x64.zip` and open
+`xiox-ui.exe` normally. Keep `models` and `runtime` beside the program when moving it. Developers
+uses EmbeddingGemma 2 automatically for similar working folders. In Cleanup, turn on
+**Find potential junk with DiskSage** in the drive scan options. Both run locally on the CPU.
+Their suggestions are for review only. The first saved results create a `cache` folder beside the
+program. You can leave that folder behind when moving to another PC.
 
-**Administrator rights.** The production build asks for them once, when it starts: Windows
-shows its usual prompt (the executable carries a `requireAdministrator` manifest). Without them
-the app cannot clean system folders or fix `HKLM` registry keys. A
-development build (a debug build, as made by `cargo run`) does not ask and runs as you. The
-status row always says which one you got: `administrator` or `standard user`.
+**Administrator rights.** The installer `Xiox-<version>-setup.exe` puts Xiox under Program Files.
+The installed app requests elevation at startup. To clean protected folders or fix `HKLM` keys
+with the portable copy, close the window and choose **Run as administrator**. The app skips
+both models while elevated. To use them again, close the window and open the portable copy
+normally. The status row shows `administrator` or `standard user`.
 
 **One window at a time.** Starting the app a second time does not open another window: it
 brings the first one to the front (and restores it if it was minimized) and exits.
@@ -947,8 +947,8 @@ you are most likely to meet:
 | *Registry backup failed (…): no repair was done.* | fix the cause (disk full, no rights) and try again |
 
 **Registry: `n not fixed (administrator rights are needed)`.** You are running as a standard
-user, so keys under `HKLM` cannot be changed. Start the production build (it asks for
-administrator rights) and scan again.
+user, so keys under `HKLM` cannot be changed. Close the window, choose **Run as administrator**
+and scan again.
 
 **Cleanup: `n folders skipped: they need administrator rights`.** Same cause: some system folders
 could not be read or cleaned as a standard user.

@@ -1,6 +1,6 @@
 //! DiskSage 0.8B Q4_K_M, using the author's ChatML template and numbered observations.
 //! The subprocess gets no file names from the scan and has no access to Cleanup actions.
-use crate::cleanup::cache_files::local_metadata;
+use crate::local_model::{Files, Model as LocalModel};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::io::Read;
@@ -10,7 +10,7 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-const INSTALL: &str = "DiskSage is unavailable. Run scripts/install-disksage.ps1 from the Xiox repository, then analyze again.";
+const INSTALL: &str = "DiskSage is unavailable. Check the models, runtime and cache folders in your Xiox copy.";
 const INVALID: &str = "DiskSage returned an invalid review. No suggestion was added for that group.";
 const IDS: [&str; 3] = ["e1", "e2", "e3"];
 const CHECKS: [&str; 6] = ["usage", "contents", "vcs", "references", "duplicates", "owner"];
@@ -101,7 +101,7 @@ pub(super) fn parse(text: &str) -> Result<Verdict, String> {
 }
 
 pub(super) struct Model {
-    root: PathBuf,
+    files: Files,
     executable: PathBuf,
     weights: PathBuf,
     template: String,
@@ -110,28 +110,21 @@ pub(super) struct Model {
 impl Model {
     pub fn open() -> Result<Self, String> {
         if crate::sys::is_admin() {
-            return Err("Run Xiox without administrator rights to use the per-user DiskSage installation.".into());
+            return Err("Open the portable Xiox without administrator rights to use DiskSage.".into());
         }
-        let root = crate::sysclean::local_app_data_dir().ok_or(INSTALL)?
-            .join(xiox_model::APP_DIR).join("DiskSage");
-        let executable = root.join("cpu").join("llama-completion.exe");
-        let weights = root.join("DiskSage-0.8B-Q4_K_M.gguf");
-        let prompt = root.join("prompt-template.txt");
-        if !local_metadata(&executable).is_some_and(|m| m.is_file())
-            || !local_metadata(&weights).is_some_and(|m| m.is_file() && m.len() == 529_296_992)
-            || !local_metadata(&prompt).is_some_and(|m| m.is_file() && m.len() <= 4096)
-        {
-            return Err(INSTALL.into());
-        }
+        let files = Files::resolve(LocalModel::DiskSage).ok_or(INSTALL)?;
+        let executable = files.executable("llama-completion.exe").ok_or(INSTALL)?;
+        let weights = files.asset("DiskSage-0.8B-Q4_K_M.gguf", |n| n == 529_296_992).ok_or(INSTALL)?;
+        let prompt = files.asset("prompt-template.txt", |n| n <= 4096).ok_or(INSTALL)?;
         let template = std::fs::read_to_string(prompt).map_err(|_| INSTALL)?;
         if template.matches("__CLEANER_PACKET__").count() != 1 {
             return Err(INSTALL.into());
         }
-        Ok(Self { root, executable, weights, template })
+        Ok(Self { files, executable, weights, template })
     }
 
     pub fn cache_path(&self) -> PathBuf {
-        self.root.join("reviews-v1.json")
+        self.files.cache.clone()
     }
 
     pub fn infer(&self, packet: &str, cancel: &AtomicBool, deadline: Instant) -> Result<Verdict, String> {
@@ -148,7 +141,7 @@ impl Model {
         }
         let mut child = command
             .creation_flags(0x0800_0000)
-            .current_dir(&self.root)
+            .current_dir(&self.files.runtime)
             .args(["--offline", "--no-conversation", "--no-display-prompt", "--no-warmup",
                 "--no-escape", "--simple-io", "--color", "off", "--verbosity", "0",
                 "-ngl", "0", "-t", "6", "-c", "2048", "-n", "320", "--temp", "0"])

@@ -181,7 +181,10 @@ fn find(scan: &DevScan, settings: &Settings, step: &dyn Fn(&str, f32), identitie
         step("Comparing projects with EmbeddingGemma 2…", 0.92);
         let projects: Vec<_> = readable.into_iter()
             .filter(|p| index.group_of(p).is_none() || references.contains(&path_key(p))).collect();
-        let result = catch_unwind(AssertUnwindSafe(|| semantic::review(&projects, evidence.signatures, &content, cancel)))
+        // --only-root keeps the scan in memory, including the portable model cache.
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            semantic::review(&projects, evidence.signatures, &content, cancel, only.is_none())
+        }))
             .unwrap_or(Err(semantic::FAILED));
         match result {
             Ok(review) => {

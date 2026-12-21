@@ -64,10 +64,10 @@ fn fingerprint(text: &str) -> String {
 type Cache = BTreeMap<String, Vec<f32>>;
 
 fn vectors(
-    texts: &BTreeSet<&str>, store: &Store, review: &mut Review,
+    texts: &BTreeSet<&str>, store: Option<&Store>, review: &mut Review,
     mut embed: impl FnMut(&[&str]) -> Result<Vec<Vec<f32>>, &'static str>,
 ) -> Result<Cache, &'static str> {
-    let mut saved: Cache = store.read("vectors").unwrap_or_default();
+    let mut saved: Cache = store.and_then(|s| s.read("vectors")).unwrap_or_default();
     let mut current = Cache::new();
     let mut missing = Vec::new();
     for &text in texts {
@@ -86,12 +86,13 @@ fn vectors(
         if values.len() != batch.len() { return Err(FAILED); }
         current.extend(batch.iter().zip(values).map(|(text, v)| (fingerprint(text), v)));
     }
-    review.cache_saved = missing.is_empty() || store.write("vectors", &current).is_ok();
+    review.cache_saved = missing.is_empty() || store.is_none_or(|s| s.write("vectors", &current).is_ok());
     Ok(current)
 }
 
 pub(super) fn review(
     projects: &[PathBuf], signatures: Vec<(PathBuf, BTreeSet<String>)>, content: &[ContentCopy], cancel: &Cancel,
+    persist_cache: bool,
 ) -> Result<Review, &'static str> {
     let deadline = Instant::now() + Duration::from_secs(30);
     let stop = || cancel.is_cancelled() || Instant::now() >= deadline;
@@ -108,7 +109,8 @@ pub(super) fn review(
     if stop() { return Err(STOPPED); }
     if refs.is_empty() { return Ok(review); }
     let mut server = None;
-    compare(&refs, &others, &history, &model.cache(), &mut review, |texts| {
+    let cache = persist_cache.then(|| model.cache());
+    compare(&refs, &others, &history, cache.as_ref(), &mut review, |texts| {
         if stop() { return Err(STOPPED); }
         if server.is_none() { server = Some(model.start(cancel, deadline)?); }
         server.as_mut().ok_or(FAILED)?.embed(texts, cancel, deadline)
@@ -118,7 +120,7 @@ pub(super) fn review(
 
 fn compare(
     projects: &[Signature], folders: &[Signature], history: &HashMap<String, &ContentCopy>,
-    store: &Store, review: &mut Review, embed: impl FnMut(&[&str]) -> Result<Vec<Vec<f32>>, &'static str>,
+    store: Option<&Store>, review: &mut Review, embed: impl FnMut(&[&str]) -> Result<Vec<Vec<f32>>, &'static str>,
 ) -> Result<(), &'static str> {
     let mut pairs = Vec::new();
     let mut texts = BTreeSet::new();

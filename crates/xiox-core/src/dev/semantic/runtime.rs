@@ -1,5 +1,5 @@
 //! One transient, authenticated CPU server per scan. No proxy, redirects or remote endpoints.
-use crate::cleanup::cache_files::local_metadata;
+use crate::local_model::{Files, Model as LocalModel};
 use serde::Deserialize;
 use serde_json::json;
 use std::io::{ErrorKind, Read, Write};
@@ -10,14 +10,14 @@ use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 use xiox_app::{prefs::Store, Cancel};
 
-const INSTALL: &str = "EmbeddingGemma 2 is unavailable. Run scripts/install-embeddinggemma.ps1 and analyze again.";
+const INSTALL: &str = "EmbeddingGemma 2 is unavailable. Check the models, runtime and cache folders in your Xiox copy.";
 const FAILED: &str = "EmbeddingGemma 2 could not run. Check the local CPU installation.";
 const INVALID: &str = "EmbeddingGemma 2 returned invalid vectors. No similarity was inferred.";
 pub(super) const STOPPED: &str = "The EmbeddingGemma comparison stopped early. Some suggestions may be missing.";
 pub(super) const DIM: usize = 512;
 
 pub(super) struct Model {
-    root: PathBuf,
+    files: Files,
     executable: PathBuf,
     weights: PathBuf,
 }
@@ -25,22 +25,16 @@ pub(super) struct Model {
 impl Model {
     pub fn open() -> Result<Self, &'static str> {
         if crate::sys::is_admin() {
-            return Err("Run Xiox without administrator rights to use the per-user EmbeddingGemma installation.");
+            return Err("Open the portable Xiox without administrator rights to use EmbeddingGemma.");
         }
-        let root = crate::sysclean::local_app_data_dir().ok_or(INSTALL)?
-            .join(xiox_model::APP_DIR).join("EmbeddingGemma");
-        let executable = root.join("cpu").join("llama-server.exe");
-        let weights = root.join("EmbeddingGemma-2-Q4_K_S.gguf");
-        if !local_metadata(&executable).is_some_and(|m| m.is_file())
-            || !local_metadata(&weights).is_some_and(|m| m.is_file() && m.len() == 178_164_352)
-        {
-            return Err(INSTALL);
-        }
-        Ok(Self { root, executable, weights })
+        let files = Files::resolve(LocalModel::EmbeddingGemma).ok_or(INSTALL)?;
+        let executable = files.executable("llama-server.exe").ok_or(INSTALL)?;
+        let weights = files.asset("EmbeddingGemma-2-Q4_K_S.gguf", |n| n == 178_164_352).ok_or(INSTALL)?;
+        Ok(Self { files, executable, weights })
     }
 
     pub fn cache(&self) -> Store {
-        Store::at(self.root.join("q4ks-512-v1.json"))
+        Store::at(self.files.cache.clone())
     }
 
     pub(super) fn start(&self, cancel: &Cancel, deadline: Instant) -> Result<Server, &'static str> {
@@ -58,7 +52,7 @@ impl Model {
                 command.env_remove(name);
             }
         }
-        command.current_dir(&self.root).creation_flags(0x0800_0000)
+        command.current_dir(&self.files.runtime).creation_flags(0x0800_0000)
             .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
             .env("LLAMA_API_KEY", &key)
             .args(["--offline", "--no-webui", "--host", "127.0.0.1", "--port"]).arg(addr.port().to_string())
