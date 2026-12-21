@@ -737,7 +737,6 @@ fn settings_walking(roots: Vec<PathBuf>) -> Settings {
         all_drives: false,
         layout: ProjectLayout::Tree,
         copy_share: xiox_model::DEFAULT_COPY_SHARE,
-        embedding_gemma: false,
         only_root: None,
     }
 }
@@ -1034,14 +1033,12 @@ fn a_developers_section_without_a_new_field_keeps_the_others() {
     let mut saved = serde_json::to_value(settings_walking(vec![PathBuf::from(r"D:\Work")])).unwrap();
     saved["inactiveDays"] = 12.into();
     saved.as_object_mut().unwrap().remove("allDrives").expect("the field exists today");
-    saved.as_object_mut().unwrap().remove("embeddingGemma").unwrap();
     store.write(prefs::DEVELOPERS, &saved).unwrap();
     let back = load_settings_from(&store, &legacy);
     assert_eq!(back.inactive_days, 12, "the saved value, not the old file's");
     assert_eq!(back.roots, vec![PathBuf::from(r"D:\Work")]);
     assert_eq!(back.all_drives, default_settings().all_drives, "the missing field takes its default");
     assert_eq!(back.copy_share, 80);
-    assert!(!back.embedding_gemma);
     store.write(prefs::DEVELOPERS, &serde_json::json!({ "inactiveDays": "not a number" })).unwrap();
     assert_eq!(load_settings_from(&store, &legacy).inactive_days, default_settings().inactive_days, "unreadable: the defaults, never the old file");
 }

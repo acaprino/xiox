@@ -16,7 +16,7 @@ const INVALID: &str = "EmbeddingGemma 2 returned invalid vectors. No similarity 
 pub(super) const STOPPED: &str = "The EmbeddingGemma comparison stopped early. Some suggestions may be missing.";
 pub(super) const DIM: usize = 512;
 
-pub(in crate::dev) struct Model {
+pub(super) struct Model {
     root: PathBuf,
     executable: PathBuf,
     weights: PathBuf,

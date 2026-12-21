@@ -1,12 +1,11 @@
 //! The worktrees and the copies of one repository, and nothing else: no builds, logs, sessions, history or branches. What
 //! the desktop asks of every repository of the PC, with the copies the repository index found handed in as `known` and
-//! those without git, told by their content, as `content`: the search itself only looks beside the repository
-//! (`ParentOnly`). A folder is never listed here for its name.
+//! those without git, told by their content, as `content`. The caller discovers folders once across projects.
 
 use crate::history::{HistoryInput, RiskContext, assess};
 use crate::owned::{sort_items, worktrees};
 use crate::resolve::resolve_full;
-use crate::search::{is_git_repo, item_for, verify_dirs, walk_candidates};
+use crate::search::{item_for, verify_dirs};
 use crate::{Category, ContentCopy, Env, Error, Note, Options, ProjectScan, RepoIndex, SCHEMA, SearchMode, SessionHealth, Why};
 use xiox_model::path_key;
 use std::collections::{HashMap, HashSet};
@@ -28,8 +27,7 @@ pub struct RelationsInput<'a> {
 }
 
 /// The `Worktrees` and `Copies` items of the repository that holds `path`, and its copies without git (`Named`), each with
-/// the level and blocks the command line gives it. `known` are folders found some other way (the other members of the
-/// repository's group in the index): they are verified like the repositories found beside it.
+/// the level and blocks the command line gives it. Only the supplied candidates are verified.
 pub fn analyze_relations(path: &Path, known: &[PathBuf], input: &RelationsInput) -> Result<ProjectScan, Error> {
     let started = Instant::now();
     let (project, entries) = resolve_full(path)?;
@@ -51,13 +49,8 @@ pub fn analyze_relations(path: &Path, known: &[PathBuf], input: &RelationsInput)
     let opts = Options { drives: false, measure: true, admin: false, history: false };
     // No engine reports: a live session in a worktree is seen from the session records alone.
     let mut items = if input.worktrees { worktrees(&project, &entries, &[], &env, &opts, &mut notes) } else { Vec::new() };
-    let beside: Vec<(PathBuf, usize)> = project.root.parent().map(|p| (p.to_path_buf(), 1)).into_iter().collect();
-    let mut dirs: Vec<PathBuf> = walk_candidates(&project, &beside).into_iter().filter(|d| is_git_repo(d)).collect();
-    dirs.extend(known.iter().cloned());
-    let mut seen = HashSet::new();
-    dirs.retain(|d| seen.insert(path_key(d)));
     // A repository that only has the project's name is another project.
-    items.extend(verify_dirs(&project, &opts, &env, &dirs, input.index).into_iter().filter(|i| i.category == Category::Copies));
+    items.extend(verify_dirs(&project, &opts, &env, known, input.index).into_iter().filter(|i| i.category == Category::Copies));
     let key = path_key(&project.root);
     for copy in input.content.iter().filter(|c| path_key(&c.repo) == key) {
         let why = Why::SameContent { sampled: copy.sampled, found: copy.found };

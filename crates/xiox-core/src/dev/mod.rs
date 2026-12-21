@@ -941,13 +941,6 @@ impl DevState {
         Ok(())
     }
 
-    pub fn set_embedding_gemma(&mut self, on: bool) -> Result<(), String> {
-        self.editable()?;
-        self.settings.embedding_gemma = on;
-        self.save();
-        Ok(())
-    }
-
     pub fn set_remove_mode(&mut self, mode: RemoveMode) -> Result<(), String> {
         self.editable()?;
         self.settings.remove_mode = mode;

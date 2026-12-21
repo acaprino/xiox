@@ -10,6 +10,11 @@ use xiox_model::LEAST_COPY_SHARE;
 
 const LIMIT: Duration = Duration::from_secs(60);
 
+fn history(folders: &[PathBuf], repos: &[PathBuf], limit: Duration) -> (Vec<ContentCopy>, bool) {
+    let evidence = folder_evidence(folders, repos, limit, &Default::default());
+    (evidence.copies, evidence.complete)
+}
+
 /// `count` text files in `dir`, each with a content of its own made from `seed`.
 fn texts(dir: &Path, seed: &str, count: usize) {
     fs::create_dir_all(dir).unwrap();
@@ -51,10 +56,29 @@ fn an_old_version_with_other_names_and_line_ends_is_found() {
     for n in 0..12 {
         fs::write(old.join("deep").join(format!("renamed-{n}")), format!("proj number {n}\r\n").repeat(8)).unwrap();
     }
-    let folders = plain_folders_beside(std::slice::from_ref(&proj));
+    let folders = copy_candidates(std::slice::from_ref(&proj), &[(base, 1)], &|| false).folders;
     assert_eq!(folders, [canon(&old)]);
     let expected = ContentCopy { folder: canon(&old), repo: proj.clone(), sampled: 12, found: 12 };
-    assert_eq!(content_copies(&folders, &[proj], LIMIT), (vec![expected], true));
+    assert_eq!(history(&folders, &[proj], LIMIT), (vec![expected], true));
+}
+
+#[test]
+fn one_candidate_yields_both_git_history_and_semantic_names() {
+    let (_t, base) = tmp();
+    let proj = repo_that_had(&base.join("project"), "old", 12);
+    let snapshot = base.join("snapshot");
+    texts(&snapshot, "old", 12);
+    fs::write(snapshot.join("billing.rs"), "pub fn reconcile() {}\nstruct Payment;").unwrap();
+    let roots = [(base, 1), (snapshot.clone(), 0)];
+    let candidates = copy_candidates(std::slice::from_ref(&proj), &roots, &|| false);
+    assert_eq!(candidates.folders, [snapshot.clone()]);
+    let evidence = folder_evidence(&candidates.folders, &[proj], LIMIT, &Default::default());
+    assert!(evidence.complete);
+    assert_eq!(evidence.copies.len(), 1);
+    assert_eq!(evidence.copies[0].found, 12);
+    assert_eq!(evidence.signatures.len(), 1);
+    assert_eq!(evidence.signatures[0].0, snapshot);
+    assert!(evidence.signatures[0].1.contains("reconcile"));
 }
 
 #[test]
@@ -63,9 +87,9 @@ fn the_name_is_no_evidence_and_a_few_files_say_nothing() {
     let proj = repo_that_had(&base.join("proj"), "proj", 12);
     texts(&base.join("proj-ads"), "campaigns", 20);
     texts(&base.join("proj-few"), "proj", MIN_FILES - 1);
-    let folders = plain_folders_beside(std::slice::from_ref(&proj));
+    let folders = copy_candidates(std::slice::from_ref(&proj), &[(base, 1)], &|| false).folders;
     assert_eq!(folders.len(), 2);
-    assert_eq!(content_copies(&folders, &[proj], LIMIT), (vec![], true));
+    assert_eq!(history(&folders, &[proj], LIMIT), (vec![], true));
 }
 
 #[test]
@@ -77,7 +101,7 @@ fn the_share_is_of_the_folder_and_the_project_with_most_files_has_it() {
     texts(&mixed.join("a"), "aaa", 4);
     texts(&mixed.join("b"), "bbb", 10);
     texts(&mixed.join("own"), "own work", 6);
-    let (copies, complete) = content_copies(&[canon(&mixed)], &[a, b.clone()], LIMIT);
+    let (copies, complete) = history(&[canon(&mixed)], &[a, b.clone()], LIMIT);
     assert_eq!(copies, [ContentCopy { folder: canon(&mixed), repo: b, sampled: 20, found: 10 }]);
     assert!(complete);
 }
@@ -89,7 +113,7 @@ fn under_the_least_share_nothing_is_kept() {
     let other = base.join("other");
     texts(&other.join("a"), "proj", 5);
     texts(&other.join("own"), "own work", 15);
-    assert_eq!(content_copies(&[canon(&other)], &[proj], LIMIT), (vec![], true), "25 % is under {LEAST_COPY_SHARE} %");
+    assert_eq!(history(&[canon(&other)], &[proj], LIMIT), (vec![], true), "25 % is under {LEAST_COPY_SHARE} %");
 }
 
 #[test]
@@ -101,19 +125,19 @@ fn installed_files_and_nested_repositories_are_not_read() {
     texts(&old.join("node_modules").join("x"), "installed", 30);
     texts(&old.join("vendored"), "another repository", 30);
     fs::create_dir_all(old.join("vendored").join(".git")).unwrap();
-    let (copies, _) = content_copies(&[canon(&old)], &[proj], LIMIT);
+    let (copies, _) = history(&[canon(&old)], &[proj], LIMIT);
     assert_eq!(copies.iter().map(|c| (c.sampled, c.found)).collect::<Vec<_>>(), [(12, 12)]);
 }
 
 #[test]
-fn only_plain_folders_beside_the_projects_are_compared() {
+fn siblings_exclude_repositories_containers_and_links() {
     let (_t, base) = tmp();
     let proj = repo(&base.join("proj"));
     repo(&base.join("other-repository"));
     let inner = repo(&base.join("holder").join("inner"));
     texts(&base.join("plain"), "x", 1);
     let linked = link_dir(&base.join("linked"), &base.join("plain"));
-    let folders = plain_folders_beside(&[proj, inner]);
+    let folders = copy_candidates(&[proj, inner], &[(base.clone(), 1)], &|| false).folders;
     assert_eq!(folders, [canon(&base.join("plain"))], "a link was made: {linked}");
 }
 
@@ -122,5 +146,5 @@ fn what_was_not_compared_in_time_is_said() {
     let (_t, base) = tmp();
     let proj = repo_that_had(&base.join("proj"), "proj", 12);
     texts(&base.join("old"), "proj", 12);
-    assert_eq!(content_copies(&[canon(&base.join("old"))], &[proj], Duration::ZERO), (vec![], false));
+    assert_eq!(history(&[canon(&base.join("old"))], &[proj], Duration::ZERO), (vec![], false));
 }

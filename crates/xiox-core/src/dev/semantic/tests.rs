@@ -1,6 +1,6 @@
 use super::*;
 
-fn signature<'a>(path: &'a str, words: &str) -> Signature<'a> {
+fn signature(path: &str, words: &str) -> Signature {
     Signature::new(Path::new(path), words.split_whitespace().map(str::to_string).collect()).unwrap()
 }
 
@@ -8,6 +8,17 @@ fn axis(i: usize) -> Vec<f32> {
     let mut v = vec![0.0; DIM];
     v[i] = 1.0;
     v
+}
+
+#[test]
+fn fully_matched_history_does_not_require_a_model_or_a_second_result() {
+    let folder = PathBuf::from(r"D:\working-copy");
+    let repo = PathBuf::from(r"D:\project");
+    let names = ["accounts", "billing", "payments"].map(str::to_string).into_iter().collect();
+    let content = ContentCopy { folder: folder.clone(), repo: repo.clone(), sampled: 12, found: 12 };
+    let result = review(&[repo], vec![(folder, names)], &[content], &Cancel::default()).unwrap();
+    assert!(result.matches.is_empty());
+    assert_eq!(result.compared, 0);
 }
 
 #[test]

@@ -88,7 +88,6 @@ export type DevIntent =
   | { kind: 'setDrive'; letter: string | null }
   | { kind: 'setInactiveDays'; days: number } | { kind: 'setCopyShare'; percent: number } | { kind: 'setRemoveMode'; mode: 'recycle' | 'permanent' } | { kind: 'setLayout'; layout: 'tree' | 'flat' }
   | { kind: 'setScanRoots'; on: boolean }
-  | { kind: 'setEmbeddingGemma'; on: boolean }
   | { kind: 'selectRoot'; index: number | null } | { kind: 'removeRoot' } | { kind: 'analyze' } | { kind: 'openConfirm'; drive?: string }
   | { kind: 'setAck'; on: boolean } | { kind: 'setRemember'; on: boolean } | { kind: 'confirm' } | { kind: 'permanent' } | { kind: 'closeDialog' } | { kind: 'cancel' };
 export type StorageIntent =

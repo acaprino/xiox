@@ -624,9 +624,6 @@ pub enum DevIntent {
     SetCopyShare {
         percent: u32,
     },
-    SetEmbeddingGemma {
-        on: bool,
-    },
     SetRemoveMode {
         mode: RemoveModeView,
     },

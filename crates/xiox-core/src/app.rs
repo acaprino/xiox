@@ -383,7 +383,6 @@ impl Core {
             }
             DevIntent::SetInactiveDays { days } => st.set_inactive_days(days),
             DevIntent::SetCopyShare { percent } => st.set_copy_share(percent),
-            DevIntent::SetEmbeddingGemma { on } => st.set_embedding_gemma(on),
             DevIntent::SetRemoveMode { mode } => st.set_remove_mode(mode.into()),
             DevIntent::SetLayout { layout } => st.set_layout(layout),
             DevIntent::SetScanRoots { on } => st.set_scan_roots(on),

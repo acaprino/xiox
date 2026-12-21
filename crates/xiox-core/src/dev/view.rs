@@ -261,16 +261,14 @@ impl DevState {
                 max: 100,
                 enabled,
             },
-            OptionView::Toggle {
-                id: "embeddingGemma".into(),
-                label: "Find similar working folders with EmbeddingGemma 2".into(),
-                on: s.embedding_gemma,
-                enabled: enabled && (!admin || s.embedding_gemma),
-                hint: Some(if admin {
-                    "Run Xiox without administrator rights to use the local model."
+            OptionView::Text {
+                text: if admin {
+                    "Run Xiox without administrator rights to compare working folders with EmbeddingGemma 2."
                 } else {
-                    "On the next analysis, compare module and declaration names locally on CPU. Suggestions are read-only."
-                }.into()),
+                    "Copies uses local EmbeddingGemma 2 automatically for similar folders. Suggestions are read-only."
+                }.into(),
+                tone: Tone::Info,
+                hint: None,
             },
             OptionView::Choice {
                 id: "removeMode".into(),

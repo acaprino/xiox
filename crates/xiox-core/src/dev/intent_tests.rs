@@ -2055,7 +2055,6 @@ fn apply(st: &mut DevState, intent: DevIntent) -> Result<(), String> {
         }
         DevIntent::SetInactiveDays { days } => st.set_inactive_days(days),
         DevIntent::SetCopyShare { percent } => st.set_copy_share(percent),
-        DevIntent::SetEmbeddingGemma { on } => st.set_embedding_gemma(on),
         DevIntent::SetRemoveMode { mode } => st.set_remove_mode(mode.into()),
         DevIntent::SetLayout { layout } => st.set_layout(layout),
         DevIntent::SetScanRoots { on } => st.set_scan_roots(on),
@@ -2340,8 +2339,6 @@ fn with_copies() -> DevState {
 #[test]
 fn semantic_rows_are_drive_filtered_and_cannot_enter_copy_selection() {
     let mut st = with_copies();
-    assert!(!st.settings.embedding_gemma);
-    st.set_embedding_gemma(true).unwrap();
     let r = Arc::make_mut(st.relations.as_mut().unwrap());
     let folder = PathBuf::from(r"E:\Temp\snapshot");
     let key = path_key(&folder);
@@ -2355,7 +2352,7 @@ fn semantic_rows_are_drive_filtered_and_cannot_enter_copy_selection() {
     });
     st.set_drive(Some('E')).unwrap();
     let v = st.view(false);
-    assert!(v.options.iter().any(|o| matches!(o, OptionView::Toggle { id, on: true, .. } if id == "embeddingGemma")));
+    assert!(v.subtitle.contains("EmbeddingGemma 2 compared 1 pair"));
     assert_eq!(v.rows.len(), 2);
     let suggestion = &v.rows[1];
     assert_eq!(suggestion.check, Check::None);

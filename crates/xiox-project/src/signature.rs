@@ -1,130 +1,134 @@
-//! Read-only project discovery for the desktop's optional similarity search.
+//! Single directory search for both Git checkouts and working folders without Git.
 use crate::history::scope::{FixedDrives, local_dir, unlinked_chain};
 use crate::search::{inside_other_repo, is_git_repo, is_link};
-use std::collections::{BTreeSet, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fs;
-use std::io::Read;
 use std::path::{Path, PathBuf};
 use xiox_model::{is_system_dir, normalize_path, path_key};
 use xiox_scanner::{has_project_marker, is_broad_dir, is_cloud_dir, is_online_only};
 
-fn local(path: &Path, drives: &FixedDrives) -> bool {
+pub(crate) fn local(path: &Path, drives: &FixedDrives) -> bool {
     local_dir(&path.to_string_lossy()).is_ok() && drives.holds(path)
         && unlinked_chain(path).is_ok() && !is_cloud_dir(path)
 }
 
-fn skip(name: &str) -> bool {
+pub(crate) fn skip(name: &str) -> bool {
     name.starts_with('.') || matches!(name, "target" | "node_modules" | "dist" | "build" | "vendor" | "venv"
         | "__pycache__" | "out" | "coverage" | "obj" | "packages-cache")
 }
 
-fn source(path: &Path) -> bool {
+pub(crate) fn source(path: &Path) -> bool {
     matches!(path.extension().and_then(|e| e.to_str()).unwrap_or_default().to_ascii_lowercase().as_str(),
         "rs" | "ts" | "tsx" | "js" | "jsx" | "vue" | "svelte" | "go" | "py" | "java" | "kt"
         | "cs" | "php" | "rb" | "swift" | "c" | "cpp" | "h" | "hpp" | "dart" | "scala" | "ps1")
 }
 
-/// Walk shallowly, including projects with no artifacts. Stop at any checkout, even a .git file.
-/// The caller supplies the bounded search roots in priority order, already limited to the requested scope.
-pub fn plain_projects_under(roots: &[(PathBuf, usize)], stop: &dyn Fn() -> bool) -> (Vec<PathBuf>, bool) {
+#[derive(Default)]
+pub struct CopyCandidates {
+    pub repositories: Vec<PathBuf>,
+    pub folders: Vec<PathBuf>,
+    pub complete: bool,
+}
+
+/// Search each directory once, even when session, project and drive roots overlap. Deepest
+/// remaining budget first, so visiting a nested root cannot shorten the wider search.
+pub fn copy_candidates(projects: &[PathBuf], roots: &[(PathBuf, usize)], stop: &dyn Fn() -> bool) -> CopyCandidates {
     let home = std::env::var_os("USERPROFILE").map(PathBuf::from);
     let temp = path_key(&std::env::temp_dir());
     let drives = FixedDrives::default();
-    let mut pending = VecDeque::new();
+    let mut pending = BTreeMap::<usize, Vec<(PathBuf, bool)>>::new();
     let mut seen = HashSet::new();
-    let mut found = Vec::new();
+    let mut selected = HashSet::new();
+    let mut found = CopyCandidates::default();
+    let parents: HashSet<_> = projects.iter().filter_map(|p| p.parent().map(path_key)).collect();
+    let containers: HashSet<_> = projects.iter().flat_map(|p| p.ancestors().map(path_key)).collect();
     for (path, depth) in roots {
-        if stop() { return (found, false); }
-        let dir = normalize_path(path);
-        if local(&dir, &drives) && !inside_other_repo(&dir) {
-            pending.push_back((dir, *depth));
-        }
+        pending.entry(*depth).or_default().push((normalize_path(path), true));
     }
     let mut complete = true;
-    while let Some((dir, depth)) = pending.pop_front() {
-        if stop() || found.len() >= 96 || seen.len() + pending.len() > 24_000 {
-            return (found, false);
-        }
-        let key = path_key(&dir);
-        if !seen.insert(key.clone()) || is_git_repo(&dir) || is_cloud_dir(&dir) {
-            continue;
-        }
-        let Ok(entries) = fs::read_dir(&dir) else { continue };
-        let mut files = Vec::new();
-        let mut children = Vec::new();
-        let mut sources = 0;
-        for (i, entry) in entries.flatten().enumerate() {
-            if stop() { return (found, false); }
-            if i == 4096 {
-                complete = false;
-                break;
+    while let Some((depth, dirs)) = pending.pop_last() {
+        for (dir, root) in dirs {
+            if stop() || seen.len() >= 24_000 { return found; }
+            let key = path_key(&dir);
+            if !seen.insert(key.clone()) { continue; }
+            // Descendants came from a checked parent and an ordinary directory entry.
+            if root {
+                if !local(&dir, &drives) || inside_other_repo(&dir) { continue; }
+            } else if is_cloud_dir(&dir) {
+                continue;
             }
-            let Ok(meta) = entry.metadata() else { continue };
-            if is_link(&meta) || is_online_only(&meta) { continue; }
-            let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
-            if meta.is_dir() {
-                if !skip(&name) && !is_system_dir(&name, dir.parent().is_none()) {
-                    children.push((name, entry.path()));
+            if is_git_repo(&dir) {
+                // A linked worktree has a .git file. Never descend into it or treat it as a plain folder.
+                if dir.join(".git").symlink_metadata().is_ok_and(|m| m.is_dir() && !is_link(&m)) {
+                    found.repositories.push(dir);
                 }
-            } else if meta.is_file() {
-                sources += usize::from(source(&entry.path()));
-                files.push(name);
+                continue;
             }
-        }
-        // Temp itself is a container. Its children can be working copies even under AppData.
-        let profile = home.as_deref().filter(|_| !crate::key_within(&key, &temp));
-        if key != temp && !is_broad_dir(&dir, profile) && (sources >= 3 || has_project_marker(
-            &dir, &files.iter().map(String::as_str).collect::<Vec<_>>(),
-            &children.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>(),
-        )) {
-            found.push(dir);
-        } else if depth > 0 {
-            pending.extend(children.into_iter().map(|(_, p)| (p, depth - 1)));
+            let sibling = dir.parent().is_some_and(|p| parents.contains(&path_key(p)));
+            let profile = home.as_deref().filter(|_| !crate::key_within(&key, &temp));
+            let eligible = !containers.contains(&key) && key != temp && !is_broad_dir(&dir, profile)
+                && !dir.ancestors().skip(1).any(|p| selected.contains(&path_key(p)));
+            if depth == 0 && !eligible { continue; }
+            let mut files = Vec::new();
+            let mut children = Vec::new();
+            let mut sources = 0;
+            // A sibling may be an old version with no surviving project marker.
+            if depth != 0 || !sibling {
+                let Ok(entries) = fs::read_dir(&dir) else { continue };
+                for (i, entry) in entries.flatten().enumerate() {
+                    if stop() { return found; }
+                    if i == 4096 {
+                        complete = false;
+                        break;
+                    }
+                    let Ok(meta) = entry.metadata() else { continue };
+                    if is_link(&meta) || is_online_only(&meta) { continue; }
+                    let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+                    if meta.is_dir() {
+                        if !skip(&name) && !is_system_dir(&name, dir.parent().is_none()) {
+                            children.push((name, entry.path()));
+                        }
+                    } else if eligible && meta.is_file() {
+                        sources += usize::from(source(&entry.path()));
+                        files.push(name);
+                    }
+                }
+            }
+            if eligible && (sibling || sources >= 3 || has_project_marker(
+                &dir, &files.iter().map(String::as_str).collect::<Vec<_>>(),
+                &children.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>(),
+            )) {
+                if found.folders.len() < 160 {
+                    selected.insert(key);
+                    found.folders.push(dir);
+                } else {
+                    complete = false;
+                }
+            }
+            if depth > 0 {
+                let next = pending.entry(depth - 1).or_default();
+                let room = 24_000usize.saturating_sub(next.len());
+                if children.len() > room { complete = false; }
+                next.extend(children.into_iter().take(room).map(|(_, p)| (p, false)));
+            }
         }
     }
-    (found, complete)
+    found.complete = complete;
+    found
 }
 
 /// Source module and declaration names only. No absolute paths, string literals, file bodies or session text.
-pub fn project_signature(root: &Path, stop: &dyn Fn() -> bool) -> BTreeSet<String> {
-    let mut names = BTreeSet::new();
-    if !local(root, &FixedDrives::default()) { return names; }
-    let mut pending = VecDeque::from([root.to_path_buf()]);
-    let mut files = Vec::new();
-    let mut remaining = 4000usize;
-    'walk: while let Some(dir) = pending.pop_front() {
-        if stop() { return BTreeSet::new(); }
-        if dir != root && (is_git_repo(&dir) || is_cloud_dir(&dir)) { continue; }
-        let Ok(read) = fs::read_dir(&dir) else { continue };
-        for entry in read.flatten() {
-            if remaining == 0 { break 'walk; }
-            remaining -= 1;
-            let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
-            if skip(&name) || is_system_dir(&name, false) { continue; }
-            let Ok(meta) = entry.metadata() else { continue };
-            if is_link(&meta) || is_online_only(&meta) { continue; }
-            let path = entry.path();
-            if meta.is_dir() {
-                pending.push_back(path);
-            } else if meta.is_file() && source(&path) && !name.ends_with(".min.js") {
-                if let Some(stem) = path.file_stem().and_then(|s| s.to_str()).filter(|s| distinctive(s)) {
-                    names.insert(stem.to_ascii_lowercase());
-                }
-                files.push(path);
-            }
-        }
+pub(crate) fn add_module(names: &mut BTreeSet<String>, path: &Path) {
+    if let Some(stem) = path.file_stem().and_then(|s| s.to_str()).filter(|s| distinctive(s)) {
+        names.insert(stem.to_ascii_lowercase());
     }
-    // Sample across the tree instead of taking just the first package of a monorepo.
-    files.sort();
-    for path in files.iter().step_by(files.len().div_ceil(24).max(1)) {
-        if stop() { return BTreeSet::new(); }
-        let Ok(file) = fs::File::open(path) else { continue };
-        let mut bytes = Vec::new();
-        if file.take(8192).read_to_end(&mut bytes).is_err() || bytes.contains(&0) { continue; }
-        let text = String::from_utf8_lossy(&bytes);
-        names.extend(text.lines().filter_map(declaration).take(4).map(str::to_ascii_lowercase));
+}
+
+pub(crate) fn add_declarations(names: &mut BTreeSet<String>, data: &[u8]) {
+    let bytes = &data[..data.len().min(8192)];
+    if !bytes.contains(&0) {
+        names.extend(String::from_utf8_lossy(bytes).lines().filter_map(declaration).take(4).map(str::to_ascii_lowercase));
     }
-    names
 }
 
 fn distinctive(name: &str) -> bool {
@@ -163,10 +167,18 @@ mod tests {
         fs::create_dir_all(copy.join("target")).unwrap();
         fs::write(copy.join("target").join("generated.rs"), "fn generated() {}").unwrap();
         fs::write(copy.join("accounts.rs"), "pub fn reconcile() {}\nstruct Payment;\nconst KEY: &str = \"secret\";").unwrap();
-        let roots = [(root, 3)];
-        assert_eq!(plain_projects_under(&roots, &|| false), (vec![copy.clone()], true));
-        assert_eq!(project_signature(&copy, &|| false),
+        let repo = root.join("original");
+        fs::create_dir_all(repo.join(".git")).unwrap();
+        let roots = [(root.clone(), 3), (copy.clone(), 0), (root, 1)];
+        let result = copy_candidates(&[], &roots, &|| false);
+        assert!(result.complete);
+        assert_eq!(result.repositories, [repo]);
+        assert_eq!(result.folders, [copy.clone()]);
+        let evidence = crate::folder_evidence(&result.folders, &[], std::time::Duration::from_secs(5), &Default::default());
+        assert_eq!(evidence.signatures.len(), 1);
+        assert_eq!(evidence.signatures[0].1, crate::project_signature(&copy, &|| false));
+        assert_eq!(evidence.signatures[0].1,
             ["accounts", "payment", "reconcile"].map(str::to_string).into_iter().collect());
-        assert_eq!(plain_projects_under(&roots, &|| true), (Vec::new(), false));
+        assert!(!copy_candidates(&[], &roots, &|| true).complete);
     }
 }

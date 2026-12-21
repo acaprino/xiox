@@ -1,5 +1,5 @@
-//! After Analyze: repositories anywhere on the PC and folders without git. The optional similarity
-//! search adds candidates beyond adjacent folders. Only verified clones can be ticked.
+//! After Analyze: a shared search for repositories and folders without Git. Git establishes
+//! identity and history. EmbeddingGemma ranks uncertain matches. Only verified clones can be ticked.
 //!
 //! Every repository the scan saw (or, without the disk index, the bounded walk finds) gets its identity once, at most
 //! [`xiox_project::GIT_AT_ONCE`] git processes at a time, those of the projects first, within [`IDENTITIES_LIMIT`]; then the
@@ -11,8 +11,8 @@ use xiox_app::DevScan;
 use super::semantic;
 use xiox_model::{ProjectReport, Settings, normalize_path, path_key};
 use xiox_project::{
-    ProjectScan, RelationsInput, RepoIndex, analyze_relations, config_origin, content_copies, keep_once, key_within, may_read_repository,
-    normalize_remote, plain_folders_beside, repositories_under,
+    ProjectScan, RelationsInput, RepoIndex, analyze_relations, config_origin, copy_candidates, folder_evidence,
+    keep_once, key_within, may_read_repository, normalize_remote,
 };
 use std::collections::{HashMap, HashSet};
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -123,20 +123,26 @@ fn find(scan: &DevScan, settings: &Settings, step: &dyn Fn(&str, f32), identitie
     // The most recently used first: what runs out of time is what matters least.
     tops.sort_by_key(|t| (std::cmp::Reverse(activity.get(&path_key(t)).copied()), path_key(t)));
 
-    // 2. The repositories to look at, those that matter first: the projects', those beside them (where each search
-    // looks), then every other one the disk index knows or, without it, the bounded walk finds. The disk index of the
-    // whole PC holds far more repositories than the time can read.
+    // 2. One bounded discovery across the projects. The disk index can contribute deeper checkouts.
     if cancel.is_cancelled() { return Relations::default(); }
-    let mut roots: Vec<PathBuf> = tops.clone();
-    let beside: Vec<(PathBuf, usize)> = tops.iter().filter_map(|t| t.parent()).map(|p| (p.to_path_buf(), 1)).collect();
-    roots.extend(repositories_under(&beside));
-    let mut others: Vec<PathBuf> = scan.repo_roots.clone();
-    if scan.repo_roots.is_empty() {
-        step("Looking for repositories…", 0.9);
-        others.extend(repositories_under(&walk_roots(settings, &tops)));
-    }
+    if tops.is_empty() { return Relations { complete: true, ..Relations::default() }; }
+    step("Looking for worktrees and working copies…", 0.9);
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let mut candidates = catch_unwind(AssertUnwindSafe(|| {
+        let roots = walk_roots(scan, settings, &tops);
+        copy_candidates(&tops, &roots, &|| cancel.is_cancelled() || Instant::now() >= deadline)
+    })).unwrap_or_default();
+    if cancel.is_cancelled() { return Relations::default(); }
+    candidates.folders.retain(|p| inside_only(p));
+    let parents: HashSet<_> = tops.iter().filter_map(|t| t.parent().map(path_key)).collect();
+    let mut seen: HashSet<_> = tops.iter().map(|p| path_key(p)).collect();
+    let (nearby, others): (Vec<_>, Vec<_>) = candidates.repositories.into_iter()
+        .chain(scan.repo_roots.iter().cloned())
+        .filter(|p| inside_only(p) && seen.insert(path_key(p)))
+        .partition(|p| p.parent().is_some_and(|parent| parents.contains(&path_key(parent))));
+    let mut roots = tops.clone();
+    roots.extend(nearby);
     roots.extend(likely_first(&tops, others));
-    roots.retain(|r| inside_only(r));
 
     // 3. Their identities, within the limit.
     step("Looking for worktrees and copies…", 0.92);
@@ -155,49 +161,37 @@ fn find(scan: &DevScan, settings: &Settings, step: &dyn Fn(&str, f32), identitie
         references.insert(path_key(&index.repos[index.reference(&ours, &at)].root));
     }
 
-    // 5. Compare history first, including newly discovered folders. Model results stay outside ProjectScan.
+    // 5. Each candidate is sampled once. Semantic suggestions never enter the cleanup allow-list.
     if cancel.is_cancelled() { return Relations::default(); }
     let mut warnings = Vec::new();
-    let mut extra = Vec::new();
-    let model = if settings.embedding_gemma && !tops.is_empty() {
-        step("Looking for working copies without Git…", 0.92);
-        match catch_unwind(AssertUnwindSafe(|| semantic::discover(scan, settings, cancel))) {
-            Ok(Ok((model, found, complete))) => {
-                extra = found;
-                if !complete { warnings.push(semantic::LIMIT.into()); }
-                Some(model)
-            }
-            Ok(Err(message)) => { warnings.push(message.into()); None }
-            Err(_) => { warnings.push(semantic::FAILED.into()); None }
-        }
-    } else { None };
+    if !candidates.complete {
+        warnings.push("The search for working folders stopped early. Some copies may be missing.".into());
+    }
+    step("Comparing working folders with Git history…", 0.92);
+    let readable: Vec<_> = tops.iter().filter(|t| may_read_repository(t)).cloned().collect();
+    let evidence = catch_unwind(AssertUnwindSafe(|| {
+        folder_evidence(&candidates.folders, &readable, CONTENT_LIMIT, cancel)
+    })).unwrap_or_default();
     if cancel.is_cancelled() { return Relations::default(); }
-    step("Comparing the folders without git…", 0.92);
-    let (content, content_complete, folders, readable) = catch_unwind(AssertUnwindSafe(|| {
-        let mut folders: Vec<PathBuf> = plain_folders_beside(&tops).into_iter().filter(|f| inside_only(f)).collect();
-        let mut seen: HashSet<_> = folders.iter().map(|p| path_key(p)).collect();
-        folders.extend(extra.into_iter().filter(|p| inside_only(p) && seen.insert(path_key(p))));
-        let readable: Vec<PathBuf> = tops.iter().filter(|t| may_read_repository(t)).cloned().collect();
-        let (content, complete) = content_copies(&folders, &readable, CONTENT_LIMIT);
-        (content, complete, folders, readable)
-    }))
-    .unwrap_or_default();
-    let semantic = model.and_then(|model| {
-        if cancel.is_cancelled() { return None; }
+    let content_complete = evidence.complete;
+    let content = evidence.copies;
+    let semantic = if evidence.signatures.is_empty() {
+        None
+    } else {
         step("Comparing projects with EmbeddingGemma 2…", 0.92);
         let projects: Vec<_> = readable.into_iter()
             .filter(|p| index.group_of(p).is_none() || references.contains(&path_key(p))).collect();
-        let result = catch_unwind(AssertUnwindSafe(|| semantic::review(&model, &projects, &folders, &content, cancel)))
+        let result = catch_unwind(AssertUnwindSafe(|| semantic::review(&projects, evidence.signatures, &content, cancel)))
             .unwrap_or(Err(semantic::FAILED));
         match result {
             Ok(review) => {
-                if review.limited && !warnings.iter().any(|w| w == semantic::LIMIT) { warnings.push(semantic::LIMIT.into()); }
+                if review.limited { warnings.push(semantic::LIMIT.into()); }
                 if !review.cache_saved { warnings.push("EmbeddingGemma could not save its local cache.".into()); }
                 Some(review)
             }
             Err(message) => { warnings.push(message.into()); None }
         }
-    });
+    };
 
     // 6. The relations of each project's repository, a few at a time, with a time of their own: reading the
     // identities never leaves the projects with none.
@@ -271,7 +265,7 @@ fn find(scan: &DevScan, settings: &Settings, step: &dyn Fn(&str, f32), identitie
     for s in &mut scans {
         s.items.retain(|i| i.path.as_ref().is_none_or(|p| inside_only(p)));
     }
-    let complete = index_complete && content_complete && looked == tops.len();
+    let complete = candidates.complete && index_complete && content_complete && looked == tops.len();
     Relations { scans, semantic, warnings, complete, elapsed_ms: 0, projects: tops.len(), looked }
 }
 
@@ -291,17 +285,31 @@ fn last_activity(report: &ProjectReport) -> i64 {
     report.last_activity_ms.unwrap_or(i64::MIN)
 }
 
-/// Where the bounded walk looks when the disk index gave nothing: `--only-root`'s folder; every fixed drive and the home
-/// when Analyze looks at every drive; else the extra folders and the folders that hold the projects.
-fn walk_roots(settings: &Settings, tops: &[PathBuf]) -> Vec<(PathBuf, usize)> {
+/// One set of search roots. A project can be deeper than the drive walk reaches.
+fn walk_roots(scan: &DevScan, settings: &Settings, tops: &[PathBuf]) -> Vec<(PathBuf, usize)> {
+    let only = settings.only_root.as_deref().map(path_key);
+    let mut roots: Vec<_> = tops.iter().filter_map(|t| t.parent())
+        .filter(|p| only.as_deref().is_none_or(|o| key_within(&path_key(p), o)))
+        .map(|p| (p.to_path_buf(), 1)).collect();
     if let Some(only) = &settings.only_root {
-        return vec![(only.clone(), 3)];
+        roots.push((only.clone(), 4));
+        return roots;
+    }
+    if settings.scan_roots {
+        roots.extend(settings.roots.iter().cloned().map(|p| (p, 4)));
     }
     if settings.all_drives {
-        let home = std::env::var_os("USERPROFILE").filter(|v| !v.is_empty()).map(PathBuf::from);
-        return xiox_disktree::fixed_drives().iter().map(|d| (d.root(), 3)).chain(home.map(|h| (h, 3))).collect();
+        roots.push((std::env::temp_dir(), 3));
+        if let Some(home) = std::env::var_os("USERPROFILE") {
+            roots.push((PathBuf::from(home), 3));
+        }
+        roots.extend(scan.drives.iter().map(|d| (d.root(), 3)));
     }
-    settings.roots.iter().map(|r| (r.clone(), 3)).chain(tops.iter().filter_map(|t| t.parent()).map(|p| (p.to_path_buf(), 1))).collect()
+    roots.extend(scan.projects.iter().filter(|p| !p.git.is_repo).map(|p| (p.root.clone(), 0)));
+    if settings.session_projects {
+        roots.extend(scan.session_roots.iter().cloned().map(|p| (p, 0)));
+    }
+    roots
 }
 
 #[cfg(test)]
@@ -389,7 +397,6 @@ mod tests {
             all_drives: false,
             layout: xiox_model::ProjectLayout::Tree,
             copy_share: xiox_model::DEFAULT_COPY_SHARE,
-            embedding_gemma: false,
             only_root: None,
         }
     }

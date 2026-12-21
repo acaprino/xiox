@@ -38,7 +38,6 @@ fn main() {
         all_drives: false,
         layout: ProjectLayout::Tree,
         copy_share: xiox_model::DEFAULT_COPY_SHARE,
-        embedding_gemma: false,
         only_root: None,
     };
 
