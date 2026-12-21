@@ -30159,6 +30159,12 @@
             "enabled": true
           },
           {
+            "kind": "text",
+            "text": "Copies uses local EmbeddingGemma 2 automatically for similar folders. Suggestions are read-only.",
+            "tone": "info",
+            "hint": null
+          },
+          {
             "kind": "choice",
             "id": "removeMode",
             "label": "Deletion",
@@ -30330,6 +30336,12 @@
             "min": 30,
             "max": 100,
             "enabled": false
+          },
+          {
+            "kind": "text",
+            "text": "Copies uses local EmbeddingGemma 2 automatically for similar folders. Suggestions are read-only.",
+            "tone": "info",
+            "hint": null
           },
           {
             "kind": "choice",
@@ -30506,6 +30518,12 @@
             "min": 30,
             "max": 100,
             "enabled": true
+          },
+          {
+            "kind": "text",
+            "text": "Copies uses local EmbeddingGemma 2 automatically for similar folders. Suggestions are read-only.",
+            "tone": "info",
+            "hint": null
           },
           {
             "kind": "choice",
@@ -31074,6 +31092,12 @@
             "enabled": true
           },
           {
+            "kind": "text",
+            "text": "Copies uses local EmbeddingGemma 2 automatically for similar folders. Suggestions are read-only.",
+            "tone": "info",
+            "hint": null
+          },
+          {
             "kind": "choice",
             "id": "removeMode",
             "label": "Deletion",
@@ -31441,6 +31465,12 @@
             "enabled": true
           },
           {
+            "kind": "text",
+            "text": "Copies uses local EmbeddingGemma 2 automatically for similar folders. Suggestions are read-only.",
+            "tone": "info",
+            "hint": null
+          },
+          {
             "kind": "choice",
             "id": "removeMode",
             "label": "Deletion",
@@ -31806,6 +31836,12 @@
             "min": 30,
             "max": 100,
             "enabled": true
+          },
+          {
+            "kind": "text",
+            "text": "Copies uses local EmbeddingGemma 2 automatically for similar folders. Suggestions are read-only.",
+            "tone": "info",
+            "hint": null
           },
           {
             "kind": "choice",
@@ -32331,6 +32367,12 @@
             "min": 30,
             "max": 100,
             "enabled": false
+          },
+          {
+            "kind": "text",
+            "text": "Copies uses local EmbeddingGemma 2 automatically for similar folders. Suggestions are read-only.",
+            "tone": "info",
+            "hint": null
           },
           {
             "kind": "choice",
@@ -32944,6 +32986,12 @@
             "min": 30,
             "max": 100,
             "enabled": false
+          },
+          {
+            "kind": "text",
+            "text": "Copies uses local EmbeddingGemma 2 automatically for similar folders. Suggestions are read-only.",
+            "tone": "info",
+            "hint": null
           },
           {
             "kind": "choice",
@@ -33564,6 +33612,12 @@
             "enabled": false
           },
           {
+            "kind": "text",
+            "text": "Copies uses local EmbeddingGemma 2 automatically for similar folders. Suggestions are read-only.",
+            "tone": "info",
+            "hint": null
+          },
+          {
             "kind": "choice",
             "id": "removeMode",
             "label": "Deletion",
@@ -33735,6 +33789,12 @@
             "min": 30,
             "max": 100,
             "enabled": false
+          },
+          {
+            "kind": "text",
+            "text": "Copies uses local EmbeddingGemma 2 automatically for similar folders. Suggestions are read-only.",
+            "tone": "info",
+            "hint": null
           },
           {
             "kind": "choice",
@@ -33933,6 +33993,12 @@
             "min": 30,
             "max": 100,
             "enabled": false
+          },
+          {
+            "kind": "text",
+            "text": "Copies uses local EmbeddingGemma 2 automatically for similar folders. Suggestions are read-only.",
+            "tone": "info",
+            "hint": null
           },
           {
             "kind": "choice",

@@ -1521,7 +1521,11 @@ fn dev_view_without_a_scan_and_while_scanning() {
         action(&v, "clean").label,
         clean_button(Section::Projects, 0)
     );
-    assert_eq!(v.options.len(), 7, "layout, days, share of the copies, deletion, the Recycle Bin note, scan roots, folders: no error text");
+    assert_eq!(v.options.len(), 8, "layout, days, share, model note, deletion, Recycle Bin note, scan roots, folders");
+    assert!(matches!(&v.options[3], OptionView::Text { text, tone: Tone::Info, .. }
+        if text.contains("EmbeddingGemma 2 automatically")));
+    assert!(matches!(&st.view(true).options[3], OptionView::Text { text, tone: Tone::Info, .. }
+        if text.contains("without administrator rights")));
 
     // A failure to start leaves the reason on screen.
     st.error = Some("The job was interrupted by an internal error.".into());
