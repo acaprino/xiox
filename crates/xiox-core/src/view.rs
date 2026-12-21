@@ -425,6 +425,7 @@ pub enum DriveScanKind {
     Logs,
     Caches,
     ReviewOnly,
+    DiskSage,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]

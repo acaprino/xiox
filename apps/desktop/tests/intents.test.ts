@@ -18,6 +18,8 @@ test('full-disk options and file review pages map to unified Cleanup intents', (
   assert.deepEqual(optionIntent('cleanup', toggle('driveLogs'), false), { kind: 'setDriveType', target: 'logs', on: false });
   assert.deepEqual(optionIntent('cleanup', toggle('driveCaches'), true), { kind: 'setDriveType', target: 'caches', on: true });
   assert.deepEqual(optionIntent('cleanup', toggle('driveReviewOnly'), true), { kind: 'setDriveType', target: 'reviewOnly', on: true });
+  assert.deepEqual(optionIntent('cleanup', toggle('driveDiskSage'), true), { kind: 'setDriveType', target: 'diskSage', on: true });
+  assert.equal(optionIntent('developers', toggle('driveDiskSage'), true), null);
   assert.deepEqual(toggleIntent('cleanup', 'drive:1:0'), { kind: 'toggle', row: 'drive:1:0' });
   assert.deepEqual(buttonIntent('cleanup', 'previousFiles'), { kind: 'reviewPage', next: false });
   assert.deepEqual(buttonIntent('cleanup', 'nextFiles'), { kind: 'reviewPage', next: true });

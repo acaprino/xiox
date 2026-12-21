@@ -403,6 +403,10 @@ impl CleanupState {
                             .to_lowercase()
                             .contains(&query)
                         || group.kind.matches(&query)
+                        || group.review.as_ref().is_some_and(|review| {
+                            review.summary.to_lowercase().contains(&query)
+                                || review.examples.iter().any(|path| path.to_lowercase().contains(&query))
+                        })
                         || group.files.iter().any(|file| {
                             file.path.to_string_lossy().to_lowercase().contains(&query)
                         }))
@@ -449,7 +453,9 @@ impl CleanupState {
                 "Select at least one file type in Options to scan local fixed drives.".to_string(),
             )
         } else if self.busy() && self.clean_view == CleanView::Analyzed {
-            if self.clean_text.starts_with("Scanning ") {
+            if self.clean_text.starts_with("DiskSage ") {
+                ("Reviewing potential junk", self.clean_text.clone())
+            } else if self.clean_text.starts_with("Scanning ") {
                 ("Scanning local fixed drives", self.clean_text.clone())
             } else {
                 (
@@ -468,6 +474,8 @@ impl CleanupState {
                 "Full-disk scan stopped early",
                 "Run Analyze again to scan the remaining drives.".to_string(),
             )
+        } else if self.drive_prefs.disk_sage && matches!(self.drive_found.disk_sage, Some(Err(_))) {
+            ("DiskSage review incomplete", "See the scan notice for details.".into())
         } else if self.clean_view == CleanView::Analyzed && self.drive_ran {
             (
                 "No extra files found on local drives",
@@ -1033,6 +1041,13 @@ impl CleanupState {
                     enabled: sub_enabled,
                     hint: Some("Listed for inspection only; never selected for removal.".into()),
                 },
+                OptionView::Toggle {
+                    id: "driveDiskSage".into(),
+                    label: "Find potential junk with DiskSage".into(),
+                    on: self.drive_prefs.disk_sage,
+                    enabled: sub_enabled,
+                    hint: Some("Uses local metadata for matches at least 14 days old. Up to five new reviews per scan. Run without administrator rights. Suggestions cannot be selected for cleanup.".into()),
+                },
             ]);
         }
         if self.natives.iter().any(|i| i.id == browserdb::COOKIES_ID) {
@@ -1290,6 +1305,13 @@ impl CleanupState {
             push(Tone::Error, text.into());
         }
         if self.global_enabled && self.drive_ran && self.drive_prefs.enabled {
+            if self.drive_prefs.disk_sage {
+                match &self.drive_found.disk_sage {
+                    Some(Ok(text)) => push(Tone::Info, text.clone()),
+                    Some(Err(text)) => push(Tone::Warn, text.clone()),
+                    None => {}
+                }
+            }
             let (kept, matched) = self.visible_drive_matches();
             if matched > kept.len() {
                 push(

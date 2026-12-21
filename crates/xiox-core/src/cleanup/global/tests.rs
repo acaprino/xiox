@@ -206,6 +206,7 @@ fn scan_filtered_respects_selected_types_and_deduplicates_covered_paths() {
         temporary: true,
         logs: false,
         caches: false,
+        disk_sage: false,
         review_only: false,
     };
     let temp_found = scan_filtered(
@@ -413,6 +414,8 @@ fn drive_scan_options_persist_while_drive_row_selections_do_not() {
 
     let mut state = state_for(scan_root).persisted(Store::at(pref_path.clone()));
     state.set_drive_type(DriveScanKind::Logs, false).unwrap();
+    assert!(!state.drive_prefs.disk_sage);
+    state.set_drive_type(DriveScanKind::DiskSage, true).unwrap();
     state
         .set_drive_type(DriveScanKind::ReviewOnly, true)
         .unwrap();
@@ -428,6 +431,7 @@ fn drive_scan_options_persist_while_drive_row_selections_do_not() {
     .persisted(Store::at(pref_path.clone()));
     assert!(!reloaded.drive_prefs.enabled);
     assert!(!reloaded.drive_prefs.logs);
+    assert!(reloaded.drive_prefs.disk_sage);
     assert!(reloaded.drive_prefs.review_only);
     assert!(reloaded.drive_prefs.temporary);
     assert!(reloaded.drive_prefs.caches);
@@ -470,6 +474,7 @@ fn deselected_extensions_inside_matching_folders_are_excluded() {
         temporary: true,
         logs: false,
         caches: true,
+        disk_sage: false,
         review_only: false,
     };
     let found = scan_filtered(
@@ -499,6 +504,7 @@ fn deselected_extensions_inside_matching_folders_are_excluded() {
         temporary: false,
         logs: false,
         caches: true,
+        disk_sage: false,
         review_only: false,
     };
     let cache_found = scan_filtered(
@@ -566,6 +572,7 @@ fn unselectable_groups_are_filtered_when_review_only_is_off_and_show_accurate_re
         files: Vec::new(),
         system_area: true,
         unverified: 0,
+        review: None,
         limited_bytes: None,
     };
     let sys_row = drive_row("drive:1:0".into(), &sys_group, false, true);
@@ -584,6 +591,7 @@ fn unselectable_groups_are_filtered_when_review_only_is_off_and_show_accurate_re
         files: Vec::new(),
         system_area: false,
         unverified: 1,
+        review: None,
         limited_bytes: None,
     };
     let unverified_row = drive_row("drive:1:1".into(), &unverified_group, false, true);
@@ -647,6 +655,7 @@ fn selected_drive_rows_beyond_200_cap_stay_visible_and_clear_on_select_all_false
                     }],
                     system_area: false,
                     unverified: 0,
+                    review: None,
                     limited_bytes: None,
                 }
             })
@@ -709,6 +718,7 @@ fn mixed_confirmation_shows_drive_files_on_page_one_before_catalog_rows() {
             }],
             system_area: false,
             unverified: 0,
+            review: None,
             limited_bytes: None,
         }],
         ..Scan::default()
@@ -738,6 +748,7 @@ fn the_drive_filter_narrows_the_folders_and_keeps_what_is_ticked() {
         }],
         system_area: false,
         unverified: 0,
+        review: None,
         limited_bytes: None,
     };
     let mut state = state_for(PathBuf::from(r"D:\Empty"));
@@ -788,6 +799,40 @@ fn the_drive_filter_narrows_the_folders_and_keeps_what_is_ticked() {
 }
 
 #[test]
+fn disk_sage_reports_are_visible_but_never_selectable_even_by_row_id() {
+    let mut state = state_for(PathBuf::from(r"D:\Empty"));
+    state.set_drive_type(DriveScanKind::DiskSage, true).unwrap();
+    state.clean_view = CleanView::Analyzed;
+    state.drive_scan_id = 7;
+    state.drive_ran = true;
+    state.drive_found.groups.push(Group {
+        folder: PathBuf::from(r"D:\OldScratch"),
+        kind: Kind::Potential,
+        count: 1,
+        bytes: 42,
+        files: Vec::new(),
+        review: Some(super::disksage::Review {
+            summary: "Check ownership".into(),
+            examples: vec![r"D:\OldScratch\one.cache".into()],
+        }),
+        system_area: false,
+        unverified: 0,
+        limited_bytes: None,
+    });
+    let id = "drive:7:0";
+    let row = state.view(false).rows.into_iter().find(|r| r.id == id).unwrap();
+    assert!(!row.enabled);
+    assert_eq!(row.check, Check::None);
+    assert_eq!(row.why.as_deref(), Some("Check ownership"));
+    assert_eq!(row.lines, [r"D:\OldScratch\one.cache"]);
+    assert!(state.toggle(id).is_err());
+    let _ = state.select_all(true);
+    assert!(state.drive_selected.is_empty());
+    state.set_drive_type(DriveScanKind::DiskSage, false).unwrap();
+    assert!(!state.view(false).rows.iter().any(|r| r.id == id));
+}
+
+#[test]
 fn disabling_drive_options_prunes_selections_and_hides_rows() {
     let mut state = state_for(PathBuf::from(r"D:\Empty"));
     state.clean_view = CleanView::Analyzed;
@@ -807,6 +852,7 @@ fn disabling_drive_options_prunes_selections_and_hides_rows() {
                 }],
                 system_area: false,
                 unverified: 0,
+                review: None,
                 limited_bytes: None,
             },
             Group {
@@ -821,6 +867,7 @@ fn disabling_drive_options_prunes_selections_and_hides_rows() {
                 }],
                 system_area: false,
                 unverified: 0,
+                review: None,
                 limited_bytes: None,
             },
         ],

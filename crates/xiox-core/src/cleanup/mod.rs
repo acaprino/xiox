@@ -479,7 +479,7 @@ impl CleanupState {
             if self.clean_view == CleanView::Analyzed && !self.drive_selected.is_empty() {
                 let groups = self.drive_selected.iter().filter_map(|&i| {
                     let group = self.drive_found.groups.get_mut(i)?;
-                    (!group.files.is_empty()).then(|| global::CleanGroup {
+                    group.selectable().then(|| global::CleanGroup {
                         folder: group.folder.clone(),
                         kind_label: group.kind.label(),
                         files: std::mem::take(&mut group.files),
@@ -1035,7 +1035,7 @@ impl CleanupState {
                         .drive_found
                         .groups
                         .get(i)
-                        .is_some_and(|g| self.drive_prefs.includes(g.kind) && !g.files.is_empty())
+                        .is_some_and(|g| self.drive_prefs.includes(g.kind) && g.selectable())
             })
     }
 
@@ -1941,12 +1941,20 @@ fn real_job(job: CleanJob, outbox: Outbox<CleanMsg>) {
                 covered: &covered,
                 hints: &hints,
             };
-            let found = search.run(&drive_roots, |part, folder| {
+            let mut found = search.run(&drive_roots, |part, folder| {
                 outbox.send(CleanMsg::Progress(
                     format!("Scanning {}", folder.display()),
-                    0.7 + 0.3 * part,
+                    0.7 + (if prefs.disk_sage { 0.2 } else { 0.3 }) * part,
                 ));
             });
+            if prefs.disk_sage && !cancel.load(Ordering::Relaxed) {
+                found.review_with_disk_sage(&cancel, |done, total| {
+                    outbox.send(CleanMsg::Progress(
+                        format!("DiskSage · Reviewing group {} of {total}", done + 1),
+                        0.9 + 0.1 * done as f32 / total as f32,
+                    ));
+                });
+            }
             drives = Some(found.effort);
             outbox.send(CleanMsg::DriveScanned(found));
         }

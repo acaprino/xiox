@@ -3,6 +3,7 @@
 //! selections, bulk select-all, «Don't ask again» and automatic cleaning, and delete only
 //! files whose identity was verified during the current analysis.
 
+mod disksage;
 pub(crate) mod hints;
 pub(crate) mod names;
 pub(crate) mod scan;
@@ -165,8 +166,9 @@ pub(crate) fn verified_bytes(group: &Group) -> u64 {
 }
 
 pub(crate) fn row(id: String, group: &Group, selected: bool, available: bool) -> RowView {
-    let in_preview = !group.files.is_empty();
-    let reason = group.kind.review_only().map(str::to_string).or_else(|| {
+    let in_preview = group.selectable();
+    let reason = group.review.as_ref().map(|r| r.summary.clone())
+        .or_else(|| group.kind.review_only().map(str::to_string)).or_else(|| {
         (!in_preview).then(|| {
             if group.limited_bytes.is_some() {
                 "Verification limit reached. These files were counted but cannot be selected.".into()
@@ -212,12 +214,17 @@ pub(crate) fn row(id: String, group: &Group, selected: bool, available: bool) ->
         ),
         ("automatic cleaning".into(), "Manual only".into()),
     ];
-    let lines = group
+    let mut lines = group
         .files
         .iter()
         .take(30)
         .map(|file| file.path.display().to_string())
         .collect::<Vec<_>>();
+    if let Some(review) = &group.review {
+        detail.push(("DiskSage".into(), review.summary.clone()));
+        detail.push(("examples".into(), format!("{} of {} matches", review.examples.len(), group.count)));
+        lines.clone_from(&review.examples);
+    }
     if group.files.len() > lines.len() {
         detail.push((
             "preview".into(),

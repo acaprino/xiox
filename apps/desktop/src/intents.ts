@@ -9,6 +9,7 @@ const DRIVE_OPTION_TYPES: Readonly<Record<string, DriveScanKind>> = {
   driveLogs: 'logs',
   driveCaches: 'caches',
   driveReviewOnly: 'reviewOnly',
+  driveDiskSage: 'diskSage',
 };
 
 /** Top bar action ids. `focus` is the focused row id, used by Storage's read-only row actions and by the program or install Programs acts on. */

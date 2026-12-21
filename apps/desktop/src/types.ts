@@ -70,7 +70,7 @@ export interface SectionView {
 }
 export interface CmdError { kind: 'refused' | 'failed'; message: string }
 
-export type DriveScanKind = 'temporary' | 'logs' | 'caches' | 'reviewOnly';
+export type DriveScanKind = 'temporary' | 'logs' | 'caches' | 'reviewOnly' | 'diskSage';
 export type CleanupIntent =
   | { kind: 'toggle'; row: string } | { kind: 'selectAll'; on: boolean } | { kind: 'setOnlyOld'; on: boolean }
   | { kind: 'setHideEmpty'; on: boolean } | { kind: 'setDriveScan'; on: boolean }
