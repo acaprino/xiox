@@ -76,6 +76,7 @@ export type CleanupIntent =
   | { kind: 'setHideEmpty'; on: boolean } | { kind: 'setDriveScan'; on: boolean }
   | { kind: 'setDriveType'; target: DriveScanKind; on: boolean }
   | { kind: 'search'; text: string } | { kind: 'setDrive'; letter: string | null } | { kind: 'analyze' }
+  | { kind: 'analyzeAndClean' }
   | { kind: 'openConfirm' } | { kind: 'setAck'; on: boolean } | { kind: 'setRemember'; on: boolean }
   | { kind: 'reviewPage'; next: boolean } | { kind: 'confirm' }
   | { kind: 'closeDialog' } | { kind: 'cancel' } | { kind: 'openKeepList' } | { kind: 'refreshProcesses' };

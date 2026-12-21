@@ -445,6 +445,7 @@ pub enum CleanupIntent {
     /// The drive whose «All drives» folders the list shows; `None` shows every drive's.
     SetDrive { letter: Option<char> },
     Analyze,
+    AnalyzeAndClean,
     OpenConfirm,
     SetAck { on: bool },
     SetRemember { on: bool },

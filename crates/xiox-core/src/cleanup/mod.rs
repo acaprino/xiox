@@ -140,6 +140,8 @@ pub struct CleanupState {
     only_old: bool,
     hide_empty: bool,
     pub(crate) clean_job: Option<Receiver<CleanMsg>>,
+    /// Only the analysis started by «Analyze & clean» may launch a second job.
+    clean_after_analysis: Option<SharedNotifier>,
     clean_text: String,
     clean_progress: f32,
     found: Vec<Option<cleaner::Found>>,
@@ -275,6 +277,7 @@ impl CleanupState {
             only_old: true,
             hide_empty: true,
             clean_job: None,
+            clean_after_analysis: None,
             clean_text: String::new(),
             clean_progress: 0.0,
             found: vec![None; n],
@@ -456,9 +459,6 @@ impl CleanupState {
     }
 
     pub fn start(&mut self, also_clean: bool, notifier: SharedNotifier) {
-        if !also_clean {
-            self.processes = rules::Processes::current();
-        }
         let (cats, dynamic, natives): (Vec<usize>, _, _) = if also_clean {
             (
                 (0..self.clean_sel.len())
@@ -607,6 +607,12 @@ impl CleanupState {
             CleanEnd::Done
         };
         self.clean_end = Some(end);
+        if let Some(notifier) = self.clean_after_analysis.take() {
+            if self.analysis_ready() && self.direct_selection().is_ok() {
+                self.start(true, notifier);
+                return;
+            }
+        }
         if self.catalog_changed && self.clean_view == CleanView::Analyzed {
             self.release();
             return;
@@ -660,6 +666,10 @@ impl CleanupState {
 
     pub(crate) fn cleaning(&self) -> bool {
         self.clean_view == CleanView::Cleaned
+    }
+
+    pub(crate) fn will_clean(&self) -> bool {
+        self.clean_after_analysis.is_some()
     }
 
     pub(crate) fn enable_global_search(mut self) -> Self {
@@ -1270,14 +1280,49 @@ impl CleanupState {
         self.rules.is_none() && self.rules_rx.is_some()
     }
 
-    /// «Analyze»: scans all present items read-only (including unticked, Caution, and running apps),
-    /// nothing deleted. A report on screen is replaced.
-    pub fn analyze(&mut self, notifier: SharedNotifier) -> Result<(), String> {
+    fn check_analysis(&self) -> Result<(), String> {
         self.unlocked()?;
         if self.loading_rules() {
             return Err("Loading cleanup rules. Wait for Analyze to become available.".into());
         }
+        Ok(())
+    }
+
+    /// «Analyze»: scans all present items read-only (including unticked, Caution, and running apps),
+    /// nothing deleted. A report on screen is replaced.
+    pub fn analyze(&mut self, notifier: SharedNotifier) -> Result<(), String> {
+        self.check_analysis()?;
+        self.refresh_processes();
         self.start(false, notifier);
+        Ok(())
+    }
+
+    fn direct_selection(&self) -> Result<(), &'static str> {
+        if !self.any_selected() {
+            return Err(NOTHING);
+        }
+        if self.always_confirm()
+            || self.selected_natives().any(|item| {
+                (item.warning.is_some() || item.needs_preview) && self.processes.native_blocked(item).is_none()
+            })
+            || self.selected_rule_options().any(|(c, o)| {
+                o.warning.is_some() && self.processes.blocked(c, o).is_none()
+            })
+        {
+            return Err("Some selected items require review. Use Analyze, then Clean.");
+        }
+        Ok(())
+    }
+
+    pub(crate) fn analyze_and_clean(&mut self, notifier: SharedNotifier) -> Result<(), String> {
+        self.check_analysis()?;
+        if self.clean_view == CleanView::Cleaned {
+            return Err(REPORT_OPEN.into());
+        }
+        self.direct_selection()?;
+        // Keep the process snapshot that determined the visible ticks. Workers recheck before deletion.
+        self.start(false, notifier.clone());
+        self.clean_after_analysis = Some(notifier);
         Ok(())
     }
 

@@ -130,6 +130,9 @@ export function disabledReason(view: SectionView, action: ActionView): string | 
   if (action.enabled || view.dialog !== null) return null;
   if (view.job !== null) return `Wait for “${view.job.label}” to finish, or cancel it.`;
   const start = view.actions.find((a) => START_ACTIONS.has(a.id) && a.enabled);
+  if (action.id === 'analyzeAndClean') {
+    return start ? 'Select at least one item and untick items that require review.' : 'Wait for cleanup rules to load.';
+  }
   if (view.section === 'storage' && (action.id === 'open' || action.id === 'addDev')) {
     return start ? `Run “${start.label}” first.` : 'Select an item first.';
   }

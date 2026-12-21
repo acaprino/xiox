@@ -181,6 +181,7 @@ fn apply(st: &mut CleanupState, intent: CleanupIntent) -> Result<(), String> {
         // later steps tick.
         CleanupIntent::Search { .. } | CleanupIntent::SetDrive { .. } => Ok(()),
         CleanupIntent::Analyze => st.analyze(notifier()),
+        CleanupIntent::AnalyzeAndClean => st.analyze_and_clean(notifier()),
         CleanupIntent::OpenConfirm => st.request_clean(),
         CleanupIntent::SetAck { on } => st.set_ack(on),
         CleanupIntent::SetRemember { on } => st.set_remember(on),

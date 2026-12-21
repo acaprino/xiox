@@ -29,6 +29,10 @@ test('full-disk options and file review pages map to unified Cleanup intents', (
 test('actions, buttons and options map to their section\'s intent', () => {
   // Top bar actions.
   assert.deepEqual(actionIntent('cleanup', 'analyze'), { kind: 'analyze' });
+  assert.deepEqual(actionIntent('cleanup', 'analyzeAndClean'), { kind: 'analyzeAndClean' });
+  for (const other of ['developers', 'programs', 'storage', 'registry'] as const) {
+    assert.equal(actionIntent(other, 'analyzeAndClean'), null);
+  }
   assert.deepEqual(actionIntent('developers', 'analyze'), { kind: 'analyze' });
   assert.deepEqual(actionIntent('storage', 'analyze'), { kind: 'analyze' });
   assert.deepEqual(actionIntent('registry', 'scan'), { kind: 'scan' });

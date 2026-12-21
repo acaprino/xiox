@@ -100,6 +100,34 @@ test('analyze passes three ticks and lands on analyzed', () => {
   assert.deepEqual(model.tick(), [], 'nothing is pushed once the section is idle');
 });
 
+test('Analyze & clean runs both jobs once, with no review or confirmation in between', () => {
+  const model = fresh();
+  const direct = { kind: 'analyzeAndClean' } as const;
+  model.intent('cleanup', direct);
+  assert.equal(model.stateOf('cleanup'), 'idle', 'Cookies requires review');
+  const ready = model.intent('cleanup', { kind: 'toggle', row: 'native:cookies' });
+  const button = ready.actions.find((a) => a.id === direct.kind);
+  assert.ok(button?.enabled && !button.primary && button.key === null);
+  model.intent('cleanup', direct);
+  assert.equal(model.stateOf('cleanup'), 'analyzing');
+  for (const next of ['cleaning', 'report']) {
+    for (let i = 0; i < 4; i += 1) assert.equal(model.tick()[0]?.dialog, null);
+    assert.equal(model.stateOf('cleanup'), next);
+  }
+  assert.equal(model.view('cleanup').report?.cancelled, false);
+});
+
+test('cancelling direct analysis leaves the next Analyze read-only', () => {
+  const model = fresh();
+  model.intent('cleanup', { kind: 'toggle', row: 'native:cookies' });
+  model.intent('cleanup', { kind: 'analyzeAndClean' });
+  model.intent('cleanup', { kind: 'cancel' });
+  assert.equal(model.stateOf('cleanup'), 'interrupted');
+  model.intent('cleanup', { kind: 'analyze' });
+  for (let i = 0; i < 4; i += 1) model.tick();
+  assert.equal(model.stateOf('cleanup'), 'analyzed');
+});
+
 test('scan is the same job on its section and lands where the table says', () => {
   const model = fresh();
   model.intent('registry', { kind: 'scan' });

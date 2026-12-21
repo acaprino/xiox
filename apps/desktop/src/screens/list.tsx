@@ -19,6 +19,13 @@ import { useListRoom } from './hooks.ts';
 /** The least width of a column of words, in px: a short state («Merged into main») on one line, a sentence wraps inside it. */
 const CELL_MIN_WIDTH = 144;
 
+// Leave the rest to the path. Long reasons are also available in Details.
+const FOUND_AS = 'Found as';
+const LEFTOVER_WIDTHS = {
+  mid: { [FOUND_AS]: 240, Size: 104 },
+  wide: { [FOUND_AS]: 320, Size: 104 },
+};
+
 const sizeText = (row: RowView): string => (row.bytes !== null ? formatBytes(row.bytes) : (row.sizeText ?? '—'));
 
 /** The level as a badge: recommended is a success, caution a warning, optional the plain badge. */
@@ -103,7 +110,11 @@ function columnOf(c: Controller, view: SectionView, column: ColumnView, at: numb
       );
     } };
     // A table laid out by its content gives a column of words the width of its longest one: «has own work» went onto three lines.
-    case 'cell': return { ...common, minWidth: CELL_MIN_WIDTH, cell: (row) => <Text>{oneDate(row.cells[at] ?? '')}</Text> };
+    case 'cell': return {
+      ...common,
+      minWidth: CELL_MIN_WIDTH,
+      cell: (row) => <Text truncate={column.title === FOUND_AS}>{oneDate(row.cells[at] ?? '')}</Text>,
+    };
     case 'count': return { ...common, align: 'end', cell: (row) => <Text>{row.cells[at] ?? ''}</Text> };
     case 'level': return { ...common, cell: (row) => (row.level && row.kind !== 'group' ? <Level level={row.level} /> : null) };
     case 'size': return {
@@ -240,6 +251,7 @@ export function List({ c, view, rows }: { c: Controller; view: SectionView; rows
       aria-label={view.title}
       containerRef={element}
       columns={columns}
+      columnWidths={room !== 'narrow' && columns.some((col) => col.id === FOUND_AS) ? LEFTOVER_WIDTHS[room] : undefined}
       rows={rows}
       rowId={(row) => row.id}
       sort={sort}

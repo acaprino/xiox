@@ -2707,6 +2707,13 @@
         "warnings": [],
         "actions": [
           {
+            "id": "analyzeAndClean",
+            "label": "Analyze & clean",
+            "key": null,
+            "enabled": false,
+            "primary": false
+          },
+          {
             "id": "analyze",
             "label": "Analyze",
             "key": "a",
@@ -8749,6 +8756,13 @@
         "warnings": [],
         "actions": [
           {
+            "id": "analyzeAndClean",
+            "label": "Analyze & clean",
+            "key": null,
+            "enabled": false,
+            "primary": false
+          },
+          {
             "id": "analyze",
             "label": "Analyze",
             "key": "a",
@@ -12066,6 +12080,13 @@
         ],
         "warnings": [],
         "actions": [
+          {
+            "id": "analyzeAndClean",
+            "label": "Analyze & clean",
+            "key": null,
+            "enabled": false,
+            "primary": false
+          },
           {
             "id": "analyze",
             "label": "Analyze",
@@ -15407,6 +15428,13 @@
         ],
         "warnings": [],
         "actions": [
+          {
+            "id": "analyzeAndClean",
+            "label": "Analyze & clean",
+            "key": null,
+            "enabled": false,
+            "primary": false
+          },
           {
             "id": "analyze",
             "label": "Analyze",

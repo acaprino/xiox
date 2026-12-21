@@ -8,6 +8,7 @@ import { Empty, Note } from '@acaprino/sigrid/components';
 import { Button, Progress, Text } from '@acaprino/sigrid/primitives';
 import { Controller, type ViewId } from '../controller.ts';
 import { footerEntries } from '../commands.ts';
+import { actionIntent } from '../intents.ts';
 import { accentedAction, barActions, disabledReason } from '../policy.ts';
 import { shownRows } from '../state.ts';
 import { useXioxCommands } from './commands.tsx';
@@ -101,6 +102,17 @@ function Window() {
         <>
           {actions.map((action) => {
             const reason = disabledReason(view, action);
+            if (action.id === 'analyzeAndClean') {
+              return (
+                <Button
+                  key={action.id} variant="outline" tone="delete"
+                  disabled={!action.enabled || c.drivePending(view.section)}
+                  disabledReason={reason ?? undefined}
+                  title={reason === null ? 'Analyze, then permanently delete the selected items without confirmation.' : undefined}
+                  onAction={() => c.send(view.section, actionIntent(view.section, action.id))}
+                >{action.label}</Button>
+              );
+            }
             return (
               <Button
                 key={action.id}

@@ -1075,6 +1075,8 @@ impl CleanupState {
             "Cancelling…"
         } else if self.clean_view == CleanView::Cleaned {
             "Cleaning…"
+        } else if self.will_clean() {
+            "Analyzing before cleanup…"
         } else {
             "Analyzing…"
         };
@@ -1381,7 +1383,17 @@ impl CleanupState {
             enabled,
             primary,
         };
-        let mut v = vec![action("analyze", "Analyze".into(), "a", can_analyze, false)];
+        let mut v = Vec::new();
+        if !busy && self.clean_view != CleanView::Cleaned {
+            v.push(ActionView {
+                id: "analyzeAndClean".into(),
+                label: "Analyze & clean".into(),
+                key: None,
+                enabled: can_analyze && self.direct_selection().is_ok(),
+                primary: false,
+            });
+        }
+        v.push(action("analyze", "Analyze".into(), "a", can_analyze, false));
         if busy {
             let cancelling = self.cancelling();
             v.push(action(

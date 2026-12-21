@@ -165,6 +165,20 @@ try {
     await page.close();
   }
 
+  // Direct cleanup is an explicit button, separate from the keyboard's Analyze and Clean.
+  {
+    const page = await open(1280, 800);
+    const direct = page.getByRole('button', { name: 'Analyze & clean', exact: true });
+    expect(await direct.isDisabled(), 'direct cleanup accepts a Caution item');
+    await tick(page.getByRole('checkbox', { name: 'Cookies', exact: true }));
+    await direct.click();
+    expect(await sent(page, 'cleanup', 'analyzeAndClean'), 'direct cleanup did not ask for both jobs');
+    await page.evaluate(() => window.__xioxMock.pause(false));
+    await page.getByText('Cleanup done', { exact: true }).first().waitFor({ timeout: 5000 });
+    expect(!(await sent(page, 'cleanup', 'confirm')), 'the page confirmed a dialog automatically');
+    await page.close();
+  }
+
   // ---- Cleanup, end to end ------------------------------------------------------------------------------------------------------
   {
     const page = await open(1280, 800);
@@ -559,7 +573,17 @@ try {
     await confirm.click();
     await settle(page);
     expect(await sent(page, 'programs', 'confirm'), '«Uninstall Zapper» sent no confirm');
+    const leftovers = structuredClone(fixture.views.programs.review.rows);
+    const longNote = 'A folder matching the program name under its publisher (recorded at install)';
+    leftovers.find((row) => row.id === 'x:0').cells[0] = longNote;
+    await page.evaluate((rows) => window.__xioxMock.patch('programs', 'review', { rows }), leftovers);
     await go(page, 'programs', 'review');
+    const foundAs = page.getByRole('columnheader', { name: /Found as/ });
+    expect((await foundAs.boundingBox()).width >= 240, 'Found as is too narrow for leftover descriptions');
+    const long = page.getByRole('row', { name: /ProgramData\\Zapper/ }).first();
+    const short = page.getByRole('row', { name: /a shortcut to it/ }).first();
+    expect(Math.abs((await long.boundingBox()).height - (await short.boundingBox()).height) <= 1, 'Found as wrapped to a taller row');
+    expect(await long.getByTitle(longNote).count() === 1, 'the full Found as text is missing');
     await clear(page);
     await tick(page.getByRole('checkbox', { name: /ProgramData\\Zapper/ }).first());
     await settle(page);
