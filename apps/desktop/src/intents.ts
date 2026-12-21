@@ -78,6 +78,7 @@ export function optionIntent(s: SectionId, o: OptionView, value: boolean | numbe
     if (o.id === 'removeMode' && o.kind === 'choice' && (value === 'recycle' || value === 'permanent')) return { kind: 'setRemoveMode', mode: value };
     if (o.id === 'layout' && o.kind === 'choice' && (value === 'tree' || value === 'flat')) return { kind: 'setLayout', layout: value };
     if (o.id === 'scanRoots' && o.kind === 'toggle' && typeof value === 'boolean') return { kind: 'setScanRoots', on: value };
+    if (o.id === 'embeddingGemma' && o.kind === 'toggle' && typeof value === 'boolean') return { kind: 'setEmbeddingGemma', on: value };
     if (o.id === 'roots' && o.kind === 'list') {
       if (value === 'remove') return { kind: 'removeRoot' };
       if (value === null || typeof value === 'number') return { kind: 'selectRoot', index: value };

@@ -24,6 +24,7 @@ mod relations;
 mod repo_index;
 mod resolve;
 mod search;
+mod signature;
 
 #[cfg(test)]
 mod tests;
@@ -33,6 +34,7 @@ pub use clean::{
     clean_without_sessions, method_of, recycle_shortfall, select,
 };
 pub use content::{ContentCopy, content_copies, plain_folders_beside};
+pub use signature::{plain_projects_under, project_signature};
 pub use xiox_git::normalize_remote;
 pub use hint::{is_recommended, is_top_level, too_shallow};
 pub use history::{

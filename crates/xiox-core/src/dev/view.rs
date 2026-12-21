@@ -13,8 +13,7 @@ const PERMANENT: &str = "permanently";
 
 impl DevState {
     /// The whole section for the page. `rev` is 0: `Core` numbers the views it publishes.
-    /// (`admin` is not shown by this section: the status bar of the window says it.)
-    pub fn view(&self, _admin: bool) -> SectionView {
+    pub fn view(&self, admin: bool) -> SectionView {
         let busy = self.busy();
         let (selected, total, bytes) = self.selection();
         let rows = self.rows();
@@ -24,7 +23,7 @@ impl DevState {
             job: self.job_view(),
             status: self.status_view(selected, total, bytes),
             nav: self.nav_view(),
-            options: self.options_view(),
+            options: self.options_view(admin),
             title: self.section.name().to_string(),
             subtitle: self.subtitle(),
             columns: columns(self.section),
@@ -74,6 +73,7 @@ impl DevState {
         for letter in report_paths
             .chain(session_paths)
             .chain(copy_paths)
+            .chain(self.similar().map(|m| m.folder.as_path()))
             .filter_map(drive_letter)
             .chain(self.drive.0)
         {
@@ -139,10 +139,14 @@ impl DevState {
                     .filter(|i| self.copy_on_drive(i))
                     .collect();
                 let size = found.iter().filter_map(|i| i.bytes).sum();
+                let similar = self.similar().filter(|m| self.drive.includes(&m.folder)).count();
+                let suggestions = if similar == 0 { String::new() } else {
+                    format!(" · {} to review", plural(similar, "similar folder", "similar folders"))
+                };
                 (
                     "Analysis done".to_string(),
                     format!(
-                        "{} · {}{}",
+                        "{} · {}{suggestions}{}",
                         plural(found.len(), "copy", "copies"),
                         sys::fmt_size(size),
                         self.copies_time()
@@ -223,7 +227,7 @@ impl DevState {
         .collect()
     }
 
-    fn options_view(&self) -> Vec<OptionView> {
+    fn options_view(&self, admin: bool) -> Vec<OptionView> {
         let enabled = !self.busy() && self.confirm.is_none();
         let s = &self.settings;
         let mut v = vec![
@@ -256,6 +260,17 @@ impl DevState {
                 min: LEAST_COPY_SHARE,
                 max: 100,
                 enabled,
+            },
+            OptionView::Toggle {
+                id: "embeddingGemma".into(),
+                label: "Find similar working folders with EmbeddingGemma 2".into(),
+                on: s.embedding_gemma,
+                enabled: enabled && (!admin || s.embedding_gemma),
+                hint: Some(if admin {
+                    "Run Xiox without administrator rights to use the local model."
+                } else {
+                    "On the next analysis, compare module and declaration names locally on CPU. Suggestions are read-only."
+                }.into()),
             },
             OptionView::Choice {
                 id: "removeMode".into(),
@@ -302,6 +317,12 @@ impl DevState {
     fn subtitle(&self) -> String {
         if self.view != View::Scanned {
             return String::new();
+        }
+        if self.section == Section::Copies {
+            if let Some(review) = self.relations.as_ref().and_then(|r| r.semantic.as_ref()) {
+                return format!("EmbeddingGemma 2 compared {} and reused {}. Similar folders are for review only. Only verified clones can be selected.",
+                    plural(review.compared, "pair", "pairs"), plural(review.cached, "cached signature", "cached signatures"));
+            }
         }
         match self.section {
             Section::Projects => "Checking a project selects its recommended folders and reinstallable dependencies. Expand it to adjust the selection. Choose subprojects and Caution folders separately.",
@@ -564,6 +585,11 @@ impl DevState {
         self.relations.iter().flat_map(|r| r.scans.iter())
     }
 
+    fn similar(&self) -> impl Iterator<Item = &semantic::Similar> {
+        self.relations.iter().filter_map(|r| r.semantic.as_ref()).flat_map(|r| &r.matches)
+            .filter(move |m| m.history.is_none_or(|(found, sampled)| found * 100 < self.copy_share() * sampled))
+    }
+
     /// What `Copies` lists of a scan: the repositories that are the same, and the folders without git with at least the
     /// chosen share of files in the project's history (worktrees are their own category; a name alone is nothing).
     fn copy_item(&self, item: &xiox_project::Item) -> bool {
@@ -651,6 +677,35 @@ impl DevState {
                     ..blank_row(format!("c:{}", item.key), RowKind::Item)
                 });
             }
+        }
+        let head = "h:similar";
+        let mut similar = self.similar().filter(|m| self.drive.includes(&m.folder)).peekable();
+        if similar.peek().is_some() {
+            rows.push(RowView {
+                name: "Similar folders · review only".into(),
+                ..blank_row(head.into(), RowKind::Header)
+            });
+        }
+        for m in similar {
+            let mut detail = vec![
+                ("folder".into(), m.folder.display().to_string()),
+                ("project".into(), m.project.display().to_string()),
+                ("shared names".into(), m.common.join(", ")),
+                ("cosine similarity".into(), format!("{:.3}", m.cosine)),
+            ];
+            if let Some((found, sampled)) = m.history {
+                detail.push(("compared".into(), format!("{found} of {sampled} files are in the project's history")));
+            }
+            rows.push(RowView {
+                name: folder_name(&m.folder),
+                sub: Some(m.folder.display().to_string()),
+                cells: vec![format!("Similar to {}", folder_name(&m.project))],
+                parent: Some(head.into()),
+                enabled: false,
+                why: Some("Similarity alone cannot rule out unique work.".into()),
+                detail,
+                ..blank_row(format!("similar:{}", path_key(&m.folder)), RowKind::Item)
+            });
         }
         rows
     }

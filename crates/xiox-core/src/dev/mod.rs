@@ -32,6 +32,7 @@ mod copies;
 #[cfg(test)]
 pub(crate) mod intent_tests;
 mod relations;
+mod semantic;
 pub use copies::{
     COPIES_CATEGORY, COPIES_ONE_BY_ONE, COPY_CAUTION, COPY_DANGER, COPY_HOLDS_DANGER,
     COPY_WITHOUT_GIT,
@@ -936,6 +937,13 @@ impl DevState {
     pub fn set_copy_share(&mut self, percent: u32) -> Result<(), String> {
         self.editable()?;
         self.settings.copy_share = percent.clamp(xiox_model::LEAST_COPY_SHARE, 100);
+        self.save();
+        Ok(())
+    }
+
+    pub fn set_embedding_gemma(&mut self, on: bool) -> Result<(), String> {
+        self.editable()?;
+        self.settings.embedding_gemma = on;
         self.save();
         Ok(())
     }

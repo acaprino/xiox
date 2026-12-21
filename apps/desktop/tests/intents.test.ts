@@ -96,6 +96,9 @@ test('actions, buttons and options map to their section\'s intent', () => {
   assert.deepEqual(optionIntent('developers', layout, 'tree'), { kind: 'setLayout', layout: 'tree' });
   assert.equal(optionIntent('developers', layout, 'grid'), null);
   assert.deepEqual(optionIntent('developers', toggle('scanRoots'), true), { kind: 'setScanRoots', on: true });
+  assert.deepEqual(optionIntent('developers', toggle('embeddingGemma'), true), { kind: 'setEmbeddingGemma', on: true });
+  assert.equal(optionIntent('developers', toggle('embeddingGemma'), 'true'), null);
+  assert.equal(optionIntent('cleanup', toggle('embeddingGemma'), true), null);
   assert.deepEqual(optionIntent('developers', list('roots'), 1), { kind: 'selectRoot', index: 1 });
   assert.deepEqual(optionIntent('developers', list('roots'), null), { kind: 'selectRoot', index: null });
   assert.deepEqual(optionIntent('developers', list('roots'), 'remove'), { kind: 'removeRoot' });

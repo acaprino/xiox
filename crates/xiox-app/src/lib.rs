@@ -91,6 +91,7 @@ fn default_settings_for(home: Option<&Path>) -> Settings {
         all_drives: true,
         layout: ProjectLayout::Tree,
         copy_share: xiox_model::DEFAULT_COPY_SHARE,
+        embedding_gemma: false,
         only_root: None,
     }
 }
@@ -170,6 +171,8 @@ pub struct DevScan {
     pub sessions_failed: bool,
     /// The repositories the disk index saw (the folders that hold a `.git` folder); empty without the index.
     pub repo_roots: Vec<PathBuf>,
+    /// Session projects before filtering out those without build artifacts.
+    pub session_roots: Vec<PathBuf>,
 }
 
 /// How long an analysis may be used to clean projects and worktrees.
@@ -554,6 +557,7 @@ pub fn run_scan_cancellable(settings: &Settings, admin: bool, step: &dyn Fn(&str
         sessions,
         sessions_failed,
         repo_roots,
+        session_roots: plan.from_sessions.roots,
     })
 }
 

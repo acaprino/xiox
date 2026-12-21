@@ -694,6 +694,9 @@ pub struct Settings {
     /// From this share (per cent) of files in a project's history a folder without git is listed as a copy of it.
     #[serde(default = "default_copy_share")]
     pub copy_share: u32,
+    /// Compare local project signatures with the optional CPU model on the next Developers scan.
+    #[serde(default)]
+    pub embedding_gemma: bool,
     /// `--only-root <folder>`: Developers looks only inside this folder. Never written to the settings file.
     #[serde(skip)]
     pub only_root: Option<PathBuf>,

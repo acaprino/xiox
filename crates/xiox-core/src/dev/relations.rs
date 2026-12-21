@@ -1,5 +1,5 @@
-//! After Analyze: the copies of its projects: repositories anywhere on the PC, and folders without git beside the projects
-//! (`copies.rs` removes the clones the user ticks).
+//! After Analyze: repositories anywhere on the PC and folders without git. The optional similarity
+//! search adds candidates beyond adjacent folders. Only verified clones can be ticked.
 //!
 //! Every repository the scan saw (or, without the disk index, the bounded walk finds) gets its identity once, at most
 //! [`xiox_project::GIT_AT_ONCE`] git processes at a time, those of the projects first, within [`IDENTITIES_LIMIT`]; then the
@@ -8,6 +8,7 @@
 //! an error or a panic becomes a warning.
 
 use xiox_app::DevScan;
+use super::semantic;
 use xiox_model::{ProjectReport, Settings, normalize_path, path_key};
 use xiox_project::{
     ProjectScan, RelationsInput, RepoIndex, analyze_relations, config_origin, content_copies, keep_once, key_within, may_read_repository,
@@ -37,6 +38,7 @@ pub const FAILED: &str = "Worktrees and copies could not be looked for: internal
 #[derive(Clone, Debug, Default)]
 pub struct Relations {
     pub scans: Vec<ProjectScan>,
+    pub(super) semantic: Option<semantic::Review>,
     pub warnings: Vec<String>,
     /// Every repository got its identity, every folder was compared and every project was looked at in time.
     pub complete: bool,
@@ -153,15 +155,49 @@ fn find(scan: &DevScan, settings: &Settings, step: &dyn Fn(&str, f32), identitie
         references.insert(path_key(&index.repos[index.reference(&ours, &at)].root));
     }
 
-    // 5. The folders without git beside the projects, by what they hold.
+    // 5. Compare history first, including newly discovered folders. Model results stay outside ProjectScan.
+    if cancel.is_cancelled() { return Relations::default(); }
+    let mut warnings = Vec::new();
+    let mut extra = Vec::new();
+    let model = if settings.embedding_gemma && !tops.is_empty() {
+        step("Looking for working copies without Git…", 0.92);
+        match catch_unwind(AssertUnwindSafe(|| semantic::discover(scan, settings, cancel))) {
+            Ok(Ok((model, found, complete))) => {
+                extra = found;
+                if !complete { warnings.push(semantic::LIMIT.into()); }
+                Some(model)
+            }
+            Ok(Err(message)) => { warnings.push(message.into()); None }
+            Err(_) => { warnings.push(semantic::FAILED.into()); None }
+        }
+    } else { None };
     if cancel.is_cancelled() { return Relations::default(); }
     step("Comparing the folders without git…", 0.92);
-    let (content, content_complete) = catch_unwind(AssertUnwindSafe(|| {
-        let folders: Vec<PathBuf> = plain_folders_beside(&tops).into_iter().filter(|f| inside_only(f)).collect();
+    let (content, content_complete, folders, readable) = catch_unwind(AssertUnwindSafe(|| {
+        let mut folders: Vec<PathBuf> = plain_folders_beside(&tops).into_iter().filter(|f| inside_only(f)).collect();
+        let mut seen: HashSet<_> = folders.iter().map(|p| path_key(p)).collect();
+        folders.extend(extra.into_iter().filter(|p| inside_only(p) && seen.insert(path_key(p))));
         let readable: Vec<PathBuf> = tops.iter().filter(|t| may_read_repository(t)).cloned().collect();
-        content_copies(&folders, &readable, CONTENT_LIMIT)
+        let (content, complete) = content_copies(&folders, &readable, CONTENT_LIMIT);
+        (content, complete, folders, readable)
     }))
     .unwrap_or_default();
+    let semantic = model.and_then(|model| {
+        if cancel.is_cancelled() { return None; }
+        step("Comparing projects with EmbeddingGemma 2…", 0.92);
+        let projects: Vec<_> = readable.into_iter()
+            .filter(|p| index.group_of(p).is_none() || references.contains(&path_key(p))).collect();
+        let result = catch_unwind(AssertUnwindSafe(|| semantic::review(&model, &projects, &folders, &content, cancel)))
+            .unwrap_or(Err(semantic::FAILED));
+        match result {
+            Ok(review) => {
+                if review.limited && !warnings.iter().any(|w| w == semantic::LIMIT) { warnings.push(semantic::LIMIT.into()); }
+                if !review.cache_saved { warnings.push("EmbeddingGemma could not save its local cache.".into()); }
+                Some(review)
+            }
+            Err(message) => { warnings.push(message.into()); None }
+        }
+    });
 
     // 6. The relations of each project's repository, a few at a time, with a time of their own: reading the
     // identities never leaves the projects with none.
@@ -213,7 +249,6 @@ fn find(scan: &DevScan, settings: &Settings, step: &dyn Fn(&str, f32), identitie
     results.sort_by_key(|(at, _)| *at);
     let looked = results.len();
 
-    let mut warnings = Vec::new();
     if !index_complete {
         warnings.push(STOPPED.to_string());
     }
@@ -237,7 +272,7 @@ fn find(scan: &DevScan, settings: &Settings, step: &dyn Fn(&str, f32), identitie
         s.items.retain(|i| i.path.as_ref().is_none_or(|p| inside_only(p)));
     }
     let complete = index_complete && content_complete && looked == tops.len();
-    Relations { scans, warnings, complete, elapsed_ms: 0, projects: tops.len(), looked }
+    Relations { scans, semantic, warnings, complete, elapsed_ms: 0, projects: tops.len(), looked }
 }
 
 /// `others` with the likely copies first: those whose origin, as their config names it, is a project's origin or a
@@ -354,6 +389,7 @@ mod tests {
             all_drives: false,
             layout: xiox_model::ProjectLayout::Tree,
             copy_share: xiox_model::DEFAULT_COPY_SHARE,
+            embedding_gemma: false,
             only_root: None,
         }
     }

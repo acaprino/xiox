@@ -2055,6 +2055,7 @@ fn apply(st: &mut DevState, intent: DevIntent) -> Result<(), String> {
         }
         DevIntent::SetInactiveDays { days } => st.set_inactive_days(days),
         DevIntent::SetCopyShare { percent } => st.set_copy_share(percent),
+        DevIntent::SetEmbeddingGemma { on } => st.set_embedding_gemma(on),
         DevIntent::SetRemoveMode { mode } => st.set_remove_mode(mode.into()),
         DevIntent::SetLayout { layout } => st.set_layout(layout),
         DevIntent::SetScanRoots { on } => st.set_scan_roots(on),
@@ -2334,6 +2335,37 @@ fn with_copies() -> DevState {
     }));
     st.select_category(DevCategory::Copies).unwrap();
     st
+}
+
+#[test]
+fn semantic_rows_are_drive_filtered_and_cannot_enter_copy_selection() {
+    let mut st = with_copies();
+    assert!(!st.settings.embedding_gemma);
+    st.set_embedding_gemma(true).unwrap();
+    let r = Arc::make_mut(st.relations.as_mut().unwrap());
+    let folder = PathBuf::from(r"E:\Temp\snapshot");
+    let key = path_key(&folder);
+    r.semantic = Some(semantic::Review {
+        matches: vec![semantic::Similar {
+            folder, project: r.scans[0].project.root.clone(), cosine: 0.94,
+            common: vec!["campaign".into(), "schedule".into()], history: Some((4, 10)),
+        }],
+        compared: 1,
+        ..Default::default()
+    });
+    st.set_drive(Some('E')).unwrap();
+    let v = st.view(false);
+    assert!(v.options.iter().any(|o| matches!(o, OptionView::Toggle { id, on: true, .. } if id == "embeddingGemma")));
+    assert_eq!(v.rows.len(), 2);
+    let suggestion = &v.rows[1];
+    assert_eq!(suggestion.check, Check::None);
+    assert!(!suggestion.enabled);
+    assert!(suggestion.detail.iter().any(|(_, v)| v.contains("4 of 10")));
+    assert!(st.toggle(&suggestion.id).is_err());
+    assert!(st.toggle(&format!("c:{key}")).is_err());
+    assert_eq!(st.selection(), (0, 0, 0));
+    st.set_drive(Some('D')).unwrap();
+    assert_eq!(st.view(false).rows.len(), 5);
 }
 
 #[test]
