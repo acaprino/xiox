@@ -71,5 +71,8 @@
   ],
   "cache": [
     "~/AppData/Local/ms-playwright"
+  ],
+  "cacheKey": [
+    "package-lock.json"
   ]
 }
