@@ -3,6 +3,13 @@
 One section per release, newest first: `## <version>` and what changed for whoever uses the app. The section of the
 version the files hold is the release's notes on GitHub; the pull request into main is refused without it.
 
+## 0.11.0
+
+- Developers can find working folders without Git. The portable Windows package includes EmbeddingGemma 2 for discovery and offers DiskSage for reviewing possible leftovers in Cleanup.
+- Extract the entire ZIP and run Xiox normally to use the offline models. Both stay off when Xiox runs as administrator.
+- Cleanup can analyze and clean selected items in one action. Confirmation dialogs identify selected copies that will be left out.
+- Updated the desktop window and controls to Sigrid 0.0.83.
+
 ## 0.10.0
 
 - **Programs** shows each desktop program or Store app with its own icon when available. A package icon fills in when Windows has no usable image.
