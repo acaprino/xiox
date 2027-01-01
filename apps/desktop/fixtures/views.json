@@ -2707,6 +2707,13 @@
         "warnings": [],
         "actions": [
           {
+            "id": "analyzeAndClean",
+            "label": "Analyze & clean",
+            "key": null,
+            "enabled": false,
+            "primary": false
+          },
+          {
             "id": "analyze",
             "label": "Analyze",
             "key": "a",
@@ -8749,6 +8756,13 @@
         "warnings": [],
         "actions": [
           {
+            "id": "analyzeAndClean",
+            "label": "Analyze & clean",
+            "key": null,
+            "enabled": false,
+            "primary": false
+          },
+          {
             "id": "analyze",
             "label": "Analyze",
             "key": "a",
@@ -12066,6 +12080,13 @@
         ],
         "warnings": [],
         "actions": [
+          {
+            "id": "analyzeAndClean",
+            "label": "Analyze & clean",
+            "key": null,
+            "enabled": false,
+            "primary": false
+          },
           {
             "id": "analyze",
             "label": "Analyze",
@@ -15407,6 +15428,13 @@
         ],
         "warnings": [],
         "actions": [
+          {
+            "id": "analyzeAndClean",
+            "label": "Analyze & clean",
+            "key": null,
+            "enabled": false,
+            "primary": false
+          },
           {
             "id": "analyze",
             "label": "Analyze",
@@ -30131,6 +30159,12 @@
             "enabled": true
           },
           {
+            "kind": "text",
+            "text": "Copies uses local EmbeddingGemma 2 automatically for similar folders. Suggestions are read-only.",
+            "tone": "info",
+            "hint": null
+          },
+          {
             "kind": "choice",
             "id": "removeMode",
             "label": "Deletion",
@@ -30302,6 +30336,12 @@
             "min": 30,
             "max": 100,
             "enabled": false
+          },
+          {
+            "kind": "text",
+            "text": "Copies uses local EmbeddingGemma 2 automatically for similar folders. Suggestions are read-only.",
+            "tone": "info",
+            "hint": null
           },
           {
             "kind": "choice",
@@ -30478,6 +30518,12 @@
             "min": 30,
             "max": 100,
             "enabled": true
+          },
+          {
+            "kind": "text",
+            "text": "Copies uses local EmbeddingGemma 2 automatically for similar folders. Suggestions are read-only.",
+            "tone": "info",
+            "hint": null
           },
           {
             "kind": "choice",
@@ -31046,6 +31092,12 @@
             "enabled": true
           },
           {
+            "kind": "text",
+            "text": "Copies uses local EmbeddingGemma 2 automatically for similar folders. Suggestions are read-only.",
+            "tone": "info",
+            "hint": null
+          },
+          {
             "kind": "choice",
             "id": "removeMode",
             "label": "Deletion",
@@ -31413,6 +31465,12 @@
             "enabled": true
           },
           {
+            "kind": "text",
+            "text": "Copies uses local EmbeddingGemma 2 automatically for similar folders. Suggestions are read-only.",
+            "tone": "info",
+            "hint": null
+          },
+          {
             "kind": "choice",
             "id": "removeMode",
             "label": "Deletion",
@@ -31459,7 +31517,7 @@
           }
         ],
         "title": "Copies",
-        "subtitle": "Other copies of your repositories: clones, and folders without git that hold the same files. Look only: they are not cleaned from here yet.",
+        "subtitle": "Other copies of your repositories: clones, and folders without git that hold the same files. Choose each clone to remove by itself; folders without git are only listed.",
         "columns": [
           {
             "title": "Copy",
@@ -31500,7 +31558,7 @@
             "id": "c:d:\\work\\acme-api-copy",
             "kind": "item",
             "parent": "h:copies:D:\\Projects\\acme-api",
-            "check": "none",
+            "check": "off",
             "enabled": true,
             "name": "acme-api-copy",
             "sub": "D:\\Work\\acme-api-copy",
@@ -31594,7 +31652,7 @@
             "kind": "item",
             "parent": "h:copies:D:\\Projects\\shop",
             "check": "none",
-            "enabled": true,
+            "enabled": false,
             "name": "shop-old",
             "sub": "D:\\Projects\\shop-old",
             "level": "danger",
@@ -31603,8 +31661,8 @@
             ],
             "bytes": 41943040,
             "sizeText": null,
-            "muted": false,
-            "why": null,
+            "muted": true,
+            "why": "no git: it cannot be checked again right before deleting it, so it is only listed here",
             "detail": [
               [
                 "item",
@@ -31621,6 +31679,10 @@
               [
                 "level",
                 "Danger"
+              ],
+              [
+                "why",
+                "no git: it cannot be checked again right before deleting it, so it is only listed here"
               ]
             ],
             "lines": []
@@ -31677,12 +31739,19 @@
             "key": "a",
             "enabled": true,
             "primary": false
+          },
+          {
+            "id": "clean",
+            "label": "Remove",
+            "key": "Enter",
+            "enabled": false,
+            "primary": true
           }
         ],
         "search": null,
         "dialog": null,
         "report": null,
-        "footer": null,
+        "footer": "Selected in Copies: 0 B · 0 copies",
         "drives": [
           {
             "id": "C",
@@ -31767,6 +31836,12 @@
             "min": 30,
             "max": 100,
             "enabled": true
+          },
+          {
+            "kind": "text",
+            "text": "Copies uses local EmbeddingGemma 2 automatically for similar folders. Suggestions are read-only.",
+            "tone": "info",
+            "hint": null
           },
           {
             "kind": "choice",
@@ -32292,6 +32367,12 @@
             "min": 30,
             "max": 100,
             "enabled": false
+          },
+          {
+            "kind": "text",
+            "text": "Copies uses local EmbeddingGemma 2 automatically for similar folders. Suggestions are read-only.",
+            "tone": "info",
+            "hint": null
           },
           {
             "kind": "choice",
@@ -32905,6 +32986,12 @@
             "min": 30,
             "max": 100,
             "enabled": false
+          },
+          {
+            "kind": "text",
+            "text": "Copies uses local EmbeddingGemma 2 automatically for similar folders. Suggestions are read-only.",
+            "tone": "info",
+            "hint": null
           },
           {
             "kind": "choice",
@@ -33525,6 +33612,12 @@
             "enabled": false
           },
           {
+            "kind": "text",
+            "text": "Copies uses local EmbeddingGemma 2 automatically for similar folders. Suggestions are read-only.",
+            "tone": "info",
+            "hint": null
+          },
+          {
             "kind": "choice",
             "id": "removeMode",
             "label": "Deletion",
@@ -33696,6 +33789,12 @@
             "min": 30,
             "max": 100,
             "enabled": false
+          },
+          {
+            "kind": "text",
+            "text": "Copies uses local EmbeddingGemma 2 automatically for similar folders. Suggestions are read-only.",
+            "tone": "info",
+            "hint": null
           },
           {
             "kind": "choice",
@@ -33894,6 +33993,12 @@
             "min": 30,
             "max": 100,
             "enabled": false
+          },
+          {
+            "kind": "text",
+            "text": "Copies uses local EmbeddingGemma 2 automatically for similar folders. Suggestions are read-only.",
+            "tone": "info",
+            "hint": null
           },
           {
             "kind": "choice",

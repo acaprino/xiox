@@ -16,6 +16,7 @@ pub mod envpath;
 pub mod hibernate;
 #[cfg(test)]
 mod live_checks;
+mod local_model;
 pub mod native;
 pub mod netcreds;
 pub mod notify;

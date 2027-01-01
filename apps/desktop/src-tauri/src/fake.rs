@@ -242,12 +242,19 @@ fn tally(checks: &[Check]) -> Check {
 
 /// The check of every box row, counted again from the rows it covers (a parent row is not recounted:
 /// the engine's own figures stay).
-fn recount(rows: &mut [RowView]) {
+fn recount(view: &mut SectionView) {
+    let rows = &mut view.rows;
     for at in 0..rows.len() {
         if is_box(&rows[at]) {
             let checks: Vec<Check> = box_rows(rows, at).iter().map(|&i| rows[i].check).collect();
             rows[at].check = tally(&checks);
         }
+    }
+    if let Some(direct) = view.actions.iter_mut().find(|a| a.id == "analyzeAndClean") {
+        direct.enabled = rows.iter().any(|r| r.check == Check::On && eligible(r))
+            && !rows.iter().any(|r| {
+                r.check == Check::On && matches!(r.level, Some(LevelView::Caution | LevelView::Danger))
+            });
     }
 }
 
@@ -265,6 +272,7 @@ pub struct FakeModel {
     /// Where `closeDialog` and `cancel` go back to; none = Home.
     back: BTreeMap<SectionId, String>,
     ticks: BTreeMap<SectionId, u32>,
+    clean_after_analysis: bool,
     storage_branches: BTreeSet<String>,
     developer_drive: Option<char>,
 }
@@ -289,6 +297,7 @@ impl FakeModel {
             revs: SECTIONS.iter().map(|s| (*s, 0)).collect(),
             back: BTreeMap::new(),
             ticks: SECTIONS.iter().map(|s| (*s, 0)).collect(),
+            clean_after_analysis: false,
             storage_branches: BTreeSet::new(),
             developer_drive: None,
         })
@@ -371,6 +380,11 @@ impl FakeModel {
             let ticks = self.ticks.entry(s).or_insert(0);
             *ticks += 1;
             if *ticks > TICKS {
+                let landing = if s == SectionId::Cleanup && self.clean_after_analysis {
+                    "cleaning"
+                } else {
+                    landing
+                };
                 self.go_to(s, landing);
             }
             pushed.push(self.stamp(s));
@@ -506,6 +520,9 @@ impl FakeModel {
             "no state {state} for {s:?}"
         );
         self.state.insert(s, state.to_string());
+        if s == SectionId::Cleanup {
+            self.clean_after_analysis = false;
+        }
         self.ticks.insert(s, 0);
         // Arriving on a report: it starts unsaved.
         if let Some(report) = self.current_mut(s).report.as_mut() {
@@ -545,7 +562,12 @@ impl FakeModel {
                 return;
             }
         }
-        if kind == analyze_kind(s) {
+        if s == SectionId::Cleanup && kind == "analyzeAndClean" {
+            if !self.frozen(s) && self.action_enabled(s, kind) {
+                self.go_to(s, "analyzing");
+                self.clean_after_analysis = true;
+            }
+        } else if kind == analyze_kind(s) {
             if self.is_busy(s) || self.current(s).dialog.is_some() {
                 return; // a report does not stop it
             }
@@ -782,7 +804,7 @@ impl FakeModel {
                 Check::On
             };
         }
-        recount(rows);
+        recount(self.current_mut(s));
     }
 
     /// Every eligible row of the view goes on when `on` is true (caution and blocked rows stay);
@@ -801,7 +823,7 @@ impl FakeModel {
         }) {
             r.check = to;
         }
-        recount(rows);
+        recount(self.current_mut(s));
     }
 
     fn set_ack(&mut self, s: SectionId, on: bool) {
@@ -1124,6 +1146,24 @@ mod tests {
             fixture.app.fake,
             "the fixture says the window runs on fixtures"
         );
+    }
+
+    #[test]
+    fn direct_cleanup_skips_the_dialog_only_after_a_complete_analysis() {
+        let mut m = model();
+        let s = SectionId::Cleanup;
+        let direct = json!({ "kind": "analyzeAndClean" });
+        intent(&mut m, s, direct.clone());
+        assert_eq!(m.state_of(s), "idle", "Cookies needs review");
+        intent(&mut m, s, json!({ "kind": "toggle", "row": "native:cookies" }));
+        intent(&mut m, s, direct);
+        assert_eq!(m.state_of(s), "analyzing");
+        for expected in ["cleaning", "report"] {
+            for _ in 0..=TICKS {
+                m.tick();
+            }
+            assert_eq!(m.state_of(s), expected);
+        }
     }
 
     #[test]

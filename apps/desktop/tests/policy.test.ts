@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { accentedAction, analysed, barActions, disabledReason, emptyAction, flatToggle, inspectorKind, keptColumns, layoutChoice, listRoom, noticeCount, panelOptions, storageAddDevAction, type Widths } from '../src/policy.ts';
-import type { ActionView, DialogView, OptionView, SectionView } from '../src/types.ts';
+import { accentedAction, analysed, barActions, disabledReason, emptyAction, flatToggle, inspectorKind, keptColumns, layoutChoice, listRoom, nameLines, noticeCount, panelOptions, storageAddDevAction, type Widths } from '../src/policy.ts';
+import type { ActionView, DialogView, OptionView, RowView, SectionView } from '../src/types.ts';
 
 const action = (id: string, enabled: boolean, label = id): ActionView => ({ id, label, key: null, enabled, primary: false });
 const dialog = (extra: Partial<DialogView> = {}): DialogView => ({
@@ -142,4 +142,22 @@ test('the list keeps the columns its room has: the name and the size when narrow
   assert.deepEqual(titles('registry', 'analyzed', 'mid'), ['Issue']);
   assert.deepEqual(titles('developers', 'projects', 'mid'), ['Project · folder', 'Last use', 'Level', 'Size'], 'a date is short: it stays');
   assert.deepEqual(titles('developers', 'projects', 'narrow'), ['Project · folder', 'Size']);
+});
+
+const row = (extra: Partial<RowView>): RowView => ({
+  id: 'c:x', kind: 'item', parent: null, check: 'none', enabled: true, name: 'daodan', sub: null, level: null, cells: [], bytes: null,
+  sizeText: null, muted: false, why: null, detail: [], lines: [], ...extra,
+});
+
+test('a row says what it is under its name, and a blocked one says why too without losing where it is', () => {
+  const path = 'D:\\Projects\\daodan-old';
+  assert.deepEqual(nameLines(row({ sub: path })), [{ text: path, warning: false }]);
+  const why = 'has commits or changes the project does not have';
+  assert.deepEqual(nameLines(row({ sub: path, why, muted: true, enabled: false })), [{ text: why, warning: true }, { text: path, warning: false }]);
+  // A reason the line under the name already holds is said once.
+  const locked = 'The project is locked and is not cleaned: open in an editor';
+  assert.deepEqual(nameLines(row({ sub: 'open in an editor', why: locked, muted: true, enabled: false })), [{ text: locked, warning: true }]);
+  // A row that can be ticked keeps its line: its `why` is a note the details show, not a block.
+  assert.deepEqual(nameLines(row({ sub: path, why: 'Partial size.' })), [{ text: path, warning: false }]);
+  assert.deepEqual(nameLines(row({})), []);
 });

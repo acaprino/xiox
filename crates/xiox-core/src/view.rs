@@ -425,6 +425,7 @@ pub enum DriveScanKind {
     Logs,
     Caches,
     ReviewOnly,
+    DiskSage,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -445,6 +446,7 @@ pub enum CleanupIntent {
     /// The drive whose «All drives» folders the list shows; `None` shows every drive's.
     SetDrive { letter: Option<char> },
     Analyze,
+    AnalyzeAndClean,
     OpenConfirm,
     SetAck { on: bool },
     SetRemember { on: bool },

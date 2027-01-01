@@ -16,9 +16,11 @@ pub(crate) enum Kind {
     WebData,
     Backup,
     Updater,
+    Potential,
 }
 
 pub(crate) const KIND_ORDER: &[Kind] = &[
+    Kind::Potential,
     Kind::Temporary,
     Kind::Logs,
     Kind::Cache,
@@ -33,6 +35,7 @@ pub(crate) const KIND_ORDER: &[Kind] = &[
 impl Kind {
     pub(crate) fn label(self) -> &'static str {
         match self {
+            Self::Potential => "Potential junk · DiskSage",
             Self::Logs => "Logs and diagnostics",
             Self::Temporary => "Temporary files",
             Self::Cache => "Cache files",
@@ -47,6 +50,7 @@ impl Kind {
 
     pub(crate) fn matches(self, query: &str) -> bool {
         let extensions = match self {
+            Self::Potential => "potential junk disksage review",
             Self::Logs => ".log .dmp .mdmp .hdmp .etl .stackdump .hprof",
             Self::Temporary => ".tmp .temp",
             Self::Cache => ".cache .pyc",
@@ -62,6 +66,7 @@ impl Kind {
 
     pub(crate) fn review_only(self) -> Option<&'static str> {
         match self {
+            Self::Potential => Some("DiskSage suggestion. Inspect the matching files before deciding what to keep."),
             Self::AppData => Some("Open Antigravity to manage these conversations or artifacts."),
             Self::History => Some("Manage the session history in the owning app."),
             Self::WebData => {

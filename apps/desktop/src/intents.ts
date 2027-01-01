@@ -9,12 +9,14 @@ const DRIVE_OPTION_TYPES: Readonly<Record<string, DriveScanKind>> = {
   driveLogs: 'logs',
   driveCaches: 'caches',
   driveReviewOnly: 'reviewOnly',
+  driveDiskSage: 'diskSage',
 };
 
 /** Top bar action ids. `focus` is the focused row id, used by Storage's read-only row actions and by the program or install Programs acts on. */
 export function actionIntent(s: SectionId, id: string, focus?: string | null, drive?: string): AnyIntent | null {
   switch (id) {
     case 'analyze': return s === 'cleanup' || s === 'developers' || s === 'storage' || s === 'programs' ? { kind: 'analyze' } : null;
+    case 'analyzeAndClean': return s === 'cleanup' ? { kind: 'analyzeAndClean' } : null;
     case 'scan': return s === 'registry' ? { kind: 'scan' } : null;
     case 'clean':
       if (s === 'developers' && drive !== undefined) return { kind: 'openConfirm', drive };

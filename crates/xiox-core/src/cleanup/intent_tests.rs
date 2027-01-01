@@ -133,6 +133,8 @@ fn rust_toolchains_are_individual_unremembered_choices() {
     assert_eq!(row(&view(&st, false), &choice).check, Check::On);
     assert_eq!(st.selected_confirm_rows(), [("Rust 1.98.0".to_string(), "25 B".to_string())]);
     assert!(st.always_confirm());
+    assert!(st.analyze_and_clean(notifier()).is_err());
+    assert_eq!(row(&view(&st, false), &choice).check, Check::On);
     st.select_all(false).unwrap();
     assert!(st.toolchains.is_empty() && !st.rule_sel.contains(crate::rustup_clean::KEY));
 }
@@ -339,6 +341,93 @@ fn analyze_runs_even_with_nothing_selected_while_clean_requires_selection() {
 }
 
 #[test]
+fn direct_cleanup_analyzes_afresh_then_cleans_only_the_selection_once() {
+    let (mut st, _serial) = recording();
+    st.clean_sel.fill(false);
+    st.clean_sel[1] = true;
+    st.rule_sel.clear();
+    st.rule_sel.insert("native:clipboard".into());
+    let before = view(&st, false);
+    let direct = action(&before, "analyzeAndClean");
+    assert!(direct.enabled && !direct.primary && direct.key.is_none());
+    st.analyze_and_clean(notifier()).unwrap();
+    assert_eq!(err(st.analyze_and_clean(notifier())), BUSY);
+    assert_eq!(err(st.toggle("cat:0")), BUSY);
+    finish(&mut st);
+    let after = view(&st, false);
+    assert!(after.dialog.is_none() && after.report.is_some());
+    let all = jobs();
+    assert_eq!(all.len(), 2);
+    assert!(!all[0].0);
+    assert_eq!(all[0].1.len(), cleaner::CATEGORIES.len());
+    assert_eq!(all[1], (true, vec![1], vec!["native:clipboard".into()]));
+    st.release();
+    st.analyze(notifier()).unwrap();
+    finish(&mut st);
+    assert_eq!(jobs().len(), 3);
+    assert!(st.analysis_ready());
+}
+
+#[test]
+fn direct_cleanup_cannot_gain_items_that_were_blocked_when_clicked() {
+    let mut st = state();
+    blocker(st.rules.as_mut().unwrap());
+    st.processes = rules::Processes::new(&["blocker.exe".into()]);
+    st.rule_sel.insert("w_alpha/cache".into());
+    assert_eq!(row(&view(&st, false), "w_alpha/cache").check, Check::Off);
+    st.analyze_and_clean(notifier()).unwrap();
+    finish(&mut st);
+    assert!(st.cleaning());
+    assert!(st.clean_chosen.others.iter().all(|(key, _)| key != "w_alpha/cache"));
+    assert!(st.rule_sel.contains("w_alpha/cache"), "the saved choice is intact");
+}
+
+#[test]
+fn direct_cleanup_refuses_empty_or_unreviewed_selections() {
+    let mut st = state();
+    st.clean_sel.fill(false);
+    st.rule_sel.clear();
+    assert_eq!(err(st.analyze_and_clean(notifier())), NOTHING);
+    st.clean_sel[1] = true;
+    st.natives.push(python_bytecode::item());
+    for key in ["native:env_path", "native:python_bytecode", "t_tool/history"] {
+        st.rule_sel.insert(key.into());
+        assert!(!action(&view(&st, false), "analyzeAndClean").enabled);
+        assert!(st.analyze_and_clean(notifier()).is_err());
+        assert!(!st.busy());
+        st.rule_sel.remove(key);
+    }
+}
+
+#[test]
+fn interrupted_or_stale_direct_analysis_never_deletes_or_arms_a_later_analysis() {
+    fn disconnected(_: CleanJob, _: Outbox<CleanMsg>) {}
+    for end in [CleanEnd::Cancelled, CleanEnd::Died, CleanEnd::Done] {
+        let mut st = state();
+        st.rule_sel.clear();
+        if end == CleanEnd::Died {
+            st.workers.job = disconnected;
+        }
+        st.analyze_and_clean(notifier()).unwrap();
+        match end {
+            CleanEnd::Cancelled => st.cancel_job().unwrap(),
+            CleanEnd::Died => {}
+            CleanEnd::Done => {
+                let (tx, rx) = channel();
+                st.rules_rx = Some(rx);
+                tx.send(rules::RulesMsg::Loaded(rule_set())).unwrap();
+            }
+        }
+        finish(&mut st);
+        assert!(!st.cleaning() && !st.confirm_clean);
+        st.workers = QUIET;
+        st.analyze(notifier()).unwrap();
+        finish(&mut st);
+        assert!(st.analysis_ready());
+    }
+}
+
+#[test]
 fn cleanup_confirm_needs_the_open_dialog() {
     let (mut st, _serial) = recording();
     assert_eq!(err(st.confirm(notifier())), NO_DIALOG);
@@ -436,6 +525,7 @@ fn analyze_waits_for_the_catalog_instead_of_skipping_package_caches() {
     st.rules_rx = Some(rx);
     assert!(!action(&view(&st, false), "analyze").enabled);
     assert!(st.analyze(notifier()).is_err());
+    assert!(st.analyze_and_clean(notifier()).is_err());
     assert!(!st.busy());
     tx.send(rules::RulesMsg::Loaded(rule_set())).unwrap();
     st.poll();

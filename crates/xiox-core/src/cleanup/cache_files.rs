@@ -4,7 +4,7 @@ use std::os::windows::fs::MetadataExt;
 use std::path::{Component, Path, PathBuf, Prefix};
 
 use windows_sys::Win32::Storage::FileSystem::{GetDriveTypeW, FILE_ATTRIBUTE_REPARSE_POINT};
-use windows_sys::Win32::System::WindowsProgramming::DRIVE_FIXED;
+use windows_sys::Win32::System::WindowsProgramming::{DRIVE_FIXED, DRIVE_REMOVABLE};
 
 pub(crate) fn ordinary(metadata: &Metadata) -> bool {
     metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0
@@ -21,6 +21,11 @@ pub(crate) fn local_metadata(path: &Path) -> Option<Metadata> {
 }
 
 pub(crate) fn checked_metadata(path: &Path) -> io::Result<Metadata> {
+    checked_local_metadata(path, false)
+}
+
+/// Portable model files may live on a USB stick. Cleanup still requires a fixed drive.
+pub(crate) fn checked_local_metadata(path: &Path, allow_removable: bool) -> io::Result<Metadata> {
     let refused = || io::Error::from(ErrorKind::InvalidInput);
     let mut components = path.components();
     let Some(Component::Prefix(prefix)) = components.next() else {
@@ -34,7 +39,8 @@ pub(crate) fn checked_metadata(path: &Path) -> io::Result<Metadata> {
     }
     let drive = [u16::from(letter), u16::from(b':'), u16::from(b'\\'), 0];
     // SAFETY: drive is a NUL-terminated drive root, alive for the call.
-    if unsafe { GetDriveTypeW(drive.as_ptr()) } != DRIVE_FIXED {
+    let kind = unsafe { GetDriveTypeW(drive.as_ptr()) };
+    if kind != DRIVE_FIXED && !(allow_removable && kind == DRIVE_REMOVABLE) {
         return Err(refused());
     }
     let mut current = PathBuf::from(prefix.as_os_str());

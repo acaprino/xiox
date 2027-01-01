@@ -66,7 +66,13 @@
     "vendor/mukade/LICENSE -> LICENSE-mukade.txt"
   ],
   "exe": "xiox-ui.exe",
+  "checks": [
+    "pwsh -NoProfile -File scripts/prepare-portable.ps1"
+  ],
   "cache": [
     "~/AppData/Local/ms-playwright"
+  ],
+  "cacheKey": [
+    "package-lock.json"
   ]
 }

@@ -34,6 +34,11 @@ use std::sync::Arc;
 #[derive(Default)]
 pub struct DefaultScanner;
 
+/// Check a listing for project markers even if it has no build output to clean.
+pub fn has_project_marker(dir: &Path, files: &[&str], dirs: &[&str]) -> bool {
+    markers::TABLE.markers.iter().any(|m| m.pattern.matches(dir, files, dirs))
+}
+
 const NO_MTIME: i64 = i64::MIN;
 
 /// One project root (a directory holding at least one marker file).

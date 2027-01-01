@@ -513,6 +513,7 @@ fn confirmation_texts_follow_section_and_mode() {
         mode: RemoveMode::Recycle,
         selected: 1,
         others: None,
+        copies: vec![],
     };
     assert_eq!(confirm_button(&one), "Delete 1 session");
     let three = Confirm {
@@ -573,6 +574,21 @@ fn the_confirmation_says_what_it_leaves_out() {
         plan.items
     );
     assert!(c.sessions.is_empty());
+
+    // Con una copia spuntata le altre sezioni sono tre, nell'ordine della barra.
+    let scan = st.scan.clone().unwrap();
+    assert_eq!(
+        others_note(
+            &scan,
+            Section::Projects,
+            &st.sel_artifacts,
+            &st.sel_worktrees,
+            &st.sel_sessions,
+            1
+        )
+        .as_deref(),
+        Some("Does not touch the other sections: 1 worktree selected, 1 copy selected and 2 sessions selected.")
+    );
 
     // Sessioni: Progetti e Worktree, nell'ordine.
     st.set_section(Section::Sessions);

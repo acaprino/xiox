@@ -35,6 +35,7 @@
 //   accepted (the one intent the frozen rule lets through: see `analyze`).
 //
 // INTENTS (any section unless named). `kind` is the intent's `kind`.
+//   analyzeAndClean (cleanup)    a fresh analysis lands directly on cleaning for a selection requiring no review.
 //   analyze (cleanup, developers) | scan (registry)
 //       refused while a job runs or a dialog is open; accepted over a report (finished or CANCELLED: the
 //       button is on when nothing runs, as in Rust). Otherwise records the current state as `back`, goes to
@@ -205,8 +206,13 @@ function boxRows(rows: RowView[], box: RowView): RowView[] {
 const tally = (checks: Check[]): Check => (checks.length === 0 ? 'none' : checks.every((c) => c === 'on') ? 'on' : checks.every((c) => c === 'off') ? 'off' : 'mixed');
 
 /** The check of every box row, counted again from the rows it covers (a parent row is not recounted: the engine's own figures stay). */
-function recount(rows: RowView[]): void {
+function recount({ rows, actions }: SectionView): void {
   for (const r of rows) if (isBox(r)) r.check = tally(boxRows(rows, r).map((x) => x.check));
+  const direct = actions.find((a) => a.id === 'analyzeAndClean');
+  if (direct) {
+    direct.enabled = rows.some((r) => r.check === 'on' && eligible(r))
+      && !rows.some((r) => r.check === 'on' && (r.level === 'caution' || r.level === 'danger'));
+  }
 }
 
 export class MockModel {
@@ -218,6 +224,7 @@ export class MockModel {
   /** Where closeDialog and cancel go back to; undefined = Home. */
   private readonly back: Partial<Record<SectionId, string>> = {};
   private readonly ticks: Record<SectionId, number> = { cleanup: 0, registry: 0, developers: 0, storage: 0, programs: 0 };
+  private cleanAfterAnalysis = false;
   private readonly storageBranches = new Set<string>();
   private developerDrive: string | null = null;
 
@@ -290,7 +297,7 @@ export class MockModel {
       const landing = LANDS[s][this.state[s]];
       if (landing === undefined) continue;
       this.ticks[s] += 1;
-      if (this.ticks[s] > TICKS) this.goTo(s, landing);
+      if (this.ticks[s] > TICKS) this.goTo(s, s === 'cleanup' && this.cleanAfterAnalysis ? 'cleaning' : landing);
       pushed.push(this.stamp(s));
     }
     return pushed;
@@ -370,6 +377,7 @@ export class MockModel {
   /** Arriving on a state: the tick counter restarts and a report starts unsaved. */
   private enter(s: SectionId, state: string): void {
     this.state[s] = state;
+    if (s === 'cleanup') this.cleanAfterAnalysis = false;
     this.ticks[s] = 0;
     const report = this.work[s][state]?.report;
     if (report) report.saved = null;
@@ -395,7 +403,11 @@ export class MockModel {
       const expected = 'drive' in intent ? intent.drive ?? null : null;
       if (expected !== this.developerDrive || (expected !== null && expected !== this.fixtureDeveloperDrive())) return;
     }
-    if (kind === ANALYZE_KIND[s]) {
+    if (s === 'cleanup' && kind === 'analyzeAndClean') {
+      if (this.frozen(s) || !this.actionEnabled(s, kind)) return;
+      this.goTo(s, 'analyzing');
+      this.cleanAfterAnalysis = true;
+    } else if (kind === ANALYZE_KIND[s]) {
       if (this.isBusy(s) || this.current(s).dialog !== null) return; // a report does not stop it
       this.back[s] = here;
       this.goTo(s, ANALYZE_BUSY[s]);
@@ -519,7 +531,7 @@ export class MockModel {
     } else {
       row.check = row.check === 'on' ? 'off' : 'on';
     }
-    recount(rows);
+    recount(this.current(s));
   }
 
   private selectAll(s: SectionId, on: boolean): void {
@@ -528,7 +540,7 @@ export class MockModel {
       const match = on ? eligible(r) : (r.kind === 'item' || r.kind === 'child') && r.enabled && r.check !== 'none';
       if (match) r.check = on ? 'on' : 'off';
     }
-    recount(rows);
+    recount(this.current(s));
   }
 
   private setAck(s: SectionId, on: boolean): void {

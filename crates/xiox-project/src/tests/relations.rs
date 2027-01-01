@@ -64,9 +64,21 @@ fn a_folder_is_not_listed_for_its_name() {
     fs::create_dir_all(&tools).unwrap();
     git(&tools, &["init", "-q", "-b", "main"]);
     commit(&tools, "tools.md");
-    let scan = analyze_relations(&w.proj, &[], &input()).unwrap();
+    let scan = analyze_relations(&w.proj, std::slice::from_ref(&tools), &input()).unwrap();
     let listed: Vec<&PathBuf> = scan.items.iter().filter_map(|i| i.path.as_ref()).collect();
     assert!(!listed.contains(&&w.old) && !listed.contains(&&tools), "{:?}", scan.items);
+}
+
+#[test]
+fn an_indexed_scan_never_rediscovers_siblings_outside_the_supplied_candidates() {
+    let w = world();
+    let sibling = clone(&w.proj, &w.proj.with_file_name("sibling"));
+    let index = RepoIndex::build(&[w.proj.clone(), sibling.clone()]);
+    let input = RelationsInput { index: Some(&index), ..input() };
+    let empty = analyze_relations(&w.proj, &[], &input).unwrap();
+    assert!(!empty.items.iter().any(|i| i.category == Category::Copies));
+    let scan = analyze_relations(&w.proj, &[sibling], &input).unwrap();
+    assert_eq!(scan.items.iter().filter(|i| i.category == Category::Copies).count(), 1);
 }
 
 #[test]

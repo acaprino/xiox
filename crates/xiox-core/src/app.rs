@@ -273,11 +273,16 @@ impl Core {
     // ---------- intents (page -> Rust) ----------
 
     pub fn cleanup(&mut self, i: CleanupIntent) -> Result<SectionView, String> {
-        self.poll(SectionId::Cleanup);
+        // A queued Done must not start deletion ahead of a cancellation already in hand.
+        if !matches!(i, CleanupIntent::Cancel) || !self.cleanup.will_clean() {
+            self.poll(SectionId::Cleanup);
+        }
         let n = self.notifier.clone();
         let st = &mut self.cleanup;
         match &i {
-            CleanupIntent::Analyze if !st.busy() => st.projects = self.dev.known_projects(),
+            CleanupIntent::Analyze | CleanupIntent::AnalyzeAndClean if !st.busy() => {
+                st.projects = self.dev.known_projects();
+            }
             CleanupIntent::OpenConfirm | CleanupIntent::Confirm => {
                 let latest = self.dev.known_projects();
                 st.projects.roots.extend(latest.roots);
@@ -302,6 +307,7 @@ impl Core {
                 Ok(())
             }
             CleanupIntent::Analyze => st.analyze(n),
+            CleanupIntent::AnalyzeAndClean => st.analyze_and_clean(n),
             CleanupIntent::OpenConfirm => st.open_or_skip_confirm(n, confirmed),
             CleanupIntent::SetAck { on } => st.set_ack(on),
             CleanupIntent::SetRemember { on } => st.set_remember(on),
@@ -788,6 +794,19 @@ mod tests {
             v.notices
         );
         assert!(!c.dev.busy() && c.dev.cleaned.is_none(), "nothing ran");
+    }
+
+    #[test]
+    fn cancel_beats_a_queued_analysis_result_before_direct_cleanup() {
+        let mut c = core();
+        let (notifier, rx) = crate::pump::pump_channel();
+        c.cleanup.analyze_and_clean(Arc::new(notifier)).unwrap();
+        // The quiet worker has sent Done, but the pump has not polled the section yet.
+        rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+        let view = c.cleanup(CleanupIntent::Cancel).unwrap();
+        assert_eq!(c.cleanup.clean_end, Some(CleanEnd::Cancelled));
+        assert_eq!(c.cleanup.clean_view, CleanView::Analyzed);
+        assert!(view.job.is_none() && view.report.is_none());
     }
 
     /// A worker that ended since the last view is seen BEFORE the intent is judged: `OpenConfirm` right

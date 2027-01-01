@@ -32,18 +32,18 @@ uses.
 
 ## Starting it
 
-Each release on GitHub has an installer, `Xiox-<version>-setup.exe`, and a portable zip,
-`Xiox-<version>-windows-x64.zip`. The installer puts Xiox in your account's programs folder
-(`%LOCALAPPDATA%\Programs\Xiox`) without asking for administrator rights, adds it to the Start menu and offers
-to start it. Its uninstaller removes the files it installed and the tray's start at sign-in; what Xiox wrote
-beside them (its settings) stays. From the zip you run `xiox-ui.exe`. Build instructions are in the
-[README](../README.md#build).
+**Portable ZIP.** Extract the whole Xiox folder from `Xiox-<version>-windows-x64.zip` and open
+`xiox-ui.exe` normally. Keep `models` and `runtime` beside the program when moving it. Developers
+uses EmbeddingGemma 2 automatically for similar working folders. In Cleanup, turn on
+**Find potential junk with DiskSage** in the drive scan options. Both run locally on the CPU.
+Their suggestions are for review only. The first saved results create a `cache` folder beside the
+program. You can leave that folder behind when moving to another PC.
 
-**Administrator rights.** The production build asks for them once, when it starts: Windows
-shows its usual prompt (the executable carries a `requireAdministrator` manifest). Without them
-the app cannot clean system folders or fix `HKLM` registry keys. A
-development build (a debug build, as made by `cargo run`) does not ask and runs as you. The
-status row always says which one you got: `administrator` or `standard user`.
+**Administrator rights.** The installer `Xiox-<version>-setup.exe` puts Xiox under Program Files.
+The installed app requests elevation at startup. To clean protected folders or fix `HKLM` keys
+with the portable copy, close the window and choose **Run as administrator**. The app skips
+both models while elevated. To use them again, close the window and open the portable copy
+normally. The status row shows `administrator` or `standard user`.
 
 **One window at a time.** Starting the app a second time does not open another window: it
 brings the first one to the front (and restores it if it was minimized) and exits.
@@ -446,13 +446,13 @@ go to the `Warnings` row of the sidebar (see **Warnings** below).
 **The analysis stays when you open another section** and come back; a new analysis or a
 cleaning replaces it.
 
-**Categories.** Each has its own list; all but `Copies` have their own ticks and button:
+**Categories.** Each has its own list, its own ticks and its own button:
 
 | Category | Columns | The row is | The button |
 |---|---|---|---|
 | `Projects` | `Project · folder`, `Last use`, `Level`, `Size` | a project, with its build and dependency folders under it | `Clean 2 folders` |
 | `Worktrees` | `Worktree`, `Repository`, `State`, `Size` | a git worktree created by an agent | `Remove 2 worktrees` |
-| `Copies` | `Copy`, `State`, `Level`, `Size` | another copy of a project's repository, or a folder without git that holds its files | none yet: look only |
+| `Copies` | `Copy`, `State`, `Level`, `Size` | another copy of a project's repository, or a folder without git that holds its files | `Remove 2 copies` |
 | `Archived sessions` | `Title`, `Harness`, `Project`, `Date`, `Size` | one archived agent session | `Delete 2 sessions` |
 
 The category entries show how many items are ticked and the size the analysis found (`Copies` the size
@@ -500,8 +500,18 @@ project (the most recently used one when two of your projects are copies of each
 full path. `State` says `no own work` (clean, and everything in it is in the project too), `has own work`
 (uncommitted changes or commits the project does not have), `not checked` (git could not tell) or, for a folder
 without git, the share of the same files (`97% the same files`); `Level` is `Caution`, or `Danger` for a folder used or
-changed in the last 24 hours or without git. **For now they can only be looked at**: there are no boxes and no
-clean button there; cleaning the repositories among them is in the command line (`xiox clean --include`).
+changed in the last 24 hours or without git.
+
+A clone at the `Caution` level that nothing blocks has a box; you tick each one by itself (the project's heading has no
+box, and `All` does nothing here). `Remove 2 copies` opens the confirmation with each copy and its path, and one warning
+per copy to read (*The whole folder goes, with the files git ignores (such as .env or local settings).*); it is never
+skipped with `Don't ask again`. The copies go to the Recycle Bin, or permanently with `Permanently` in `Deletion`.
+Right before, Xiox analyses each project again and removes a copy only if it is still the same folder, still a copy,
+still without work of its own and not in use: otherwise the report lists it as skipped, with the reason. The other rows
+have no box and say why under their name: work of their own, git could not tell, `Danger` (*used or changed in the last
+24 hours: at the Danger level: not deleted from this window*), or no git (*it cannot be checked again right before
+deleting it, so it is only listed here*). Those are removed by hand, or with `xiox clean --include` and
+`--confirm-danger` in the command line.
 
 A folder without git is told by what it holds, never by its name: Xiox takes 128 of its files (64 B to 1 MB, always the
 same ones; not dependencies, build output or nested repositories) and asks git whether any version of a project ever had
@@ -937,8 +947,8 @@ you are most likely to meet:
 | *Registry backup failed (…): no repair was done.* | fix the cause (disk full, no rights) and try again |
 
 **Registry: `n not fixed (administrator rights are needed)`.** You are running as a standard
-user, so keys under `HKLM` cannot be changed. Start the production build (it asks for
-administrator rights) and scan again.
+user, so keys under `HKLM` cannot be changed. Close the window, choose **Run as administrator**
+and scan again.
 
 **Cleanup: `n folders skipped: they need administrator rights`.** Same cause: some system folders
 could not be read or cleaned as a standard user.
@@ -995,7 +1005,7 @@ are for and in what they cover.
 |---|---|---|
 | Administrator | asks once, at start (production build) | never asks |
 | Scope | the whole PC: files, registry, installed programs, disk use and **every** project | **one** project at a time |
-| Categories for projects | `Projects`, `Worktrees`, `Copies` (look only), `Archived sessions` | builds, worktrees, copies of the repository, named folders, folders agent sessions made, logs, sessions |
+| Categories for projects | `Projects`, `Worktrees`, `Copies` (clones only), `Archived sessions` | builds, worktrees, copies of the repository, named folders, folders agent sessions made, logs, sessions |
 | Output | a window | text, or JSON for scripts and agents |
 | Confirmation | a dialog | a summary and a y/N question (`--yes` skips it) |
 

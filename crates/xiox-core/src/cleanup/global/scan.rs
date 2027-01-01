@@ -22,6 +22,7 @@ use xiox_rules::{preview_regular_file, Guard};
 use super::super::cache_files::ordinary;
 use super::super::python_bytecode::bytecode_with_source;
 use crate::parallel::checked_in_order;
+use super::disksage;
 use super::hints::Hints;
 use super::names::{
     cache_artifact, database_marker, dump_name, file_kind, folder_scope, is_crash_dump, journal_name, name,
@@ -40,6 +41,7 @@ pub struct DriveScanPrefs {
     pub logs: bool,
     pub caches: bool,
     pub review_only: bool,
+    pub disk_sage: bool,
 }
 
 impl Default for DriveScanPrefs {
@@ -50,6 +52,7 @@ impl Default for DriveScanPrefs {
             logs: true,
             caches: true,
             review_only: false,
+            disk_sage: false,
         }
     }
 }
@@ -63,11 +66,13 @@ impl DriveScanPrefs {
             logs: true,
             caches: true,
             review_only: true,
+            disk_sage: false,
         }
     }
 
     pub(crate) fn includes(self, kind: Kind) -> bool {
         match kind {
+            Kind::Potential => self.disk_sage,
             Kind::Temporary | Kind::Downloads => self.temporary,
             Kind::Logs => self.logs,
             Kind::Cache => self.caches,
@@ -78,7 +83,7 @@ impl DriveScanPrefs {
     }
 
     pub(crate) fn active(self) -> bool {
-        self.enabled && (self.temporary || self.logs || self.caches || self.review_only)
+        self.enabled && (self.temporary || self.logs || self.caches || self.review_only || self.disk_sage)
     }
 
     pub(crate) fn set_kind(&mut self, target: DriveScanKind, on: bool) {
@@ -87,6 +92,7 @@ impl DriveScanPrefs {
             DriveScanKind::Logs => self.logs = on,
             DriveScanKind::Caches => self.caches = on,
             DriveScanKind::ReviewOnly => self.review_only = on,
+            DriveScanKind::DiskSage => self.disk_sage = on,
         }
     }
 
@@ -103,6 +109,9 @@ impl DriveScanPrefs {
         }
         if self.review_only {
             labels.push("Review-only");
+        }
+        if self.disk_sage {
+            labels.push("DiskSage");
         }
         labels
     }
@@ -176,6 +185,7 @@ impl CoveredPaths {
 
 #[derive(Clone, Debug)]
 pub(crate) struct Group {
+    pub review: Option<disksage::Review>,
     pub folder: PathBuf,
     pub kind: Kind,
     pub count: u64,
@@ -187,8 +197,12 @@ pub(crate) struct Group {
 }
 
 impl Group {
+    pub(crate) fn selectable(&self) -> bool {
+        self.kind.review_only().is_none() && !self.files.is_empty()
+    }
+
     pub(crate) fn visible(&self, review: bool) -> bool {
-        review || !self.files.is_empty() || self.limited_bytes.is_some()
+        self.kind == Kind::Potential || review || self.selectable() || self.limited_bytes.is_some()
     }
 }
 
@@ -221,6 +235,8 @@ pub struct Effort {
 
 #[derive(Default, Debug)]
 pub struct Scan {
+    pub(super) candidates: disksage::Shortlist,
+    pub(crate) disk_sage: Option<Result<String, String>>,
     pub(crate) groups: Vec<Group>,
     pub(crate) unreadable: u64,
     pub(crate) unverified: u64,
@@ -259,6 +275,7 @@ fn removable_cache_file(path: &Path, leaf: &str, generated: bool) -> bool {
 /// Holding each ancestor without FILE_SHARE_DELETE keeps the path used by read_dir from
 /// being renamed or exchanged for a junction while its descendants are visited.
 struct Directory {
+    sample: disksage::Sample,
     _hold: fs::File,
     path: PathBuf,
     scope: Option<Scope>,
@@ -297,6 +314,7 @@ impl Directory {
             return Err(std::io::ErrorKind::InvalidInput.into());
         }
         Ok(Self {
+            sample: disksage::Sample::default(),
             _hold: hold,
             entries: fs::read_dir(&path)?,
             path,
@@ -472,16 +490,22 @@ impl Search<'_> {
                 break;
             }
             let Some(entry) = dir.entries.next() else {
-                pending.pop();
+                if let Some(done) = pending.pop() {
+                    result.candidates.consider(done.path, done.sample);
+                }
                 continue;
             };
             let info = entry.and_then(|entry| entry.file_type().map(|kind| (entry, kind)));
             let Ok((entry, file_type)) = info else {
                 result.unreadable += 1;
+                dir.sample.exclude();
                 continue;
             };
             let path = entry.path();
             let leaf = name(&path);
+            if self.prefs.disk_sage && dir.scope.is_none() {
+                dir.sample.observe_name(&leaf);
+            }
             if file_type.is_dir() {
                 let asked = dir.scope.is_none();
                 if skip_directory(&leaf)
@@ -500,7 +524,10 @@ impl Search<'_> {
                     continue;
                 }
                 match Directory::open(path, scope) {
-                    Ok(child) => {
+                    Ok(mut child) => {
+                        if self.prefs.disk_sage && child.scope.is_none() {
+                            child.sample.folder = disksage::folder_hint(&leaf);
+                        }
                         result.effort.opened += 1;
                         on_the_way += u64::from(asked);
                         if result.effort.opened.is_multiple_of(PROGRESS_EVERY) {
@@ -514,6 +541,12 @@ impl Search<'_> {
                 continue;
             }
             let extension_kind = file_kind(&leaf);
+            if dir.scope.is_none() && extension_kind.is_none() {
+                if self.prefs.disk_sage && file_type.is_file() {
+                    self.sample_unknown(&mut dir.sample, &entry, &path, &leaf);
+                }
+                continue;
+            }
             if extension_kind == Some(Kind::Logs) && journal_name(&leaf) {
                 if dir.database.is_none() {
                     dir.database = Some(dir.has_database(self.cancel).unwrap_or_else(|_| {
@@ -574,6 +607,7 @@ impl Search<'_> {
             let group = groups
                 .entry((group_folder.clone(), kind))
                 .or_insert_with(|| Group {
+                    review: None,
                     folder: group_folder.clone(),
                     kind,
                     count: 0,
@@ -601,6 +635,21 @@ impl Search<'_> {
             }
         }
         self.check(&mut batch, groups, result, &mut previews_left);
+    }
+
+    fn sample_unknown(&self, sample: &mut disksage::Sample, entry: &fs::DirEntry, path: &Path, leaf: &str) {
+        let Some(hint) = sample.match_file(leaf) else { return };
+        if self.covered.contains(path)
+            || path.to_str().is_none()
+            || xiox_cleaner::guard::in_system_area(path)
+            || self.guard.protected(path).is_some()
+        {
+            return;
+        }
+        match entry.metadata() {
+            Ok(meta) if local_entry(&meta) && meta.is_file() => sample.observe_file(hint, path, &meta),
+            _ => sample.exclude(),
+        }
     }
 
     /// Takes the identity of the files in `batch`, side by side, and files each one in its group in the order the

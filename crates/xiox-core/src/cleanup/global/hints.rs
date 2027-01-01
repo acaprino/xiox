@@ -2,6 +2,7 @@
 //! administrator rights), the folders that hold something the search looks for. The walk then opens those and
 //! skips the rest of the disk. A root with no hint is walked whole, as before.
 
+use super::disksage;
 use super::names::{file_kind, scope_leaf};
 use super::scan::DriveScanPrefs;
 use std::collections::HashMap;
@@ -16,11 +17,15 @@ struct Names(DriveScanPrefs);
 
 impl Interest for Names {
     fn file(&self, name: &str) -> bool {
-        file_kind(&name.to_ascii_lowercase()).is_some_and(|kind| self.0.includes(kind))
+        let leaf = name.to_ascii_lowercase();
+        file_kind(&leaf).is_some_and(|kind| self.0.includes(kind))
+            || (self.0.disk_sage && disksage::file_hint(&leaf).is_some())
     }
 
     fn folder(&self, name: &str) -> bool {
-        scope_leaf(&name.to_ascii_lowercase(), |kind| self.0.includes(kind))
+        let leaf = name.to_ascii_lowercase();
+        scope_leaf(&leaf, |kind| self.0.includes(kind))
+            || (self.0.disk_sage && disksage::folder_hint(&leaf).is_some())
     }
 }
 
@@ -96,5 +101,8 @@ mod tests {
         assert!(all.file("x.TMP") && all.file("notes.bak") && all.file("setup.exe.crdownload"));
         assert!(all.folder("GPUCache") && all.folder("Temp") && all.folder("Backups") && all.folder("CacheStorage"));
         assert!(!all.folder("Documents"));
+        let ai = Names(DriveScanPrefs { disk_sage: true, ..DriveScanPrefs::default() });
+        assert!(ai.file("old.cache") && ai.folder("VendorStaging"));
+        assert!(!all.file("old.cache") && !all.folder("VendorStaging"));
     }
 }
