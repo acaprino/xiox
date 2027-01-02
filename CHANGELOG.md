@@ -3,6 +3,10 @@
 One section per release, newest first: `## <version>` and what changed for whoever uses the app. The section of the
 version the files hold is the release's notes on GitHub; the pull request into main is refused without it.
 
+## 0.11.1
+
+- Updated the desktop window and controls to Sigrid 0.0.87.
+
 ## 0.11.0
 
 - Developers can find working folders without Git. The portable Windows package includes EmbeddingGemma 2 for discovery and offers DiskSage for reviewing possible leftovers in Cleanup.
